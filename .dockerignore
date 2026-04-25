@@ -1,0 +1,9 @@
+.codex
+.git
+.DS_Store
+node_modules
+target
+dist
+coverage
+*.log
+

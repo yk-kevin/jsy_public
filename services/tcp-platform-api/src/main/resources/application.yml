@@ -1,0 +1,22 @@
+server:
+  port: 8085
+
+spring:
+  application:
+    name: tcp-platform-api
+  datasource:
+    url: ${TCP_ERP_DB_URL:jdbc:mysql://localhost:3306/tcp_erp?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Tokyo}
+    username: ${TCP_ERP_DB_USERNAME:tcp}
+    password: ${TCP_ERP_DB_PASSWORD:tcp}
+  flyway:
+    locations: classpath:db/migration
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

@@ -1,0 +1,46 @@
+package com.drcoffee.tcperp.core.casework.api;
+
+import com.drcoffee.tcperp.core.casework.application.CaseService;
+import com.drcoffee.tcperp.core.casework.domain.CaseRecord;
+import jakarta.validation.Valid;
+import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/core/v1/cases")
+class CaseController {
+  private final CaseService caseService;
+
+  CaseController(CaseService caseService) {
+    this.caseService = caseService;
+  }
+
+  @PostMapping
+  @ResponseStatus(HttpStatus.CREATED)
+  CaseRecord create(@Valid @RequestBody CreateCaseRequest request) {
+    return caseService.create(request);
+  }
+
+  @GetMapping
+  List<CaseRecord> list() {
+    return caseService.list();
+  }
+
+  @GetMapping("/{caseId}")
+  CaseRecord get(@PathVariable long caseId) {
+    return caseService.get(caseId);
+  }
+
+  @PostMapping("/{caseId}/transitions")
+  CaseRecord transition(
+      @PathVariable long caseId, @Valid @RequestBody TransitionCaseRequest request) {
+    return caseService.transition(caseId, request);
+  }
+}

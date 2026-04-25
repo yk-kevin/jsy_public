@@ -2,12 +2,16 @@
   "name": "tcp-erp-monorepo",
   "private": true,
   "version": "0.1.0",
-  "description": "TCP ERP monorepo initialization",
+  "description": "TCP ERP multi-service monorepo",
   "scripts": {
-    "dev": "echo 'TODO: start all apps'",
-    "build": "echo 'TODO: build all apps and services'",
-    "test": "echo 'TODO: run tests'",
-    "lint": "echo 'TODO: run lint'"
+    "dev": "bash scripts/dev.sh",
+    "build": "bash scripts/build.sh",
+    "test": "mvn test && npm --workspaces --if-present test",
+    "lint": "mvn spotless:check && npm --workspaces --if-present lint",
+    "generate:api": "npm --workspace @tcp/api-client run generate"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
   },
   "workspaces": [
     "apps/*",

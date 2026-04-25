@@ -1,10 +1,8 @@
 # tcp-erp-admin
 
-占位应用目录。
+内部 ERP 管理端。React + TypeScript + Vite。
 
-请在确定前端技术栈后初始化具体工程。
-
-建议结构：
+一期菜单：
 
 ```text
 src/

@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
-echo "TODO: start local development environment"
+
+docker compose -f docker/docker-compose.local.yml up

@@ -1,2 +1,0 @@
--- TCP ERP initial migration placeholder
--- 实际表结构将在详细 DB 设计后补充。

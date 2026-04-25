@@ -1,0 +1,81 @@
+{
+  "hosts": {
+    "db-prod-01": {
+      "role": "database-and-middleware",
+      "address": "160.16.56.58",
+      "deployment_target": false,
+      "os_assumption": "ubuntu-22.04-or-24.04",
+      "ssh": {
+        "user": "root",
+        "auth": "password",
+        "password": "jyWUuL0UKDue6GVP"
+      }
+    },
+    "app-prod-01": {
+      "role": "application-deployment",
+      "address": "160.16.89.206",
+      "deployment_target": true,
+      "deployment_convention": "tcp-erp-monorepo-on-single-node-app-host-with-host-nginx-and-external-db-redis",
+      "default_release_workflow": "server-git-pull-then-server-docker-compose-build-and-release",
+      "preferred_checkout_root": "/opt/apps/tcp-erp-monorepo/repo",
+      "ssh": {
+        "user": "deploy",
+        "port": 22,
+        "auth": "private-key",
+        "private_key_pem": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\nQyNTUxOQAAACBGG4I7ADJdjl3gjdegW8PWccTp/BUBGt4aMOa0GnkVOwAAAKCbA8ZRmwPG\nUQAAAAtzc2gtZWQyNTUxOQAAACBGG4I7ADJdjl3gjdegW8PWccTp/BUBGt4aMOa0GnkVOw\nAAAECOf1L9gQp30g/89TofufaFxonhuQ+nFoRafBUmdKjQJkYbgjsAMl2OXeCN16Bbw9Zx\nxOn8FQEa3how5rQaeRU7AAAAGmNvZGV4LWRlcGxveS0xNjAuMTYuODkuMjA2AQID\n-----END OPENSSH PRIVATE KEY-----\n"
+      },
+      "verified_on": "2026-04-25",
+      "verified_identity": {
+        "whoami": "deploy",
+        "hostname": "app-prod-01"
+      },
+      "network_verified_on": "2026-04-25",
+      "reachable_services": [
+        {
+          "host": "160.16.56.58",
+          "name": "mysql",
+          "port": 3306
+        },
+        {
+          "host": "160.16.56.58",
+          "name": "redis",
+          "port": 6379
+        }
+      ],
+      "remote_shared_env_path": "/opt/env/shared.env",
+      "repository": {
+        "name": "tcp-erp-monorepo",
+        "preferred_checkout_path": "/opt/apps/tcp-erp-monorepo/repo",
+        "production_deployment_recorded": false,
+        "expected_services": [
+          "tcp-erp-api",
+          "tcp-erp-admin",
+          "tcp-external-portal"
+        ],
+        "notes": "Verify production compose files, reverse proxy upstreams, container names, and smoke checks during first release."
+      },
+      "reverse_proxy": {
+        "type": "host-nginx",
+        "upstreams": []
+      },
+      "containers": []
+    }
+  },
+  "relationships": [
+    {
+      "source": "app-prod-01",
+      "target": "db-prod-01",
+      "services": [
+        {
+          "name": "mysql",
+          "port": 3306
+        },
+        {
+          "name": "redis",
+          "port": 6379
+        }
+      ],
+      "shared_env_path": "/opt/env/shared.env"
+    }
+  ]
+}

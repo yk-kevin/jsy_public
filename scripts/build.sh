@@ -1,3 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-echo "TODO: build all apps and services"
+
+mvn -q package
+npm --workspaces --if-present run build

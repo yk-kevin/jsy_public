@@ -1,0 +1,68 @@
+version: "3.9"
+services:
+  tcp-core-api:
+    image: tcp-erp-core-api:${TCP_ERP_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 3003
+      TCP_ERP_DB_URL: jdbc:mysql://${TCP_ERP_MYSQL_HOST:-160.16.56.58}:${TCP_ERP_MYSQL_PORT:-3306}/${TCP_ERP_DB_NAME:-tcp_erp}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Tokyo
+      TCP_ERP_DB_USERNAME: ${TCP_ERP_DB_USERNAME:-tcp}
+      TCP_ERP_DB_PASSWORD: ${TCP_ERP_DB_PASSWORD:-tcp_erp_password}
+    ports:
+      - "3003:3003"
+
+  tcp-quote-api:
+    image: tcp-erp-quote-api:${TCP_ERP_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 3004
+      TCP_ERP_DB_URL: jdbc:mysql://${TCP_ERP_MYSQL_HOST:-160.16.56.58}:${TCP_ERP_MYSQL_PORT:-3306}/${TCP_ERP_DB_NAME:-tcp_erp}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Tokyo
+      TCP_ERP_DB_USERNAME: ${TCP_ERP_DB_USERNAME:-tcp}
+      TCP_ERP_DB_PASSWORD: ${TCP_ERP_DB_PASSWORD:-tcp_erp_password}
+    ports:
+      - "3004:3004"
+
+  tcp-production-api:
+    image: tcp-erp-production-api:${TCP_ERP_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 3005
+      TCP_ERP_DB_URL: jdbc:mysql://${TCP_ERP_MYSQL_HOST:-160.16.56.58}:${TCP_ERP_MYSQL_PORT:-3306}/${TCP_ERP_DB_NAME:-tcp_erp}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Tokyo
+      TCP_ERP_DB_USERNAME: ${TCP_ERP_DB_USERNAME:-tcp}
+      TCP_ERP_DB_PASSWORD: ${TCP_ERP_DB_PASSWORD:-tcp_erp_password}
+    ports:
+      - "3005:3005"
+
+  tcp-delivery-finance-api:
+    image: tcp-erp-delivery-finance-api:${TCP_ERP_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 3006
+      TCP_ERP_DB_URL: jdbc:mysql://${TCP_ERP_MYSQL_HOST:-160.16.56.58}:${TCP_ERP_MYSQL_PORT:-3306}/${TCP_ERP_DB_NAME:-tcp_erp}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Tokyo
+      TCP_ERP_DB_USERNAME: ${TCP_ERP_DB_USERNAME:-tcp}
+      TCP_ERP_DB_PASSWORD: ${TCP_ERP_DB_PASSWORD:-tcp_erp_password}
+    ports:
+      - "3006:3006"
+
+  tcp-platform-api:
+    image: tcp-erp-platform-api:${TCP_ERP_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 3007
+      TCP_ERP_DB_URL: jdbc:mysql://${TCP_ERP_MYSQL_HOST:-160.16.56.58}:${TCP_ERP_MYSQL_PORT:-3306}/${TCP_ERP_DB_NAME:-tcp_erp}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Tokyo
+      TCP_ERP_DB_USERNAME: ${TCP_ERP_DB_USERNAME:-tcp}
+      TCP_ERP_DB_PASSWORD: ${TCP_ERP_DB_PASSWORD:-tcp_erp_password}
+    ports:
+      - "3007:3007"
+
+  tcp-erp-admin:
+    image: tcp-erp-admin:${TCP_ERP_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "3008:80"
+
+  tcp-external-portal:
+    image: tcp-erp-external-portal:${TCP_ERP_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "3009:80"

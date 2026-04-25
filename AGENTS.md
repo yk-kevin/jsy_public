@@ -31,6 +31,14 @@
    - CT ラベル
    - 仮納品書
 
+## 1.1 部署拓扑记忆
+
+1. 应用服务器只部署 TCP ERP 应用容器，不在应用服务器上启动 MySQL。
+2. 远端部署时，应用服务器通过网络连接中间件服务器 `160.16.56.58` 上的 MySQL。
+3. `docker/docker-compose.remote.yml` 不应包含 MySQL service，也不应创建 MySQL volume。
+4. 远端默认数据库地址为 `160.16.56.58:3306`，可通过 `TCP_ERP_MYSQL_HOST` 和 `TCP_ERP_MYSQL_PORT` 覆盖。
+5. 本地开发环境可以继续使用 `docker/docker-compose.local.yml` 启动本机 MySQL。
+
 ## 2. 业务核心认知
 
 TCP ERP 的核心主线是：

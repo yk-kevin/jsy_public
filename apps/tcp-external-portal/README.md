@@ -1,10 +1,8 @@
 # tcp-external-portal
 
-占位应用目录。
+客户轻门户。React + TypeScript + Vite。
 
-请在确定前端技术栈后初始化具体工程。
-
-建议结构：
+一期优先支持 token 链接访问，用于报价确认、入稿上传、校正确认和文件下载。
 
 ```text
 src/

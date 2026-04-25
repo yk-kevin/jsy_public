@@ -1,18 +1,5 @@
 # tcp-factory-portal
 
-占位应用目录。
+工厂门户后续扩展目录。
 
-请在确定前端技术栈后初始化具体工程。
-
-建议结构：
-
-```text
-src/
-  pages/
-  components/
-  features/
-  services/
-  routes/
-  stores/
-  types/
-```
+一期不初始化完整工程。自社工场用户先通过内部 ERP 角色和菜单控制处理生产相关任务。
