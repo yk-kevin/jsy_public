@@ -1,0 +1,16 @@
+{
+  "name": "tcp-erp-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "TCP ERP monorepo initialization",
+  "scripts": {
+    "dev": "echo 'TODO: start all apps'",
+    "build": "echo 'TODO: build all apps and services'",
+    "test": "echo 'TODO: run tests'",
+    "lint": "echo 'TODO: run lint'"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
+}
