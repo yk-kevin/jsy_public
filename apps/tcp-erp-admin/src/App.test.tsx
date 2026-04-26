@@ -6,6 +6,6 @@ describe('App', () => {
   it('renders the internal ERP dashboard shell', () => {
     render(<App />);
     expect(screen.getByText('TCP ERP')).toBeTruthy();
-    expect(screen.getByText('案件到报价')).toBeTruthy();
+    expect(screen.getByText('案件到校正')).toBeTruthy();
   });
 });

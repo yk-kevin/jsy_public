@@ -8,7 +8,12 @@ public record QuoteDocument(
     long caseId,
     long costCalculationId,
     String customerName,
+    String productName,
+    String specSummary,
+    Integer quantity,
+    BigDecimal unitPrice,
     BigDecimal totalAmount,
     QuoteStatus status,
     String confirmationToken,
+    String remark,
     Instant createdAt) {}

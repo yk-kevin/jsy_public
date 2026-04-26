@@ -15,9 +15,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
-import org.springframework.stereotype.Repository;
 
-@Repository
 public class InMemoryQuoteRepository {
   private final AtomicLong instructionIds = new AtomicLong(1000);
   private final AtomicLong costCalculationIds = new AtomicLong(2000);
@@ -83,9 +81,14 @@ public class InMemoryQuoteRepository {
             request.caseId(),
             request.costCalculationId(),
             request.customerName(),
+            request.productName(),
+            request.specSummary(),
+            request.quantity(),
+            request.unitPrice(),
             request.totalAmount(),
             status,
             token,
+            request.remark(),
             Instant.now());
     documents.put(id, document);
     return document;
@@ -112,7 +115,19 @@ public class InMemoryQuoteRepository {
       Instant respondedAt) {
     confirmations.put(
         token,
-        new QuoteConfirmation(quoteDocumentId, caseId, token, decision, comment, respondedAt));
+        new QuoteConfirmation(
+            quoteDocumentId,
+            caseId,
+            token,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            decision,
+            comment,
+            respondedAt));
   }
 
   public QuoteConfirmation getConfirmation(String token) {
@@ -128,7 +143,18 @@ public class InMemoryQuoteRepository {
     QuoteConfirmation current = getConfirmation(token);
     QuoteConfirmation updated =
         new QuoteConfirmation(
-            current.quoteDocumentId(), current.caseId(), token, decision, comment, Instant.now());
+            current.quoteDocumentId(),
+            current.caseId(),
+            token,
+            current.customerName(),
+            current.productName(),
+            current.specSummary(),
+            current.quantity(),
+            current.unitPrice(),
+            current.totalAmount(),
+            decision,
+            comment,
+            Instant.now());
     confirmations.put(token, updated);
     return updated;
   }

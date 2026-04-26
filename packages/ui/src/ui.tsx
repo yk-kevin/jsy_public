@@ -1,4 +1,4 @@
-import type { PropsWithChildren, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, PropsWithChildren, ReactNode } from 'react';
 import { CASE_STATUSES, type CaseStatus } from '@tcp/shared';
 
 export function AppShell({
@@ -23,9 +23,14 @@ export function AppShell({
 
 export function Button({
   children,
-  variant = 'primary'
-}: PropsWithChildren<{ variant?: 'primary' | 'secondary' }>) {
-  return <button className={`button button-${variant}`}>{children}</button>;
+  variant = 'primary',
+  ...props
+}: PropsWithChildren<{ variant?: 'primary' | 'secondary' } & ButtonHTMLAttributes<HTMLButtonElement>>) {
+  return (
+    <button className={`button button-${variant}`} {...props}>
+      {children}
+    </button>
+  );
 }
 
 export function StatusBadge({ status }: { status: CaseStatus }) {

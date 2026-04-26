@@ -9,4 +9,10 @@ public record CreateQuoteDocumentRequest(
     @NotNull Long caseId,
     @NotNull Long costCalculationId,
     @NotBlank String customerName,
-    @NotNull @DecimalMin("0.00") BigDecimal totalAmount) {}
+    String productName,
+    String specSummary,
+    Integer quantity,
+    @DecimalMin("0.00") BigDecimal unitPrice,
+    @NotNull @DecimalMin("0.00") BigDecimal totalAmount,
+    String remark,
+    Boolean approvedLowMargin) {}

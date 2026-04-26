@@ -10,22 +10,32 @@ import com.drcoffee.tcperp.quote.domain.QuoteConfirmationDecision;
 import com.drcoffee.tcperp.quote.domain.QuoteDocument;
 import com.drcoffee.tcperp.quote.domain.QuoteInstruction;
 import com.drcoffee.tcperp.quote.domain.QuoteStatus;
-import com.drcoffee.tcperp.quote.infrastructure.InMemoryQuoteRepository;
+import com.drcoffee.tcperp.quote.infrastructure.JdbcQuoteRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 
 @Service
 public class QuoteService {
-  private final InMemoryQuoteRepository repository;
+  private static final BigDecimal LOW_MARGIN_THRESHOLD = new BigDecimal("0.1500");
+  private final JdbcQuoteRepository repository;
 
-  public QuoteService(InMemoryQuoteRepository repository) {
+  public QuoteService(JdbcQuoteRepository repository) {
     this.repository = repository;
+  }
+
+  public List<QuoteInstruction> listInstructionsByCase(long caseId) {
+    return repository.listInstructionsByCase(caseId);
   }
 
   public QuoteInstruction createInstruction(QuoteInstructionRequest request) {
     return repository.createInstruction(request);
+  }
+
+  public List<CostCalculation> listCostCalculationsByCase(long caseId) {
+    return repository.listCostCalculationsByCase(caseId);
   }
 
   public CostCalculation createCostCalculation(CostCalculationRequest request) {
@@ -40,8 +50,17 @@ public class QuoteService {
         request, salesAmount, grossProfit, grossMarginRate, QuoteStatus.CALCULATED);
   }
 
+  public List<QuoteDocument> listQuoteDocumentsByCase(long caseId) {
+    return repository.listQuoteDocumentsByCase(caseId);
+  }
+
   public QuoteDocument createQuoteDocument(CreateQuoteDocumentRequest request) {
-    String token = repository.nextConfirmationToken();
+    CostCalculation calculation = repository.getCostCalculation(request.costCalculationId());
+    if (calculation.grossMarginRate().compareTo(LOW_MARGIN_THRESHOLD) < 0
+        && !Boolean.TRUE.equals(request.approvedLowMargin())) {
+      throw new IllegalArgumentException("Low margin quote requires supervisor approval");
+    }
+    String token = UUID.randomUUID().toString().replace("-", "");
     QuoteDocument document =
         repository.createQuoteDocument(request, token, QuoteStatus.PENDING_CUSTOMER_CONFIRMATION);
     repository.createConfirmation(
@@ -50,7 +69,7 @@ public class QuoteService {
         token,
         QuoteConfirmationDecision.PENDING,
         null,
-        Instant.now());
+        null);
     return document;
   }
 

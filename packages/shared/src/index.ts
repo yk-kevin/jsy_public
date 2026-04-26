@@ -5,6 +5,14 @@ export const CASE_STATUSES = {
   ESTIMATE_PENDING_APPROVAL: '概算报价待审批',
   ESTIMATE_PENDING_CUSTOMER_CONFIRMATION: '概算报价待客户确认',
   WAITING_ARTWORK: '待入稿',
+  ARTWORK_REGISTERED: '入稿已登记',
+  PROOF_REQUEST_CREATED: '校正依頼已提交',
+  PLATEMAKING_IN_PROGRESS: '制版处理中',
+  PROOF_PDF_READY: '校正PDF完成',
+  CUSTOMER_PROOF_CONFIRMING: '客户校正确认中',
+  REPROOF_REQUIRED: '再校正',
+  PROOF_APPROVED: '校了',
+  SPEC_CHANGE_RECALCULATION: '规格变更待重算',
   LOST_OR_CANCELLED: '失注/取消'
 } as const;
 
@@ -21,17 +29,170 @@ export const SERVICE_ENDPOINTS = {
 export type CaseSummary = {
   caseId: number;
   caseNo: string;
+  customerId?: number;
   customerName: string;
+  salesUserId?: number;
   productName: string;
+  productCategory?: string;
   status: CaseStatus;
   statusLabel: string;
   expectedQuantity?: number;
+  expectedDeliveryDate?: string;
+  createdAt?: string;
+  updatedAt?: string;
 };
 
 export type QuoteInstruction = {
   quoteInstructionId: number;
   caseId: number;
+  requestedBy?: number;
   productName: string;
   expectedQuantity: number;
   remark?: string;
+  createdAt?: string;
+};
+
+export type QuoteStatus =
+  | 'DRAFT'
+  | 'CALCULATED'
+  | 'PENDING_CUSTOMER_CONFIRMATION'
+  | 'CUSTOMER_CONFIRMED'
+  | 'CUSTOMER_REJECTED'
+  | 'CHANGE_REQUESTED';
+
+export type CostCalculation = {
+  costCalculationId: number;
+  caseId: number;
+  quoteInstructionId: number;
+  quantityTier: number;
+  salesUnitPrice: number;
+  salesAmount: number;
+  costTotal: number;
+  grossProfit: number;
+  grossMarginRate: number;
+  status: QuoteStatus;
+  createdAt?: string;
+};
+
+export type QuoteDocument = {
+  quoteDocumentId: number;
+  caseId: number;
+  costCalculationId: number;
+  customerName: string;
+  productName?: string;
+  specSummary?: string;
+  quantity?: number;
+  unitPrice?: number;
+  totalAmount: number;
+  status: QuoteStatus;
+  confirmationToken: string;
+  remark?: string;
+  createdAt?: string;
+};
+
+export type QuoteConfirmationDecision =
+  | 'PENDING'
+  | 'CONFIRMED'
+  | 'REJECTED'
+  | 'CHANGE_REQUESTED';
+
+export type QuoteConfirmation = {
+  quoteDocumentId: number;
+  caseId: number;
+  token: string;
+  customerName?: string;
+  productName?: string;
+  specSummary?: string;
+  quantity?: number;
+  unitPrice?: number;
+  totalAmount?: number;
+  decision: QuoteConfirmationDecision;
+  comment?: string;
+  respondedAt?: string;
+};
+
+export type ArtworkData = {
+  artworkDataId: number;
+  caseId: number;
+  productName: string;
+  designCount?: number;
+  expectedQuantity?: number;
+  artworkDataUrl: string;
+  proofColorNotes?: string;
+  proofQuantityNotes?: string;
+  deliveryScheduleNotes?: string;
+  customerComment?: string;
+  registeredBy?: number;
+  registeredAt?: string;
+  createdAt?: string;
+};
+
+export type ProofStatus =
+  | 'REQUESTED'
+  | 'PLATEMAKING_IN_PROGRESS'
+  | 'PENDING_CUSTOMER_CONFIRMATION'
+  | 'CUSTOMER_APPROVED'
+  | 'CHANGE_REQUESTED'
+  | 'SPEC_CHANGE_REQUESTED';
+
+export type ProofRequest = {
+  proofRequestId: number;
+  caseId: number;
+  artworkDataId: number;
+  managementNo?: string;
+  requestDate?: string;
+  requestedBy?: number;
+  assigneeName?: string;
+  productName: string;
+  partSizesText?: string;
+  designCount?: number;
+  plannedDeliveryDate?: string;
+  plannedQuantity?: string;
+  directShipFlag: boolean;
+  patternOutputFlag: boolean;
+  machineMode?: string;
+  colorSettingNotes?: string;
+  proofArrivalDesiredAt?: string;
+  requiredQuantity?: string;
+  accessoriesNotes?: string;
+  proofSpecNotes?: string;
+  shippingAddressNotes?: string;
+  remark?: string;
+  status: ProofStatus;
+  createdAt?: string;
+};
+
+export type ProofAsset = {
+  proofAssetId: number;
+  caseId: number;
+  proofRequestId: number;
+  versionNo: number;
+  proofPdfUrl: string;
+  proofDataUrl?: string;
+  remark?: string;
+  status: ProofStatus;
+  confirmationToken: string;
+  uploadedBy?: number;
+  uploadedAt?: string;
+  createdAt?: string;
+};
+
+export type ProofConfirmationDecision =
+  | 'PENDING'
+  | 'APPROVED'
+  | 'CHANGE_REQUESTED'
+  | 'SPEC_CHANGE_REQUESTED';
+
+export type ProofConfirmation = {
+  proofAssetId: number;
+  proofRequestId: number;
+  caseId: number;
+  token: string;
+  productName: string;
+  proofPdfUrl: string;
+  proofDataUrl?: string;
+  versionNo: number;
+  decision: ProofConfirmationDecision;
+  comment?: string;
+  respondedAt?: string;
 };

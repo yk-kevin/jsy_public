@@ -1,0 +1,10 @@
+package com.drcoffee.tcperp.production.domain;
+
+public enum ProofStatus {
+  REQUESTED,
+  PLATEMAKING_IN_PROGRESS,
+  PENDING_CUSTOMER_CONFIRMATION,
+  CUSTOMER_APPROVED,
+  CHANGE_REQUESTED,
+  SPEC_CHANGE_REQUESTED
+}

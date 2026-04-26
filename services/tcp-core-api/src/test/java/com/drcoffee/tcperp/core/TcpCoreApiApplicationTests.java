@@ -6,12 +6,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -19,11 +22,11 @@ import org.springframework.test.web.servlet.MockMvc;
     properties = {
       "spring.datasource.url=jdbc:h2:mem:core;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
       "spring.datasource.username=sa",
-      "spring.datasource.password=",
-      "spring.flyway.enabled=false"
+      "spring.datasource.password="
     })
 class TcpCoreApiApplicationTests {
   @Autowired MockMvc mockMvc;
+  private final ObjectMapper objectMapper = new ObjectMapper();
 
   @Test
   void healthAndOpenApiAreAvailable() throws Exception {
@@ -32,22 +35,116 @@ class TcpCoreApiApplicationTests {
   }
 
   @Test
-  void createsCaseInInquiryDraftStatus() throws Exception {
+  void createsCasePersistsAndSupportsGuardedTransitions() throws Exception {
+    MvcResult created =
+        mockMvc
+            .perform(
+                post("/api/core/v1/cases")
+                    .contentType("application/json")
+                    .content(
+                        """
+                        {
+                          "customerName": "TCP Sample Customer",
+                          "salesUserId": 1,
+                          "productName": "Acrylic stand",
+                          "productCategory": "acrylic",
+                          "expectedQuantity": 1000
+                        }
+                        """))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.status", is("INQUIRY_DRAFT")))
+            .andReturn();
+
+    JsonNode body = objectMapper.readTree(created.getResponse().getContentAsString());
+    long caseId = body.get("caseId").asLong();
+
+    mockMvc
+        .perform(get("/api/core/v1/cases/{caseId}", caseId))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.customerName", is("TCP Sample Customer")));
+
     mockMvc
         .perform(
-            post("/api/core/v1/cases")
+            post("/api/core/v1/cases/{caseId}/transitions", caseId)
                 .contentType("application/json")
                 .content(
                     """
                     {
-                      "customerName": "TCP Sample Customer",
-                      "salesUserId": 1,
-                      "productName": "Acrylic stand",
-                      "productCategory": "acrylic",
-                      "expectedQuantity": 1000
+                      "actorUserId": 1,
+                      "targetStatus": "WAITING_ARTWORK",
+                      "reason": "invalid jump"
                     }
                     """))
-        .andExpect(status().isCreated())
-        .andExpect(jsonPath("$.status", is("INQUIRY_DRAFT")));
+        .andExpect(status().isBadRequest());
+
+    mockMvc
+        .perform(
+            post("/api/core/v1/cases/{caseId}/transitions", caseId)
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "actorUserId": 1,
+                      "targetStatus": "WAITING_SPEC_INPUT",
+                      "reason": "spec registration starts"
+                    }
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status", is("WAITING_SPEC_INPUT")));
+  }
+
+  @Test
+  void supportsArtworkAndProofTransitions() throws Exception {
+    MvcResult created =
+        mockMvc
+            .perform(
+                post("/api/core/v1/cases")
+                    .contentType("application/json")
+                    .content(
+                        """
+                        {
+                          "customerName": "TCP Proof Customer",
+                          "salesUserId": 1,
+                          "productName": "Acrylic key holder",
+                          "productCategory": "acrylic",
+                          "expectedQuantity": 500
+                        }
+                        """))
+            .andExpect(status().isCreated())
+            .andReturn();
+
+    long caseId =
+        objectMapper.readTree(created.getResponse().getContentAsString()).get("caseId").asLong();
+
+    String[] targets = {
+      "WAITING_SPEC_INPUT",
+      "WAITING_ESTIMATE",
+      "ESTIMATE_PENDING_CUSTOMER_CONFIRMATION",
+      "WAITING_ARTWORK",
+      "ARTWORK_REGISTERED",
+      "PROOF_REQUEST_CREATED",
+      "PLATEMAKING_IN_PROGRESS",
+      "PROOF_PDF_READY",
+      "CUSTOMER_PROOF_CONFIRMING",
+      "PROOF_APPROVED"
+    };
+
+    for (String target : targets) {
+      mockMvc
+          .perform(
+              post("/api/core/v1/cases/{caseId}/transitions", caseId)
+                  .contentType("application/json")
+                  .content(
+                      """
+                      {
+                        "actorUserId": 1,
+                        "targetStatus": "%s",
+                        "reason": "test transition"
+                      }
+                      """
+                          .formatted(target)))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.status", is(target)));
+    }
   }
 }

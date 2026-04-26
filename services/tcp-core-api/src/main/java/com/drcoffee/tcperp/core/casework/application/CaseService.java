@@ -5,7 +5,7 @@ import com.drcoffee.tcperp.core.casework.api.CreateCaseRequest;
 import com.drcoffee.tcperp.core.casework.api.TransitionCaseRequest;
 import com.drcoffee.tcperp.core.casework.domain.CaseRecord;
 import com.drcoffee.tcperp.core.casework.domain.CaseStatusHistory;
-import com.drcoffee.tcperp.core.casework.infrastructure.InMemoryCaseRepository;
+import com.drcoffee.tcperp.core.casework.infrastructure.JdbcCaseRepository;
 import java.time.Instant;
 import java.util.EnumMap;
 import java.util.List;
@@ -30,12 +30,34 @@ public class CaseService {
         List.of(CaseStatus.ESTIMATE_PENDING_CUSTOMER_CONFIRMATION));
     ALLOWED_TRANSITIONS.put(
         CaseStatus.ESTIMATE_PENDING_CUSTOMER_CONFIRMATION,
-        List.of(CaseStatus.WAITING_ARTWORK, CaseStatus.LOST_OR_CANCELLED));
+        List.of(
+            CaseStatus.WAITING_ARTWORK,
+            CaseStatus.SPEC_CHANGE_RECALCULATION,
+            CaseStatus.LOST_OR_CANCELLED));
+    ALLOWED_TRANSITIONS.put(CaseStatus.WAITING_ARTWORK, List.of(CaseStatus.ARTWORK_REGISTERED));
+    ALLOWED_TRANSITIONS.put(
+        CaseStatus.ARTWORK_REGISTERED, List.of(CaseStatus.PROOF_REQUEST_CREATED));
+    ALLOWED_TRANSITIONS.put(
+        CaseStatus.PROOF_REQUEST_CREATED, List.of(CaseStatus.PLATEMAKING_IN_PROGRESS));
+    ALLOWED_TRANSITIONS.put(
+        CaseStatus.PLATEMAKING_IN_PROGRESS, List.of(CaseStatus.PROOF_PDF_READY));
+    ALLOWED_TRANSITIONS.put(
+        CaseStatus.PROOF_PDF_READY, List.of(CaseStatus.CUSTOMER_PROOF_CONFIRMING));
+    ALLOWED_TRANSITIONS.put(
+        CaseStatus.CUSTOMER_PROOF_CONFIRMING,
+        List.of(
+            CaseStatus.PROOF_APPROVED,
+            CaseStatus.REPROOF_REQUIRED,
+            CaseStatus.SPEC_CHANGE_RECALCULATION));
+    ALLOWED_TRANSITIONS.put(
+        CaseStatus.REPROOF_REQUIRED, List.of(CaseStatus.PROOF_REQUEST_CREATED));
+    ALLOWED_TRANSITIONS.put(
+        CaseStatus.SPEC_CHANGE_RECALCULATION, List.of(CaseStatus.WAITING_ESTIMATE));
   }
 
-  private final InMemoryCaseRepository repository;
+  private final JdbcCaseRepository repository;
 
-  public CaseService(InMemoryCaseRepository repository) {
+  public CaseService(JdbcCaseRepository repository) {
     this.repository = repository;
   }
 
