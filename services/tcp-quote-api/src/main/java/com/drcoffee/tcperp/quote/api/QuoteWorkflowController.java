@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/quote/v1")
@@ -32,7 +33,7 @@ class QuoteWorkflowController {
   }
 
   @GetMapping("/cases/{caseId}/estimate-detail")
-  EstimateDetailDto estimateDetail(@PathVariable("caseId") long caseId) {
+  EstimateDetailDto estimateDetail(@PathVariable("caseId") long caseId, CurrentUser user) {
     CaseBriefDto brief = caseBrief(caseId);
     QuoteVersionDto current = currentVersion(caseId);
     return new EstimateDetailDto(
@@ -40,7 +41,7 @@ class QuoteWorkflowController {
         versions(caseId),
         current,
         tiers(current.quoteVersionId()),
-        costs(current.quoteVersionId()),
+        canViewCosts(user) ? costs(current.quoteVersionId()) : List.of(),
         quoteDocuments(caseId),
         feedback(caseId));
   }
@@ -48,6 +49,7 @@ class QuoteWorkflowController {
   @PostMapping("/quote-feedback")
   @ResponseStatus(HttpStatus.CREATED)
   EstimateDetailDto registerQuoteFeedback(@RequestBody QuoteFeedbackInput input, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     jdbcTemplate.update(
         """
         insert into quote_customer_feedback
@@ -67,12 +69,13 @@ class QuoteWorkflowController {
     } else if ("lost".equals(input.decision())) {
       updateCaseStatus(input.caseId(), "LOST_OR_CANCELLED", "拒否/保留");
     }
-    return estimateDetail(input.caseId());
+    return estimateDetail(input.caseId(), user);
   }
 
   @PostMapping("/quote-documents/{quoteDocumentId}/pdf")
   BusinessFileDto generateQuotePdf(
       @PathVariable("quoteDocumentId") long quoteDocumentId, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     QuoteDocumentPdfData data = quoteDocumentPdfData(quoteDocumentId);
     BigDecimal tax = data.totalAmount().multiply(BigDecimal.valueOf(0.1));
     BigDecimal total = data.totalAmount().add(tax);
@@ -122,7 +125,8 @@ class QuoteWorkflowController {
   }
 
   @PostMapping("/final-estimates/{finalEstimateId}/send")
-  FinalEstimateDto sendFinalEstimate(@PathVariable("finalEstimateId") long finalEstimateId) {
+  FinalEstimateDto sendFinalEstimate(@PathVariable("finalEstimateId") long finalEstimateId, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     jdbcTemplate.update(
         "update quote_final_estimates set status = '顧客確認待ち', updated_at = current_timestamp where final_estimate_id = ?",
         finalEstimateId);
@@ -137,6 +141,7 @@ class QuoteWorkflowController {
 
   @PostMapping("/final-quotes/{caseId}/pdf")
   BusinessFileDto generateFinalQuotePdf(@PathVariable("caseId") long caseId, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     FinalQuotePdfData data = finalQuotePdfData(caseId);
     List<String> lines = new ArrayList<>();
     lines.add("案件番号: " + data.caseNo());
@@ -168,6 +173,7 @@ class QuoteWorkflowController {
   @PostMapping("/final-feedback")
   @ResponseStatus(HttpStatus.CREATED)
   FinalEstimateDto registerFinalFeedback(@RequestBody FinalFeedbackInput input, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     jdbcTemplate.update(
         """
         insert into quote_final_feedback
@@ -534,6 +540,27 @@ class QuoteWorkflowController {
 
   private static String defaultString(String value, String fallback) {
     return value == null || value.isBlank() ? fallback : value;
+  }
+
+  private boolean canViewCosts(CurrentUser user) {
+    return hasRole(user, "ADMIN", "SALES_MANAGER");
+  }
+
+  private void requireRole(CurrentUser user, String... roles) {
+    if (hasRole(user, roles)) {
+      return;
+    }
+    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Forbidden");
+  }
+
+  private boolean hasRole(CurrentUser user, String... roles) {
+    String role = user == null ? null : user.roleCode();
+    for (String allowed : roles) {
+      if (allowed.equals(role)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   record EstimateDetailDto(

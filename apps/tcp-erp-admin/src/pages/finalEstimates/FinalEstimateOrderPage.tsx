@@ -8,6 +8,7 @@ import { DecisionPanel } from '../../components/DecisionPanel';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusTag } from '../../components/StatusTag';
 import { WorkflowSteps } from '../../components/WorkflowSteps';
+import { PermissionButton } from '../../auth/permissions';
 import { platformClient } from '../../services/platformClient';
 
 const { Dragger } = Upload;
@@ -128,7 +129,7 @@ export function FinalEstimateOrderPage() {
         owner="山田 太郎 / 営業部"
         actions={
           <>
-            <Button onClick={() => finalEstimate && platformClient.sendFinalEstimate(finalEstimate.finalEstimateId).then(setFinalEstimate).then(() => message.success('最終見積を送信しました'))}>最終見積再送</Button>
+            <PermissionButton permission="sendFinalEstimate" onClick={() => finalEstimate && platformClient.sendFinalEstimate(finalEstimate.finalEstimateId).then(setFinalEstimate).then(() => message.success('最終見積を送信しました'))}>最終見積再送</PermissionButton>
             <Button type="primary" onClick={() => message.success('発注書受領待ちとして記録済みです')}>発注書受領待ちにする</Button>
           </>
         }
@@ -152,8 +153,8 @@ export function FinalEstimateOrderPage() {
             <Descriptions.Item label="合計金額（税込）">¥{finalEstimate?.totalAmount.toLocaleString()}</Descriptions.Item>
           </Descriptions>
           <Space wrap>
-            <Button icon={<FilePdfOutlined />} onClick={() => void exportFinalQuotePdf()}>最終見積 PDF 出力</Button>
-            <Button type="primary" icon={<SendOutlined />} onClick={() => finalEstimate && platformClient.sendFinalEstimate(finalEstimate.finalEstimateId).then(setFinalEstimate)}>最終見積を送信</Button>
+            <PermissionButton permission="generateFinalQuotePdf" icon={<FilePdfOutlined />} onClick={() => void exportFinalQuotePdf()}>最終見積 PDF 出力</PermissionButton>
+            <PermissionButton permission="sendFinalEstimate" type="primary" icon={<SendOutlined />} onClick={() => finalEstimate && platformClient.sendFinalEstimate(finalEstimate.finalEstimateId).then(setFinalEstimate)}>最終見積を送信</PermissionButton>
           </Space>
           <Table rowKey="id" size="small" style={{ marginTop: 16 }} columns={pdfColumns} dataSource={pdfFiles.filter((file) => file.fileType === 'final_quote_pdf')} pagination={false} />
         </Card>
@@ -187,13 +188,14 @@ export function FinalEstimateOrderPage() {
           {caseCompletion?.checks?.map((item) => (
             <Alert key={item.name} style={{ marginBottom: 12 }} type={item.passed ? 'success' : 'warning'} showIcon title={`${item.name}: ${item.status}`} description={item.detail} />
           ))}
-          <Button
+          <PermissionButton
+            permission="completeCase"
             type="primary"
             disabled={!caseCompletion?.canComplete || caseCompletion.caseStatus === '完了'}
             onClick={() => void completeCase()}
           >
             案件完結にする
-          </Button>
+          </PermissionButton>
           {checks.map((item) => (
             <Alert key={item.completionCheckId} style={{ marginBottom: 12 }} type={item.status === '完了' ? 'success' : 'warning'} showIcon title={`${item.checkName}: ${item.status}`} description={item.detail} />
           ))}

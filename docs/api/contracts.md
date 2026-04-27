@@ -37,6 +37,9 @@ quote:
   GET /customer-confirmations/{token}
   POST /customer-confirmations/{token}/responses
 
+production:
+  POST /proofs/{proofNo}/reproof
+
 platform:
   POST /auth/login
   GET /auth/me
@@ -53,6 +56,19 @@ delivery_finance:
   GET /api/sales-imports/{caseId}/exports
   GET /api/sales-imports/{caseId}/preview
 ```
+
+## 再校正
+
+`POST /api/production/v1/proofs/{proofNo}/reproof`
+
+客户样品反馈为再校正时，后端创建新的 `production_proof_requests` 轮次，并返回新的 `proofNo` / `roundNo`。请求包含：
+
+- `reasonTypes`: 色 / 材質 / 印刷 / 工艺 / サイズ / その他
+- `comment`
+- `copyFiles`: 是否复制上一轮 `business_files`，默认 true
+- `desiredDueDate`
+- `sampleCount`
+- `colorCount`
 
 ## PDF 出力
 

@@ -5,12 +5,14 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/delivery-finance/v1")
@@ -41,7 +43,8 @@ class DeliveryFinanceWorkflowController {
   }
 
   @PostMapping("/purchases/{caseId}/receiving")
-  PurchaseReceivingDto savePurchaseReceiving(@PathVariable("caseId") long caseId) {
+  PurchaseReceivingDto savePurchaseReceiving(@PathVariable("caseId") long caseId, CurrentUser user) {
+    requireRole(user, "ADMIN", "WAREHOUSE");
     jdbcTemplate.update(
         """
         update delivery_purchase_receivings
@@ -57,6 +60,7 @@ class DeliveryFinanceWorkflowController {
 
   @PostMapping("/purchases/{caseId}/import")
   PurchaseReceivingDto importPurchase(@PathVariable("caseId") long caseId, CurrentUser user) {
+    requireRole(user, "ADMIN", "WAREHOUSE");
     jdbcTemplate.update(
         """
         update delivery_purchase_imports
@@ -94,6 +98,7 @@ class DeliveryFinanceWorkflowController {
   @PostMapping("/customer-orders/{caseId}/receive")
   CustomerOrderDto receiveCustomerOrder(
       @PathVariable("caseId") long caseId, @RequestBody CustomerOrderInput input, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     jdbcTemplate.update(
         """
         update delivery_customer_orders
@@ -135,6 +140,7 @@ class DeliveryFinanceWorkflowController {
 
   @PostMapping("/sales-imports/{caseId}/import")
   SalesImportDto importSales(@PathVariable("caseId") long caseId, CurrentUser user) {
+    requireRole(user, "ADMIN", "ACCOUNTING", "FINANCE");
     jdbcTemplate.update(
         """
         update delivery_sales_imports
@@ -181,6 +187,16 @@ class DeliveryFinanceWorkflowController {
         """,
         caseId,
         action);
+  }
+
+  private void requireRole(CurrentUser user, String... roles) {
+    String role = user == null ? null : user.roleCode();
+    for (String allowed : roles) {
+      if (allowed.equals(role) || ("ACCOUNTING".equals(allowed) && "FINANCE".equals(role))) {
+        return;
+      }
+    }
+    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Forbidden");
   }
 
   private void updateProductionInstructionStatus(long caseId, String toStatus, String action, CurrentUser user) {

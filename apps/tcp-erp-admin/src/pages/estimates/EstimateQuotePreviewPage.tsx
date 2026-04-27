@@ -3,6 +3,7 @@ import type { BusinessFile, EstimateDetail } from '@tcp/api-client';
 import { Button, Card, Checkbox, Radio, Space, Table, Timeline, message } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { PermissionButton } from '../../auth/permissions';
 import { PageHeader } from '../../components/PageHeader';
 import { platformClient } from '../../services/platformClient';
 
@@ -104,8 +105,8 @@ export function EstimateQuotePreviewPage() {
             <Space orientation="vertical" style={{ width: '100%' }}>
               <Radio.Group options={lines.map((line) => ({ label: `${line.quantity}部`, value: String(line.key) }))} />
               <Checkbox checked>顧客向け表示のみ</Checkbox>
-              <Button icon={<FilePdfOutlined />} onClick={() => void exportPdf()}>PDF出力</Button>
-              <Button type="primary" icon={<SendOutlined />} onClick={() => message.success('顧客へ送信済みとして記録しました')}>顧客へ送信</Button>
+              <PermissionButton permission="generateEstimateQuote" icon={<FilePdfOutlined />} onClick={() => void exportPdf()}>PDF出力</PermissionButton>
+              <PermissionButton permission="submitEstimateQuote" type="primary" icon={<SendOutlined />} onClick={() => message.success('顧客へ送信済みとして記録しました')}>顧客へ送信</PermissionButton>
               <Table rowKey="id" size="small" columns={pdfColumns} dataSource={pdfFiles.filter((file) => file.fileType === 'quote_pdf')} pagination={false} />
               <Timeline items={(detail?.feedback ?? []).map((item) => ({ content: `${item.registeredAt ?? ''} ${item.decision}` }))} />
             </Space>

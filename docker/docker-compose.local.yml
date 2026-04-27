@@ -2,14 +2,14 @@ version: "3.9"
 services:
   mysql:
     image: mysql:8.0
-    container_name: tcp-erp-mysql
+    container_name: ${TCP_ERP_MYSQL_CONTAINER_NAME:-tcp-erp-mysql}
     environment:
       MYSQL_ROOT_PASSWORD: root
       MYSQL_DATABASE: tcp_erp
       MYSQL_USER: tcp
       MYSQL_PASSWORD: tcp
     ports:
-      - "3306:3306"
+      - "${TCP_ERP_MYSQL_HOST_PORT:-3306}:3306"
     volumes:
       - tcp_erp_mysql:/var/lib/mysql
     healthcheck:
@@ -20,14 +20,14 @@ services:
 
   minio:
     image: minio/minio:RELEASE.2025-04-22T22-12-26Z
-    container_name: tcp-erp-minio
+    container_name: ${TCP_ERP_MINIO_CONTAINER_NAME:-tcp-erp-minio}
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: minioadmin
       MINIO_ROOT_PASSWORD: minioadmin
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "${TCP_ERP_MINIO_API_PORT:-9000}:9000"
+      - "${TCP_ERP_MINIO_CONSOLE_PORT:-9001}:9001"
     volumes:
       - tcp_erp_minio:/data
 

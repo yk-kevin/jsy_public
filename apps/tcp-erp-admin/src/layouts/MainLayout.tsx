@@ -16,6 +16,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import type { PlatformUser } from '@tcp/api-client';
 import { clearSession, loadSession, platformClient, saveUserToSession } from '../services/platformClient';
+import { canAccessMenu } from '../auth/permissions';
 
 const { Header, Sider, Content } = Layout;
 const { RangePicker } = DatePicker;
@@ -79,6 +80,22 @@ const menuItems: MenuProps['items'] = [
   }
 ];
 
+function filterMenuItems(items: NonNullable<MenuProps['items']>, user?: PlatformUser): MenuProps['items'] {
+  return items
+    .map((item) => {
+      if (!item || !('key' in item)) {
+        return item;
+      }
+      const children = 'children' in item && item.children ? filterMenuItems(item.children, user) : undefined;
+      const key = String(item.key);
+      if (children?.length) {
+        return { ...item, children };
+      }
+      return canAccessMenu(key, user) ? item : null;
+    })
+    .filter(Boolean) as MenuProps['items'];
+}
+
 function selectedKey(pathname: string) {
   if (pathname === '/') {
     return '/dashboard';
@@ -124,7 +141,7 @@ export function MainLayout() {
         </div>
         <Menu
           mode="inline"
-          items={menuItems}
+          items={filterMenuItems(menuItems ?? [], currentUser)}
           selectedKeys={[selectedKey(location.pathname)]}
           defaultOpenKeys={['estimates', 'proofs', 'final', 'sales', 'masters', 'settings']}
           onClick={({ key }) => navigate(key)}

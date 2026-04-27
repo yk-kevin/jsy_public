@@ -8,6 +8,7 @@ import { BusinessTimeline } from '../../components/BusinessTimeline';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusTag } from '../../components/StatusTag';
 import { platformClient } from '../../services/platformClient';
+import { PermissionButton } from '../../auth/permissions';
 
 export function ProofDetailPage() {
   const { id = 'PR-2025-00128' } = useParams();
@@ -30,6 +31,13 @@ export function ProofDetailPage() {
   const history = [
     { actor: '営業', time: main?.requestDate ?? '', action: '样品条件を登録', color: 'green' },
     { actor: '制版', time: handoff?.sharedAt ?? '未共有', action: handoff?.factoryShareStatus ?? '工場共有待ち', color: handoff?.sharedAt ? 'blue' : 'gray' }
+  ];
+  const roundColumns = [
+    { title: '回数', dataIndex: 'roundNo', render: (value: number) => `第${value}回` },
+    { title: '校正依頼番号', dataIndex: 'proofNo' },
+    { title: 'コピー元', dataIndex: 'parentProofNo', render: (value?: string) => value ?? '-' },
+    { title: 'ステータス', dataIndex: 'status', render: (status: string) => <StatusTag status={status} /> },
+    { title: '再校正理由', dataIndex: 'reproofReasonTypes', render: (value?: string) => value || '-' }
   ];
 
   async function uploadProofFile(file: File, fileType: string) {
@@ -58,10 +66,12 @@ export function ProofDetailPage() {
         <Descriptions column={6} size="small">
           <Descriptions.Item label="顧客">{main?.customerName ?? '-'}</Descriptions.Item>
           <Descriptions.Item label="商品">{main?.productName ?? '-'}</Descriptions.Item>
-          <Descriptions.Item label="校正回数">第2回校正</Descriptions.Item>
+          <Descriptions.Item label="校正回数">第{main?.roundNo ?? '-'}回校正</Descriptions.Item>
           <Descriptions.Item label="希望納期">{main?.plannedDeliveryDate ?? '-'}</Descriptions.Item>
           <Descriptions.Item label="担当">山田 太郎</Descriptions.Item>
           <Descriptions.Item label="ステータス"><StatusTag status={main?.status ?? '未着手'} /></Descriptions.Item>
+          <Descriptions.Item label="コピー元校正依頼">{main?.parentProofNo ?? '-'}</Descriptions.Item>
+          <Descriptions.Item label="再校正理由">{main?.reproofReasonTypes ?? '-'}</Descriptions.Item>
         </Descriptions>
       </Card>
       <ActionStatusPanel
@@ -71,7 +81,8 @@ export function ProofDetailPage() {
         owner="田中 健 / 制版担当"
         actions={
           <>
-            <Button
+            <PermissionButton
+              permission="sendProofPrepress"
               icon={<SendOutlined />}
               onClick={() => {
                 if (!main) return;
@@ -79,8 +90,9 @@ export function ProofDetailPage() {
               }}
             >
               制版へ送信
-            </Button>
-            <Button
+            </PermissionButton>
+            <PermissionButton
+              permission="shareProofFactory"
               type="primary"
               icon={<ShareAltOutlined />}
               onClick={() => {
@@ -89,7 +101,7 @@ export function ProofDetailPage() {
               }}
             >
               工場へ共有
-            </Button>
+            </PermissionButton>
           </>
         }
         history={[
@@ -161,10 +173,14 @@ export function ProofDetailPage() {
             { title: '種別', dataIndex: 'fileType' },
             { title: 'ファイル', dataIndex: 'fileName' },
             { title: '保存', dataIndex: 'storageProvider' },
+            { title: '備考', dataIndex: 'remark', render: (value?: string) => value?.includes('copied') ? <Tag color="blue">copied</Tag> : value ?? '-' },
             { title: 'アップロード日時', dataIndex: 'uploadedAt' }
           ]} dataSource={files} pagination={false} />
         </Card>
       </div>
+      <Card className="qf-card" title="校正履歴">
+        <Table rowKey="proofRequestId" columns={roundColumns} dataSource={proof?.rounds ?? []} pagination={false} />
+      </Card>
       <Card className="qf-card" title="引き渡し履歴"><BusinessTimeline items={history} /></Card>
     </div>
   );

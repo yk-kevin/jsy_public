@@ -32,7 +32,8 @@ public class JdbcPlatformUserRepository {
             when 'PREPRESS' then 4
             when 'FACTORY' then 5
             when 'WAREHOUSE' then 6
-            when 'FINANCE' then 7
+            when 'ACCOUNTING' then 7
+            when 'FINANCE' then 8
             else 99
           end
         """,

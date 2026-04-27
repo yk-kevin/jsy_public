@@ -4,6 +4,7 @@ import { Alert, Button, Card, Descriptions, Input, Space, Table, Tag, Typography
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import * as XLSX from 'xlsx';
+import { PermissionButton } from '../../auth/permissions';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusTag } from '../../components/StatusTag';
 import { platformClient } from '../../services/platformClient';
@@ -230,15 +231,15 @@ export function SalesImportPage() {
               ))}
             </div>
             <Space wrap>
-              <Button type="primary" icon={<SyncOutlined />} disabled={!preview} onClick={generatePreview}>
+              <PermissionButton permission="generateSalesImport" type="primary" icon={<SyncOutlined />} disabled={!preview} onClick={generatePreview}>
                 売上データを生成
-              </Button>
-              <Button icon={<FileExcelOutlined />} disabled={previewRows.length === 0 || !canGenerate} onClick={() => void exportExcel()}>
+              </PermissionButton>
+              <PermissionButton permission="exportSalesExcel" icon={<FileExcelOutlined />} disabled={previewRows.length === 0 || !canGenerate} onClick={() => void exportExcel()}>
                 Excel出力
-              </Button>
-              <Button icon={<DownloadOutlined />} disabled={previewRows.length === 0 || status === '取込済み'} onClick={() => void markImported()}>
+              </PermissionButton>
+              <PermissionButton permission="markSalesImported" icon={<DownloadOutlined />} disabled={previewRows.length === 0 || status === '取込済み'} onClick={() => void markImported()}>
                 アラジン取込済みにする
-              </Button>
+              </PermissionButton>
             </Space>
           </Space>
         </Card>

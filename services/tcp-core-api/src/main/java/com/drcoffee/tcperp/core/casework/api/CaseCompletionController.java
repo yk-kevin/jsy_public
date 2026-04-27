@@ -4,12 +4,14 @@ import com.drcoffee.tcperp.common.security.CurrentUser;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/cases")
@@ -37,6 +39,7 @@ class CaseCompletionController {
 
   @PostMapping("/{caseId}/complete")
   CaseCompletionDto complete(@PathVariable("caseId") long caseId, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES_MANAGER", "ACCOUNTING", "FINANCE");
     CaseCompletionDto current = checks(caseId);
     if (!current.canComplete()) {
       throw new IllegalArgumentException("案件完結条件が未達です");
@@ -92,6 +95,16 @@ class CaseCompletionController {
   private boolean exists(String sql, long caseId) {
     Long count = jdbcTemplate.queryForObject(sql, Long.class, caseId);
     return count != null && count > 0;
+  }
+
+  private void requireRole(CurrentUser user, String... roles) {
+    String role = user == null ? null : user.roleCode();
+    for (String allowed : roles) {
+      if (allowed.equals(role) || ("ACCOUNTING".equals(allowed) && "FINANCE".equals(role))) {
+        return;
+      }
+    }
+    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Forbidden");
   }
 
   record CaseCompletionDto(

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { NO_PERMISSION_TEXT } from './auth/permissions';
 
 vi.mock('xlsx', async (importOriginal) => {
   const actual = await importOriginal<typeof import('xlsx')>();
@@ -25,7 +26,11 @@ const adminUser = {
 const platformRoles = [
   { roleCode: 'ADMIN', roleName: '管理者', description: '第一阶段拥有全部功能', effectiveRoleCode: 'ADMIN' },
   { roleCode: 'SALES', roleName: '営業', description: '第一阶段按管理者权限处理', effectiveRoleCode: 'ADMIN' },
-  { roleCode: 'FACTORY', roleName: '工場担当', description: '第一阶段按管理者权限处理', effectiveRoleCode: 'ADMIN' }
+  { roleCode: 'SALES_MANAGER', roleName: '営業主管', description: '第一阶段按管理者权限处理', effectiveRoleCode: 'ADMIN' },
+  { roleCode: 'PREPRESS', roleName: '制版担当', description: '第一阶段按管理者权限处理', effectiveRoleCode: 'ADMIN' },
+  { roleCode: 'FACTORY', roleName: '工場担当', description: '第一阶段按管理者权限处理', effectiveRoleCode: 'ADMIN' },
+  { roleCode: 'WAREHOUSE', roleName: '倉庫担当', description: '第一阶段按管理者权限处理', effectiveRoleCode: 'ADMIN' },
+  { roleCode: 'ACCOUNTING', roleName: '経理', description: '第一阶段按管理者权限处理', effectiveRoleCode: 'ADMIN' }
 ];
 
 const platformUsers = [
@@ -80,7 +85,11 @@ const proofDetail = {
     plannedDeliveryDate: '2025/06/08',
     plannedQuantity: 3,
     shippingAddressNotes: '山田商事 本社',
-    colorSettingNotes: '4C'
+    colorSettingNotes: '4C',
+    roundNo: 2,
+    parentProofNo: undefined,
+    reproofReasonTypes: undefined,
+    reproofComment: undefined
   },
   handoff: {
     prepressStatus: '制版依頼済み',
@@ -103,7 +112,11 @@ const proofDetail = {
     { sortingId: 1, destinationName: '営業', quantity: 1, deliveryMethod: '保管', status: '未着手' }
   ],
   handoffFiles: [],
-  feedback: []
+  feedback: [],
+  rounds: [
+    { proofRequestId: 127, proofNo: 'PR-2025-00128-R1', roundNo: 1, status: '完了' },
+    { proofRequestId: 128, proofNo: 'PR-2025-00128', roundNo: 2, status: '制版依頼済み' }
+  ]
 };
 
 const sharedProofDetail = {
@@ -114,6 +127,35 @@ const sharedProofDetail = {
     sharedAt: '2025/06/02 10:00',
     assigneeName: '田中 健'
   }
+};
+
+const reproofDetail = {
+  ...proofDetail,
+  main: {
+    ...proofDetail.main,
+    proofRequestId: 129,
+    proofNo: 'PR-2025-00128-R3',
+    status: '営業作成中',
+    roundNo: 3,
+    parentProofNo: 'PR-2025-00128',
+    reproofReasonTypes: '色,印刷',
+    reproofComment: '青味を調整して再校正'
+  },
+  handoff: {
+    proofHandoffId: 129,
+    prepressStatus: '未依頼',
+    factoryShareStatus: '未共有',
+    sharedAt: undefined,
+    assigneeName: '田中 健'
+  },
+  receiving: {
+    proofReceivingId: 0,
+    status: '未受入'
+  },
+  rounds: [
+    ...(proofDetail.rounds ?? []),
+    { proofRequestId: 129, proofNo: 'PR-2025-00128-R3', roundNo: 3, status: '営業作成中', parentProofNo: 'PR-2025-00128', reproofReasonTypes: '色,印刷', reproofComment: '青味を調整して再校正' }
+  ]
 };
 
 const finalEstimateApi = {
@@ -325,6 +367,20 @@ const businessFileApi = {
   uploadedAt: '2025-06-20T12:00:00'
 };
 
+const proofCopiedFileApi = {
+  id: 21,
+  bizType: 'proof',
+  bizId: '129',
+  caseId: 568,
+  fileType: 'proof_pdf',
+  fileName: 'proof_v2.pdf',
+  fileSize: 1024,
+  mimeType: 'application/pdf',
+  storageProvider: 'metadata',
+  uploadedAt: '2025-06-20T12:20:00',
+  remark: 'copied from previous round: PDF校正データ'
+};
+
 const quotePdfFileApi = {
   id: 11,
   bizType: 'estimate_quote',
@@ -363,8 +419,23 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
-function saveTestSession() {
-  window.localStorage.setItem('quoteflow.session', JSON.stringify({ token: 'demo-token-1', user: adminUser }));
+function testUser(roleCode: string) {
+  return {
+    ...adminUser,
+    roleCode,
+    roleName: roleCode,
+    loginId: roleCode.toLowerCase(),
+    displayName: roleCode
+  };
+}
+
+function currentSessionUser() {
+  const raw = window.localStorage.getItem('quoteflow.session');
+  return raw ? JSON.parse(raw).user ?? adminUser : adminUser;
+}
+
+function saveTestSession(user = adminUser) {
+  window.localStorage.setItem('quoteflow.session', JSON.stringify({ token: 'demo-token-1', user }));
 }
 
 beforeAll(() => {
@@ -417,6 +488,7 @@ beforeEach(() => {
   let salesExportHistories: typeof salesExportHistoryApi[] = [];
   let quotePdfFiles: typeof quotePdfFileApi[] = [];
   let finalQuotePdfFiles: typeof finalQuotePdfFileApi[] = [];
+  let createdReproof = false;
 
   const productionStatusHistory = () => [
     {
@@ -454,7 +526,7 @@ beforeEach(() => {
         return jsonResponse({ token: 'demo-token-1', user: adminUser });
       }
       if (url.endsWith('/api/platform/v1/auth/me')) {
-        return jsonResponse(adminUser);
+        return jsonResponse(currentSessionUser());
       }
       if (url.endsWith('/api/platform/v1/roles')) {
         return jsonResponse(platformRoles);
@@ -482,7 +554,14 @@ beforeEach(() => {
         return jsonResponse(quotePdfFiles[0], 201);
       }
       if (url.endsWith('/api/production/v1/proofs/PR-2025-00128')) {
-        return jsonResponse(proofDetail);
+        return jsonResponse(createdReproof ? { ...proofDetail, rounds: reproofDetail.rounds } : proofDetail);
+      }
+      if (url.endsWith('/api/production/v1/proofs/PR-2025-00128-R3')) {
+        return jsonResponse(reproofDetail);
+      }
+      if (url.endsWith('/api/production/v1/proofs/PR-2025-00128/reproof')) {
+        createdReproof = true;
+        return jsonResponse({ proofRequestId: 129, proofNo: 'PR-2025-00128-R3', roundNo: 3, parentProofNo: 'PR-2025-00128', proof: reproofDetail }, 201);
       }
       if (url.endsWith('/api/production/v1/proof-handoffs/128/share-factory')) {
         return jsonResponse(sharedProofDetail);
@@ -562,6 +641,9 @@ beforeEach(() => {
         }
         if (parsed.searchParams.get('bizType') === 'final_quote') {
           return jsonResponse(finalQuotePdfFiles);
+        }
+        if (parsed.searchParams.get('bizType') === 'proof' && parsed.searchParams.get('bizId') === '129') {
+          return jsonResponse(createdReproof ? [proofCopiedFileApi] : []);
         }
         return jsonResponse([]);
       }
@@ -663,6 +745,41 @@ describe('App', () => {
     fireEvent.click(screen.getAllByText('再校正')[0]);
     expect(screen.getByText('再校正原因')).toBeTruthy();
     expect(screen.getByLabelText('色')).toBeTruthy();
+  });
+
+  it('creates a new proof round when sample feedback is reproof', async () => {
+    window.history.pushState({}, '', '/proofs/PR-2025-00128/receiving');
+    render(<App />);
+    fireEvent.click(screen.getAllByText('再校正')[0]);
+    fireEvent.click(screen.getByLabelText('色'));
+    fireEvent.click(screen.getByLabelText('印刷'));
+    fireEvent.change(screen.getByPlaceholderText('再校正コメント'), { target: { value: '青味を調整して再校正' } });
+    fireEvent.click(screen.getByText('結果を登録'));
+    await waitFor(() => expect(screen.getAllByText(/PR-2025-00128-R3/).length).toBeGreaterThan(0));
+    expect(screen.getByText(/第3回校正/)).toBeTruthy();
+    expect(screen.getByText(/コピー元校正依頼: PR-2025-00128/)).toBeTruthy();
+  });
+
+  it('opens the new reproof detail with copied files and proof rounds', async () => {
+    window.history.pushState({}, '', '/proofs/PR-2025-00128/receiving');
+    render(<App />);
+    fireEvent.click(screen.getAllByText('再校正')[0]);
+    fireEvent.click(screen.getByLabelText('色'));
+    fireEvent.click(screen.getByText('結果を登録'));
+    await waitFor(() => expect(screen.getByText('新しい校正依頼を開く')).toBeTruthy());
+    fireEvent.click(screen.getByText('新しい校正依頼を開く'));
+    await waitFor(() => expect(screen.getAllByText('第3回校正').length).toBeGreaterThan(0));
+    expect(screen.getAllByText('PR-2025-00128').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('proof_v2.pdf').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('copied').length).toBeGreaterThan(0);
+  });
+
+  it('keeps original sample OK flow available', async () => {
+    window.history.pushState({}, '', '/proofs/PR-2025-00128/receiving');
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('結果を登録')).toBeTruthy());
+    fireEvent.click(screen.getByText('結果を登録'));
+    await waitFor(() => expect(screen.getAllByText('OK').length).toBeGreaterThan(0));
   });
 
   it('updates production status to in progress', async () => {
@@ -871,6 +988,58 @@ describe('App', () => {
     await waitFor(() => expect((screen.getByRole('button', { name: '案件完結にする' }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: '案件完結にする' }));
     await waitFor(() => expect(screen.getAllByText('完了').length).toBeGreaterThan(0));
+  });
+
+  it('hides internal cost and profit information from sales users', async () => {
+    saveTestSession(testUser('SALES'));
+    window.history.pushState({}, '', '/estimates/QF-2025-00568/calculation');
+    render(<App />);
+    await waitFor(() => expect(screen.getAllByText('見積概算詳細').length).toBeGreaterThan(0));
+    expect(screen.getByText('権限がありません')).toBeTruthy();
+    expect(screen.queryByText('利益率')).toBeNull();
+    expect(screen.queryByText('利益額')).toBeNull();
+  });
+
+  it('shows internal cost and profit information to sales managers', async () => {
+    saveTestSession(testUser('SALES_MANAGER'));
+    window.history.pushState({}, '', '/estimates/QF-2025-00568/calculation');
+    render(<App />);
+    await waitFor(() => expect(screen.getAllByText('見積概算詳細').length).toBeGreaterThan(0));
+    expect(screen.getAllByText('原価内訳').length).toBeGreaterThan(0);
+    expect(screen.getByText('利益率')).toBeTruthy();
+  });
+
+  it('allows factory users to advance production status but not send factory instructions', async () => {
+    saveTestSession(testUser('FACTORY'));
+    window.history.pushState({}, '', '/production/QF-2025-00568/instruction');
+    render(<App />);
+    await waitFor(() => expect(screen.getByRole('button', { name: /生産開始にする/ })).toBeTruthy());
+    expect((screen.getByRole('button', { name: /生産開始にする/ }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: /工場へ送信/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('allows accounting users to generate sales data, export Excel, and mark Aladdin imported', async () => {
+    saveTestSession(testUser('ACCOUNTING'));
+    window.history.pushState({}, '', '/sales/QF-2025-00568/import');
+    render(<App />);
+    await waitFor(() => expect((screen.getByRole('button', { name: /売上データを生成/ }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: /売上データを生成/ }));
+    await waitFor(() => expect(screen.getAllByText('PRD-A4-0001').length).toBeGreaterThan(0));
+    expect((screen.getByRole('button', { name: /Excel出力/ }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: /Excel出力/ }));
+    await waitFor(() => expect(screen.getAllByText('出力済み').length).toBeGreaterThan(0));
+    expect((screen.getByRole('button', { name: /アラジン取込済みにする/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('blocks sales users from marking Aladdin imported and explains the missing permission', async () => {
+    saveTestSession(testUser('SALES'));
+    window.history.pushState({}, '', '/sales/QF-2025-00568/import');
+    render(<App />);
+    await waitFor(() => expect(screen.getByRole('button', { name: /アラジン取込済みにする/ })).toBeTruthy());
+    const button = screen.getByRole('button', { name: /アラジン取込済みにする/ }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.mouseEnter(button.parentElement ?? button);
+    await waitFor(() => expect(screen.getByText(NO_PERMISSION_TEXT)).toBeTruthy());
   });
 
   it('logs in with the platform auth endpoint', async () => {

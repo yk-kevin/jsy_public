@@ -4,6 +4,7 @@ import com.drcoffee.tcperp.common.security.CurrentUser;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.LocalDate;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/production/v1")
@@ -49,7 +51,8 @@ class ProductionWorkflowController {
             select r.proof_request_id, r.management_no, r.case_id, c.case_no, c.customer_name,
                    r.product_name, r.request_date, r.planned_delivery_date, r.planned_quantity,
                    r.color_setting_notes, r.shipping_address_notes, r.remark, r.status,
-                   r.assignee_name
+                   r.assignee_name, r.round_no, r.parent_proof_no, r.reproof_reason_types,
+                   r.reproof_comment
             from production_proof_requests r
             join core_cases c on c.case_id = r.case_id
             where r.management_no = ? or cast(r.proof_request_id as char) = ?
@@ -63,11 +66,130 @@ class ProductionWorkflowController {
         handoffFiles(main.proofRequestId()),
         receiving(main.proofRequestId()),
         sorting(main.proofRequestId()),
-        feedback(main.proofRequestId()));
+        feedback(main.proofRequestId()),
+        proofRounds(main.caseId()));
+  }
+
+  @PostMapping("/proofs/{proofNo}/reproof")
+  @ResponseStatus(HttpStatus.CREATED)
+  ReproofResultDto createReproof(
+      @PathVariable("proofNo") String proofNo,
+      @RequestBody ReproofInput input,
+      CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    ProofRequestSource current =
+        jdbcTemplate.queryForObject(
+            """
+            select proof_request_id, case_id, artwork_data_id, management_no, requested_by,
+                   assignee_name, product_name, part_sizes_text, design_count,
+                   planned_delivery_date, planned_quantity, direct_ship_flag, pattern_output_flag,
+                   machine_mode, color_setting_notes, proof_arrival_desired_at, required_quantity,
+                   accessories_notes, proof_spec_notes, shipping_address_notes, remark, round_no
+            from production_proof_requests
+            where management_no = ? or cast(proof_request_id as char) = ?
+            """,
+            this::proofSource,
+            proofNo,
+            proofNo);
+    Integer nextRound =
+        jdbcTemplate.queryForObject(
+            "select coalesce(max(round_no), 0) + 1 from production_proof_requests where case_id = ?",
+            Integer.class,
+            current.caseId());
+    String newProofNo = "%s-R%d".formatted(current.managementNo(), nextRound == null ? current.roundNo() + 1 : nextRound);
+    String reasons = String.join(",", input.reasonTypes() == null ? List.of() : input.reasonTypes());
+    KeyHolder keyHolder = new GeneratedKeyHolder();
+    jdbcTemplate.update(
+        connection -> {
+          var statement =
+              connection.prepareStatement(
+                  """
+                  insert into production_proof_requests
+                    (case_id, artwork_data_id, management_no, request_date, requested_by,
+                     assignee_name, product_name, part_sizes_text, design_count,
+                     planned_delivery_date, planned_quantity, direct_ship_flag, pattern_output_flag,
+                     machine_mode, color_setting_notes, proof_arrival_desired_at, required_quantity,
+                     accessories_notes, proof_spec_notes, shipping_address_notes, remark, status,
+                     round_no, previous_proof_id, parent_proof_no, reproof_reason_types, reproof_comment)
+                  values (?, ?, ?, current_date, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '営業作成中',
+                          ?, ?, ?, ?, ?)
+                  """,
+                  Statement.RETURN_GENERATED_KEYS);
+          statement.setLong(1, current.caseId());
+          statement.setObject(2, current.artworkDataId());
+          statement.setString(3, newProofNo);
+          statement.setObject(4, current.requestedBy());
+          statement.setString(5, current.assigneeName());
+          statement.setString(6, current.productName());
+          statement.setString(7, current.partSizesText());
+          statement.setObject(8, current.designCount());
+          statement.setObject(9, input.desiredDueDate() == null || input.desiredDueDate().isBlank() ? current.plannedDeliveryDate() : LocalDate.parse(input.desiredDueDate()));
+          statement.setString(10, input.sampleCount() == null ? current.plannedQuantity() : input.sampleCount().toString());
+          statement.setBoolean(11, current.directShipFlag());
+          statement.setBoolean(12, current.patternOutputFlag());
+          statement.setString(13, current.machineMode());
+          statement.setString(14, input.colorCount() == null ? current.colorSettingNotes() : input.colorCount() + "色");
+          statement.setString(15, current.proofArrivalDesiredAt());
+          statement.setString(16, current.requiredQuantity());
+          statement.setString(17, current.accessoriesNotes());
+          statement.setString(18, current.proofSpecNotes());
+          statement.setString(19, current.shippingAddressNotes());
+          statement.setString(20, defaultString(input.comment(), current.remark()));
+          statement.setInt(21, nextRound == null ? current.roundNo() + 1 : nextRound);
+          statement.setLong(22, current.proofRequestId());
+          statement.setString(23, current.managementNo());
+          statement.setString(24, reasons);
+          statement.setString(25, input.comment());
+          return statement;
+        },
+        keyHolder);
+    long newProofRequestId = keyHolder.getKey().longValue();
+    jdbcTemplate.update(
+        """
+        insert into production_proof_handoffs
+          (proof_request_id, case_id, prepress_status, factory_share_status, assignee_name)
+        values (?, ?, '未依頼', '未共有', ?)
+        """,
+        newProofRequestId,
+        current.caseId(),
+        current.assigneeName());
+    if (!Boolean.FALSE.equals(input.copyFiles())) {
+      copyProofFiles(current.proofRequestId(), newProofRequestId, current.caseId());
+    }
+    Long receivingId = latestReceivingId(current.proofRequestId());
+    if (receivingId != null) {
+      jdbcTemplate.update(
+          """
+          insert into production_sample_feedback
+            (proof_receiving_id, proof_request_id, case_id, decision, reasons, comment, registered_by)
+          values (?, ?, ?, 'reproof', ?, ?, ?)
+          """,
+          receivingId,
+          current.proofRequestId(),
+          current.caseId(),
+          reasons,
+          input.comment(),
+          user == null ? null : user.userId());
+      jdbcTemplate.update(
+          "update production_proof_receivings set status = '再校正', updated_at = current_timestamp where proof_receiving_id = ?",
+          receivingId);
+    }
+    jdbcTemplate.update(
+        """
+        update production_proof_requests
+        set status = '再校正', reproof_reason_types = ?, reproof_comment = ?
+        where proof_request_id = ?
+        """,
+        reasons,
+        input.comment(),
+        current.proofRequestId());
+    updateCaseStatus(current.caseId(), "REPROOF_REQUIRED", "再校正依頼作成 " + newProofNo);
+    return new ReproofResultDto(newProofRequestId, newProofNo, nextRound == null ? current.roundNo() + 1 : nextRound, current.managementNo(), proof(newProofNo));
   }
 
   @PostMapping("/proof-handoffs/{proofRequestId}/send-prepress")
-  ProofDetailDto sendPrepress(@PathVariable("proofRequestId") long proofRequestId) {
+  ProofDetailDto sendPrepress(@PathVariable("proofRequestId") long proofRequestId, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     jdbcTemplate.update(
         """
         update production_proof_handoffs
@@ -81,6 +203,7 @@ class ProductionWorkflowController {
 
   @PostMapping("/proof-handoffs/{proofRequestId}/share-factory")
   ProofDetailDto shareFactory(@PathVariable("proofRequestId") long proofRequestId, CurrentUser user) {
+    requireRole(user, "ADMIN", "PREPRESS", "SALES_MANAGER");
     jdbcTemplate.update(
         """
         update production_proof_handoffs
@@ -100,6 +223,7 @@ class ProductionWorkflowController {
       @PathVariable("proofReceivingId") long proofReceivingId,
       @RequestBody SampleFeedbackInput input,
       CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     Long proofRequestId =
         jdbcTemplate.queryForObject(
             "select proof_request_id from production_proof_receivings where proof_receiving_id = ?",
@@ -156,6 +280,7 @@ class ProductionWorkflowController {
   @PostMapping("/plate-releases")
   @ResponseStatus(HttpStatus.CREATED)
   PlateReleaseDto createPlateRelease(@RequestBody PlateReleaseInput input, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES_MANAGER");
     KeyHolder keyHolder = new GeneratedKeyHolder();
     jdbcTemplate.update(
         connection -> {
@@ -202,6 +327,7 @@ class ProductionWorkflowController {
 
   @PostMapping("/production-instructions/{instructionId}/send")
   ProductionInstructionDto sendInstruction(@PathVariable("instructionId") long instructionId, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES_MANAGER");
     return updateInstructionStatus(instructionId, "生産連絡済み", "生産連絡送信", "PRODUCTION_INSTRUCTION_SENT", user, null);
   }
 
@@ -210,6 +336,7 @@ class ProductionWorkflowController {
       @PathVariable("instructionId") long instructionId,
       @RequestBody ProductionStatusInput input,
       CurrentUser user) {
+    requireRole(user, "ADMIN", "FACTORY");
     return updateInstructionStatus(
         instructionId,
         input.toStatus(),
@@ -302,6 +429,16 @@ class ProductionWorkflowController {
         action);
   }
 
+  private void requireRole(CurrentUser user, String... roles) {
+    String role = user == null ? null : user.roleCode();
+    for (String allowed : roles) {
+      if (allowed.equals(role)) {
+        return;
+      }
+    }
+    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Forbidden");
+  }
+
   private ProofListDto proofList(ResultSet rs, int rowNum) throws SQLException {
     return new ProofListDto(
         rs.getLong("proof_request_id"),
@@ -334,7 +471,11 @@ class ProductionWorkflowController {
         rs.getString("shipping_address_notes"),
         rs.getString("remark"),
         rs.getString("status"),
-        rs.getString("assignee_name"));
+        rs.getString("assignee_name"),
+        rs.getInt("round_no"),
+        rs.getString("parent_proof_no"),
+        rs.getString("reproof_reason_types"),
+        rs.getString("reproof_comment"));
   }
 
   private HandoffDto handoff(long proofRequestId) {
@@ -376,7 +517,7 @@ class ProductionWorkflowController {
   }
 
   private ReceivingDto receiving(long proofRequestId) {
-    return jdbcTemplate.queryForObject(
+    List<ReceivingDto> records = jdbcTemplate.query(
         """
         select proof_receiving_id, received_date, receiver_name, received_quantity,
                appearance_result, tracking_no, delivery_company, shipped_date, arrived_date,
@@ -400,6 +541,7 @@ class ProductionWorkflowController {
                 rs.getString("status"),
                 rs.getString("remark")),
         proofRequestId);
+    return records.isEmpty() ? new ReceivingDto(0, null, null, null, null, null, null, null, null, "未受入", null) : records.getFirst();
   }
 
   private List<SortingDto> sorting(long proofRequestId) {
@@ -437,6 +579,87 @@ class ProductionWorkflowController {
                 rs.getString("comment"),
                 rs.getTimestamp("registered_at").toLocalDateTime().toString()),
         proofRequestId);
+  }
+
+  private List<ProofRoundDto> proofRounds(long caseId) {
+    return jdbcTemplate.query(
+        """
+        select proof_request_id, management_no, round_no, status, parent_proof_no,
+               reproof_reason_types, reproof_comment
+        from production_proof_requests
+        where case_id = ?
+        order by round_no, proof_request_id
+        """,
+        (rs, rowNum) ->
+            new ProofRoundDto(
+                rs.getLong("proof_request_id"),
+                rs.getString("management_no"),
+                rs.getInt("round_no"),
+                rs.getString("status"),
+                rs.getString("parent_proof_no"),
+                rs.getString("reproof_reason_types"),
+                rs.getString("reproof_comment")),
+        caseId);
+  }
+
+  private ProofRequestSource proofSource(ResultSet rs, int rowNum) throws SQLException {
+    return new ProofRequestSource(
+        rs.getLong("proof_request_id"),
+        rs.getLong("case_id"),
+        rs.getObject("artwork_data_id", Long.class),
+        rs.getString("management_no"),
+        rs.getObject("requested_by", Long.class),
+        rs.getString("assignee_name"),
+        rs.getString("product_name"),
+        rs.getString("part_sizes_text"),
+        rs.getObject("design_count", Integer.class),
+        rs.getDate("planned_delivery_date") == null ? null : rs.getDate("planned_delivery_date").toLocalDate(),
+        rs.getString("planned_quantity"),
+        rs.getBoolean("direct_ship_flag"),
+        rs.getBoolean("pattern_output_flag"),
+        rs.getString("machine_mode"),
+        rs.getString("color_setting_notes"),
+        rs.getString("proof_arrival_desired_at"),
+        rs.getString("required_quantity"),
+        rs.getString("accessories_notes"),
+        rs.getString("proof_spec_notes"),
+        rs.getString("shipping_address_notes"),
+        rs.getString("remark"),
+        rs.getInt("round_no"));
+  }
+
+  private void copyProofFiles(long previousProofId, long newProofId, long caseId) {
+    jdbcTemplate.update(
+        """
+        insert into business_files
+          (biz_type, biz_id, case_id, file_type, file_name, file_url, file_size,
+           mime_type, storage_provider, storage_key, uploaded_by, remark)
+        select biz_type, ?, ?, file_type, file_name, file_url, file_size,
+               mime_type, storage_provider, storage_key, uploaded_by,
+               concat('copied from previous round: ', coalesce(remark, ''))
+        from business_files
+        where biz_type = 'proof'
+          and biz_id = cast(? as char)
+          and file_type in ('sample_jpg', 'artwork_data', 'proof_pdf', 'plate_file', 'production_file')
+        """,
+        String.valueOf(newProofId),
+        caseId,
+        previousProofId);
+  }
+
+  private Long latestReceivingId(long proofRequestId) {
+    List<Long> ids =
+        jdbcTemplate.query(
+            """
+            select proof_receiving_id
+            from production_proof_receivings
+            where proof_request_id = ?
+            order by proof_receiving_id desc
+            limit 1
+            """,
+            (rs, rowNum) -> rs.getLong("proof_receiving_id"),
+            proofRequestId);
+    return ids.isEmpty() ? null : ids.getFirst();
   }
 
   private PlateReleaseDto plate(ResultSet rs, int rowNum) throws SQLException {
@@ -488,6 +711,10 @@ class ProductionWorkflowController {
     };
   }
 
+  private static String defaultString(String value, String fallback) {
+    return value == null || value.isBlank() ? fallback : value;
+  }
+
   record ProofListDto(
       long proofRequestId,
       String proofNo,
@@ -505,7 +732,8 @@ class ProductionWorkflowController {
       List<HandoffFileDto> handoffFiles,
       ReceivingDto receiving,
       List<SortingDto> sorting,
-      List<SampleFeedbackDto> feedback) {}
+      List<SampleFeedbackDto> feedback,
+      List<ProofRoundDto> rounds) {}
 
   record ProofMainDto(
       long proofRequestId,
@@ -521,7 +749,11 @@ class ProductionWorkflowController {
       String shippingAddressNotes,
       String remark,
       String status,
-      String assigneeName) {}
+      String assigneeName,
+      int roundNo,
+      String parentProofNo,
+      String reproofReasonTypes,
+      String reproofComment) {}
 
   record HandoffDto(
       long proofHandoffId,
@@ -550,6 +782,49 @@ class ProductionWorkflowController {
   record SampleFeedbackDto(long sampleFeedbackId, String decision, String reasons, String comment, String registeredAt) {}
 
   record SampleFeedbackInput(String decision, String reasons, String comment) {}
+
+  record ReproofInput(
+      List<String> reasonTypes,
+      String comment,
+      Boolean copyFiles,
+      String desiredDueDate,
+      Integer sampleCount,
+      Integer colorCount) {}
+
+  record ReproofResultDto(long proofRequestId, String proofNo, int roundNo, String parentProofNo, ProofDetailDto proof) {}
+
+  record ProofRoundDto(
+      long proofRequestId,
+      String proofNo,
+      int roundNo,
+      String status,
+      String parentProofNo,
+      String reproofReasonTypes,
+      String reproofComment) {}
+
+  record ProofRequestSource(
+      long proofRequestId,
+      long caseId,
+      Long artworkDataId,
+      String managementNo,
+      Long requestedBy,
+      String assigneeName,
+      String productName,
+      String partSizesText,
+      Integer designCount,
+      LocalDate plannedDeliveryDate,
+      String plannedQuantity,
+      boolean directShipFlag,
+      boolean patternOutputFlag,
+      String machineMode,
+      String colorSettingNotes,
+      String proofArrivalDesiredAt,
+      String requiredQuantity,
+      String accessoriesNotes,
+      String proofSpecNotes,
+      String shippingAddressNotes,
+      String remark,
+      int roundNo) {}
 
   record PlateReleaseDto(
       long plateReleaseId,

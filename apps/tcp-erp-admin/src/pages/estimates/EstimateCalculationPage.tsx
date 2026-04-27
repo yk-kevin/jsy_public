@@ -9,6 +9,7 @@ import { DecisionPanel } from '../../components/DecisionPanel';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusTag } from '../../components/StatusTag';
 import { platformClient } from '../../services/platformClient';
+import { PermissionButton, PermissionGuard, can } from '../../auth/permissions';
 
 const customerFeedbackOptions = [
   { label: '確認してサンプル作成へ', value: 'sample', description: '営業が顧客確認を登録し、校正依頼へ進めます' },
@@ -72,6 +73,7 @@ export function EstimateCalculationPage() {
   const costAmount = costRows.reduce((sum, item) => sum + item.amount, 0);
   const profit = Math.max(totalAmount - costAmount, 0);
   const margin = totalAmount ? Number(((profit / totalAmount) * 100).toFixed(1)) : 0;
+  const canViewCosts = can('viewSensitiveCosts');
 
   const costColumns = [
     { title: '区分', dataIndex: 'name' },
@@ -122,7 +124,7 @@ export function EstimateCalculationPage() {
         actions={
           <>
             <Button icon={<FilePdfOutlined />}>PDF出力</Button>
-            <Button type="primary" onClick={() => navigate(`/estimates/${id}/quote-preview`)}>見積書を生成</Button>
+            <PermissionButton permission="generateEstimateQuote" type="primary" onClick={() => navigate(`/estimates/${id}/quote-preview`)}>見積書を生成</PermissionButton>
           </>
         }
       />
@@ -143,7 +145,7 @@ export function EstimateCalculationPage() {
         owner="山田 太郎 / 営業部"
         actions={
           <>
-            <Button onClick={() => message.success('概算を確定して顧客送信済みにしました')}>概算を確定して提出</Button>
+            <PermissionButton permission="submitEstimateQuote" onClick={() => message.success('概算を確定して顧客送信済みにしました')}>概算を確定して提出</PermissionButton>
             <Button onClick={() => setVersionNotice('上一版を複製準備中')}>上一版を複製</Button>
           </>
         }
@@ -167,7 +169,7 @@ export function EstimateCalculationPage() {
                     <div className="context-grid">
                       <div className="context-item"><span>业务环节</span><strong>客户询价 → 概算报价</strong></div>
                       <div className="context-item"><span>客户沟通</span><strong>営業メール/FAX 後に回填</strong></div>
-                      <div className="context-item"><span>内部控制</span><strong>原価・利益率は客户非表示</strong></div>
+                      {canViewCosts ? <div className="context-item"><span>内部控制</span><strong>原価・利益率は客户非表示</strong></div> : null}
                     </div>
                   </Card>
                   <Card className="qf-card" title="商品仕様">
@@ -188,16 +190,18 @@ export function EstimateCalculationPage() {
                   >
                     <Table rowKey="key" columns={tierColumns} dataSource={quantityRows} pagination={false} />
                   </Card>
-                  <Card className="qf-card" title="原価内訳">
-                    <Table rowKey="key" columns={costColumns} dataSource={costRows} pagination={false} />
-                    <Divider />
-                    <div className="four-grid">
-                      <Statistic title="販売価格" value={totalAmount} prefix="¥" />
-                      <Statistic title="利益額" value={profit} prefix="¥" />
-                      <Statistic title="利益率" value={margin} suffix="%" />
-                      <Statistic title="推奨販売価格" value={totalAmount} prefix="¥" />
-                    </div>
-                  </Card>
+                  <PermissionGuard permission="viewSensitiveCosts" fallback={<Card className="qf-card" title="内部情報"><Alert type="warning" showIcon title="権限がありません" /></Card>}>
+                    <Card className="qf-card" title="原価内訳">
+                      <Table rowKey="key" columns={costColumns} dataSource={costRows} pagination={false} />
+                      <Divider />
+                      <div className="four-grid">
+                        <Statistic title="販売価格" value={totalAmount} prefix="¥" />
+                        <Statistic title="利益額" value={profit} prefix="¥" />
+                        <Statistic title="利益率" value={margin} suffix="%" />
+                        <Statistic title="推奨販売価格" value={totalAmount} prefix="¥" />
+                      </div>
+                    </Card>
+                  </PermissionGuard>
                 </div>
                 <Card className="qf-card" title="見積書（概算）プレビュー">
                   <p><strong>{caseBrief?.customerName ?? '-'} 御中</strong></p>
@@ -205,10 +209,10 @@ export function EstimateCalculationPage() {
                   <Table rowKey="key" size="small" columns={tierColumns.slice(0, 3)} dataSource={quantityRows.slice(0, 2)} pagination={false} />
                   <Divider />
                   <p className="amount">合計 ¥{totalAmount.toLocaleString()}</p>
-                  <p className="muted">内部原価は顧客プレビューに表示しません</p>
+                  {canViewCosts ? <p className="muted">内部原価は顧客プレビューに表示しません</p> : null}
                   <Space orientation="vertical" style={{ width: '100%' }}>
-                    <Button type="primary" block onClick={() => navigate(`/estimates/${id}/quote-preview`)}>見積書を生成</Button>
-                    <Button block onClick={() => message.success('営業送信済みとして記録しました')}>概算を確定して提出</Button>
+                    <PermissionButton permission="generateEstimateQuote" type="primary" block onClick={() => navigate(`/estimates/${id}/quote-preview`)}>見積書を生成</PermissionButton>
+                    <PermissionButton permission="submitEstimateQuote" block onClick={() => message.success('営業送信済みとして記録しました')}>概算を確定して提出</PermissionButton>
                     <Button block icon={<FilePdfOutlined />}>PDF出力</Button>
                   </Space>
                 </Card>
@@ -221,7 +225,7 @@ export function EstimateCalculationPage() {
               </div>
             )
           },
-          { key: 'cost', label: '原価内訳', children: <Table rowKey="key" className="qf-card" columns={costColumns} dataSource={costRows} /> },
+          ...(canViewCosts ? [{ key: 'cost', label: '原価内訳', children: <Table rowKey="key" className="qf-card" columns={costColumns} dataSource={costRows} /> }] : []),
           {
             key: 'history',
             label: '履歴',

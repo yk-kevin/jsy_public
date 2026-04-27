@@ -106,7 +106,14 @@ direct_ship_flag
 pattern_output_flag
 status
 remark
+round_no
+previous_proof_id
+parent_proof_no
+reproof_reason_types
+reproof_comment
 ```
+
+再校正时会新建下一轮 `ProofRequest`，而不是只改当前状态。新轮次通过 `round_no` 表示第几回校正，通过 `previous_proof_id` / `parent_proof_no` 追溯上一轮；上一轮反馈原因记录在 `reproof_reason_types` 和 `reproof_comment`。
 
 ## DeliveryPlan 納品计划
 

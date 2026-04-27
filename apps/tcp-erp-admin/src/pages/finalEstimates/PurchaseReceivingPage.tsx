@@ -5,6 +5,7 @@ import { useParams } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusTag } from '../../components/StatusTag';
 import { platformClient } from '../../services/platformClient';
+import { PermissionButton } from '../../auth/permissions';
 
 export function PurchaseReceivingPage() {
   const { id = 'QF-2025-00568' } = useParams();
@@ -44,13 +45,13 @@ export function PurchaseReceivingPage() {
             <Form.Item label="検品結果"><Radio.Group options={['OK', '一部不良', '要確認']} defaultValue="OK" /></Form.Item>
             <Form.Item label="発注書内容確認"><Radio.Group options={['一致', '差異あり']} defaultValue="一致" /></Form.Item>
             <Form.Item label="最終確認"><Input.TextArea rows={3} /></Form.Item>
-            <Button data-testid="purchase-receiving-save" type="primary" onClick={() => platformClient.savePurchaseReceiving(caseId).then(setPurchase).then(() => message.success('入荷確認を保存しました'))}>保存</Button>
+            <PermissionButton permission="savePurchaseReceiving" data-testid="purchase-receiving-save" type="primary" onClick={() => platformClient.savePurchaseReceiving(caseId).then(setPurchase).then(() => message.success('入荷確認を保存しました'))}>保存</PermissionButton>
             <Alert style={{ marginTop: 16 }} type={purchase?.status === '入荷済み' ? 'success' : 'info'} showIcon title={`入荷状態: ${purchase?.status ?? '-'}`} />
           </Form>
         </Card>
         <Card className="qf-card" title="アラジン仕入データ取込">
           <Alert type={purchase?.importStatus === '取込済み' ? 'success' : 'info'} showIcon title={`取込状態: ${purchase?.importStatus ?? '-'} / 仕入伝票番号: ${purchase?.voucherNo ?? '-'}`} />
-          <Button style={{ marginTop: 16 }} onClick={() => platformClient.importPurchase(caseId).then(setPurchase).then(() => message.success('仕入取込済みにしました'))}>再取込</Button>
+          <PermissionButton permission="importPurchase" style={{ marginTop: 16 }} onClick={() => platformClient.importPurchase(caseId).then(setPurchase).then(() => message.success('仕入取込済みにしました'))}>再取込</PermissionButton>
         </Card>
       </div>
       <Table rowKey="key" className="qf-card" title={() => '最近の取込履歴'} columns={columns} dataSource={history} pagination={false} />

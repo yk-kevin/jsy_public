@@ -306,13 +306,19 @@ export type ProofDetail = {
     remark?: string;
     status: string;
     assigneeName?: string;
+    roundNo: number;
+    parentProofNo?: string;
+    reproofReasonTypes?: string;
+    reproofComment?: string;
   };
   handoff: { proofHandoffId: number; prepressStatus: string; factoryShareStatus: string; sharedAt?: string; assigneeName?: string };
   handoffFiles: Array<{ id: number; fileRole: string; fileName: string; ownerName?: string; status: string }>;
   receiving: { proofReceivingId: number; receivedDate?: string; receiverName?: string; receivedQuantity?: number; appearanceResult?: string; trackingNo?: string; deliveryCompany?: string; shippedDate?: string; arrivedDate?: string; status: string; remark?: string };
   sorting: Array<{ sortingId: number; destinationName: string; quantity: number; deliveryMethod?: string; status: string }>;
   feedback: Array<{ sampleFeedbackId: number; decision: string; reasons?: string; comment?: string; registeredAt?: string }>;
+  rounds?: Array<{ proofRequestId: number; proofNo: string; roundNo: number; status: string; parentProofNo?: string; reproofReasonTypes?: string; reproofComment?: string }>;
 };
+export type ReproofResult = { proofRequestId: number; proofNo: string; roundNo: number; parentProofNo?: string; proof: ProofDetail };
 
 export type FinalEstimate = {
   finalEstimateId: number;
@@ -663,6 +669,14 @@ export class TcpApiClient {
 
   async registerSampleFeedback(proofReceivingId: number, input: { decision: string; reasons?: string; comment?: string }): Promise<ProofDetail> {
     return this.request(`/api/production/v1/proof-receivings/${proofReceivingId}/feedback`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async createReproof(proofNo: string, input: { reasonTypes: string[]; comment?: string; copyFiles?: boolean; desiredDueDate?: string; sampleCount?: number; colorCount?: number }): Promise<ReproofResult> {
+    return this.request(`/api/production/v1/proofs/${encodeURIComponent(proofNo)}/reproof`, {
       method: 'POST',
       headers: jsonHeaders,
       body: JSON.stringify(input)

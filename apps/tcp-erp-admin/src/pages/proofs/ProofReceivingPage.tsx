@@ -1,5 +1,5 @@
 import { InboxOutlined } from '@ant-design/icons';
-import type { ProofDetail } from '@tcp/api-client';
+import type { ProofDetail, ReproofResult } from '@tcp/api-client';
 import { Alert, Button, Card, Checkbox, DatePicker, Form, Input, InputNumber, Radio, Select, Space, Table, Upload, message } from 'antd';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -9,6 +9,7 @@ import { DecisionPanel } from '../../components/DecisionPanel';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusTag } from '../../components/StatusTag';
 import { platformClient } from '../../services/platformClient';
+import { PermissionButton } from '../../auth/permissions';
 
 const { Dragger } = Upload;
 const sampleFeedbackOptions = [
@@ -23,6 +24,8 @@ export function ProofReceivingPage() {
   const [proof, setProof] = useState<ProofDetail>();
   const [feedback, setFeedback] = useState('ok');
   const [reasons, setReasons] = useState<string[]>([]);
+  const [comment, setComment] = useState('');
+  const [reproofResult, setReproofResult] = useState<ReproofResult>();
 
   useEffect(() => {
     void platformClient.getProof(id).then(setProof).catch((caught) => message.error(caught instanceof Error ? caught.message : '受入情報の取得に失敗しました'));
@@ -38,6 +41,17 @@ export function ProofReceivingPage() {
   ];
 
   function registerResult() {
+    if (feedback === 'reproof') {
+      void platformClient
+        .createReproof(id, { reasonTypes: reasons, comment, copyFiles: true })
+        .then((result) => {
+          setReproofResult(result);
+          setProof(result.proof);
+          message.success(`再校正依頼 ${result.proofNo} を作成しました`);
+        })
+        .catch((caught) => message.error(caught instanceof Error ? caught.message : '再校正依頼の作成に失敗しました'));
+      return;
+    }
     if (!receiving) {
       return;
     }
@@ -58,7 +72,7 @@ export function ProofReceivingPage() {
           <span>校正依頼番号: <strong>{main?.proofNo ?? id}</strong></span>
           <span>顧客: {main?.customerName}</span>
           <span>商品: {main?.productName}</span>
-          <span>校正回数: 第2回</span>
+          <span>校正回数: 第{main?.roundNo ?? '-'}回</span>
           <StatusTag status={receiving?.status ?? '校正品完成'} />
         </Space>
       </Card>
@@ -104,15 +118,26 @@ export function ProofReceivingPage() {
               <Space orientation="vertical">
                 <span className="muted">再校正原因</span>
                 <Checkbox.Group options={['色', '材質', '印刷', '工艺', 'サイズ', 'その他']} onChange={(values) => setReasons(values.map(String))} />
+                <Input.TextArea rows={3} placeholder="再校正コメント" value={comment} onChange={(event) => setComment(event.target.value)} />
               </Space>
             ) : (
               <Alert type="success" showIcon title="样品 OK の場合は下版へ進めます" />
             )}
             <Space wrap style={{ marginTop: 16 }}>
-              <Button type="primary" onClick={registerResult}>結果を登録</Button>
-              {feedback === 'reproof' ? <Button onClick={() => navigate(`/proofs/${id}`)}>校正依頼へ戻る</Button> : null}
+              <PermissionButton permission="registerSampleFeedback" type="primary" onClick={registerResult}>結果を登録</PermissionButton>
+              {reproofResult ? <Button onClick={() => navigate(`/proofs/${reproofResult.proofNo}`)}>新しい校正依頼を開く</Button> : null}
             </Space>
           </DecisionPanel>
+          {reproofResult ? (
+            <Card className="qf-card" title="新しい校正依頼">
+              <Alert
+                type="success"
+                showIcon
+                title={`${reproofResult.proofNo} / 第${reproofResult.roundNo}回校正`}
+                description={`コピー元校正依頼: ${reproofResult.parentProofNo ?? id}`}
+              />
+            </Card>
+          ) : null}
           <Card className="qf-card" title="受入写真">
             <Dragger beforeUpload={() => false}>
               <p className="ant-upload-drag-icon"><InboxOutlined /></p>

@@ -3,6 +3,7 @@ import type { BusinessFile, CustomerOrder } from '@tcp/api-client';
 import { Button, Card, Checkbox, DatePicker, Descriptions, Form, Input, Table, Upload, message } from 'antd';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { PermissionButton } from '../../auth/permissions';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusTag } from '../../components/StatusTag';
 import { platformClient } from '../../services/platformClient';
@@ -88,7 +89,7 @@ export function CustomerOrderReceivingPage() {
             <Form.Item label="顧客担当者" name="customerContact"><Input /></Form.Item>
             <Form.Item name="checks"><Checkbox.Group options={['金額確認', '数量確認']} /></Form.Item>
             <Form.Item label="備考" name="memo"><Input.TextArea rows={3} /></Form.Item>
-            <Button type="primary" htmlType="submit">受領内容を保存</Button>
+            <PermissionButton permission="receiveCustomerOrder" type="primary" htmlType="submit">受領内容を保存</PermissionButton>
             <Button style={{ marginLeft: 8 }} onClick={() => navigate(`/sales/${id}/import`)}>売上データ取込へ進む</Button>
           </Form>
         </Card>

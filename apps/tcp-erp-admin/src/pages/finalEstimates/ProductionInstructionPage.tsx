@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader';
 import { platformClient } from '../../services/platformClient';
+import { PermissionButton } from '../../auth/permissions';
 
 export function ProductionInstructionPage() {
   const { id = 'QF-2025-00568' } = useParams();
@@ -85,17 +86,17 @@ export function ProductionInstructionPage() {
             <Form.Item label="仕様書附件"><Upload beforeUpload={() => false}><Button icon={<InboxOutlined />}>アップロード</Button></Upload></Form.Item>
             <Form.Item label="工場発注書 / 仕入発注書"><Upload beforeUpload={() => false}><Button icon={<InboxOutlined />}>アップロード</Button></Upload></Form.Item>
             <Space>
-              <Button type="primary" htmlType="submit">生産連絡を作成</Button>
-              <Button onClick={async () => {
+              <PermissionButton permission="createProductionInstruction" type="primary" htmlType="submit">生産連絡を作成</PermissionButton>
+              <PermissionButton permission="sendFactoryInstruction" onClick={async () => {
                 if (!instruction) return;
                 const updated = await platformClient.sendProductionInstruction(instruction.productionInstructionId);
                 setInstruction(updated);
                 setStatusHistory(await platformClient.getProductionStatusHistory(updated.productionInstructionId));
                 message.success('工場へ送信しました');
-              }}>工場へ送信</Button>
-              <Button onClick={() => void changeProductionStatus('生産中', '生産開始')}>生産開始にする</Button>
-              <Button onClick={() => void changeProductionStatus('生産完了', '生産完了')}>生産完了にする</Button>
-              <Button onClick={() => void changeProductionStatus('出荷済み', '出荷済み')}>出荷済みにする</Button>
+              }}>工場へ送信</PermissionButton>
+              <PermissionButton permission="advanceProductionStatus" onClick={() => void changeProductionStatus('生産中', '生産開始')}>生産開始にする</PermissionButton>
+              <PermissionButton permission="advanceProductionStatus" onClick={() => void changeProductionStatus('生産完了', '生産完了')}>生産完了にする</PermissionButton>
+              <PermissionButton permission="advanceProductionStatus" onClick={() => void changeProductionStatus('出荷済み', '出荷済み')}>出荷済みにする</PermissionButton>
               <Button onClick={() => navigate(`/purchases/${id}/receiving`)}>入荷確認へ進む</Button>
               <Button onClick={() => message.success('FAX送信済みにしました')}>FAX送信済みにする</Button>
             </Space>
