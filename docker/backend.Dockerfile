@@ -3,7 +3,7 @@ FROM maven:3.9-eclipse-temurin-21 AS build
 ARG SERVICE_MODULE
 WORKDIR /workspace
 COPY . .
-RUN mvn -q -pl services/${SERVICE_MODULE} -am -DskipTests package
+RUN mvn -q -pl services/${SERVICE_MODULE} -am -Dmaven.test.skip=true package
 
 FROM eclipse-temurin:21-jre
 

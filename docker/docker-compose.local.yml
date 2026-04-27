@@ -33,11 +33,12 @@ services:
 
   tcp-core-api:
     image: maven:3.9-eclipse-temurin-21
+    entrypoint: ""
     working_dir: /workspace
     volumes:
       - ..:/workspace
       - tcp_erp_maven:/root/.m2
-    command: mvn -pl services/tcp-core-api -am spring-boot:run
+    command: sh -c "mvn -pl services/tcp-core-api -am -DskipTests package && java -jar services/tcp-core-api/target/tcp-core-api-0.1.0-SNAPSHOT.jar"
     environment:
       TCP_ERP_DB_URL: jdbc:mysql://mysql:3306/tcp_erp?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Tokyo
       TCP_ERP_DB_USERNAME: tcp
@@ -51,11 +52,12 @@ services:
 
   tcp-quote-api:
     image: maven:3.9-eclipse-temurin-21
+    entrypoint: ""
     working_dir: /workspace
     volumes:
       - ..:/workspace
       - tcp_erp_maven:/root/.m2
-    command: mvn -pl services/tcp-quote-api -am spring-boot:run
+    command: sh -c "mvn -pl services/tcp-quote-api -am -DskipTests package && java -jar services/tcp-quote-api/target/tcp-quote-api-0.1.0-SNAPSHOT.jar"
     environment:
       TCP_ERP_DB_URL: jdbc:mysql://mysql:3306/tcp_erp?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Tokyo
       TCP_ERP_DB_USERNAME: tcp
@@ -69,11 +71,12 @@ services:
 
   tcp-production-api:
     image: maven:3.9-eclipse-temurin-21
+    entrypoint: ""
     working_dir: /workspace
     volumes:
       - ..:/workspace
       - tcp_erp_maven:/root/.m2
-    command: mvn -pl services/tcp-production-api -am spring-boot:run
+    command: sh -c "mvn -pl services/tcp-production-api -am -DskipTests package && java -jar services/tcp-production-api/target/tcp-production-api-0.1.0-SNAPSHOT.jar"
     environment:
       TCP_ERP_DB_URL: jdbc:mysql://mysql:3306/tcp_erp?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Tokyo
       TCP_ERP_DB_USERNAME: tcp
@@ -87,11 +90,12 @@ services:
 
   tcp-delivery-finance-api:
     image: maven:3.9-eclipse-temurin-21
+    entrypoint: ""
     working_dir: /workspace
     volumes:
       - ..:/workspace
       - tcp_erp_maven:/root/.m2
-    command: mvn -pl services/tcp-delivery-finance-api -am spring-boot:run
+    command: sh -c "mvn -pl services/tcp-delivery-finance-api -am -DskipTests package && java -jar services/tcp-delivery-finance-api/target/tcp-delivery-finance-api-0.1.0-SNAPSHOT.jar"
     environment:
       TCP_ERP_DB_URL: jdbc:mysql://mysql:3306/tcp_erp?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Tokyo
       TCP_ERP_DB_USERNAME: tcp
@@ -105,11 +109,12 @@ services:
 
   tcp-platform-api:
     image: maven:3.9-eclipse-temurin-21
+    entrypoint: ""
     working_dir: /workspace
     volumes:
       - ..:/workspace
       - tcp_erp_maven:/root/.m2
-    command: mvn -pl services/tcp-platform-api -am spring-boot:run
+    command: sh -c "mvn -pl services/tcp-platform-api -am -DskipTests package && java -jar services/tcp-platform-api/target/tcp-platform-api-0.1.0-SNAPSHOT.jar"
     environment:
       TCP_ERP_DB_URL: jdbc:mysql://mysql:3306/tcp_erp?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Tokyo
       TCP_ERP_DB_USERNAME: tcp

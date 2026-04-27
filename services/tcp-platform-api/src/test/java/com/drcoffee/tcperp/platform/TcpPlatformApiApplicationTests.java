@@ -62,16 +62,16 @@ class TcpPlatformApiApplicationTests {
         """
         insert into platform_roles (role_code, role_name, description, effective_role_code)
         values
-          ('ADMIN', '管理者', '第一阶段拥有全部功能', 'ADMIN'),
-          ('SALES', '営業', '第一阶段按管理者权限处理', 'ADMIN'),
-          ('FACTORY', '工場担当', '第一阶段按管理者权限处理', 'ADMIN')
+          ('ADMIN', 'Admin', 'Phase one full access', 'ADMIN'),
+          ('SALES', 'Sales', 'Phase one mapped to admin access', 'ADMIN'),
+          ('FACTORY', 'Factory', 'Phase one mapped to admin access', 'ADMIN')
         """);
     jdbcTemplate.update(
         """
         insert into platform_users
           (user_no, login_id, display_name, role_code, email, department, status, password_hash)
         values
-          ('U0001', 'admin', '管理者', 'ADMIN', 'admin@tcp.local', 'システム管理', 'ACTIVE', 'admin')
+          ('U0001', 'admin', 'Admin User', 'ADMIN', 'admin@tcp.local', 'System', 'ACTIVE', 'admin')
         """);
   }
 
@@ -98,7 +98,7 @@ class TcpPlatformApiApplicationTests {
         .perform(
             post("/api/platform/v1/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"loginId":"admin","password":"admin"}"""))
+                .content("{\"loginId\":\"admin\",\"password\":\"admin\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.token").value("demo-token-1"))
         .andExpect(jsonPath("$.user.loginId").value("admin"))
@@ -116,16 +116,16 @@ class TcpPlatformApiApplicationTests {
                     {
                       "userNo": "U0002",
                       "loginId": "sales01",
-                      "displayName": "山田 太郎",
+                      "displayName": "Sales User",
                       "roleCode": "SALES",
                       "email": "sales01@example.com",
-                      "department": "営業部",
+                      "department": "Sales",
                       "password": "admin"
                     }
                     """))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.loginId").value("sales01"))
-        .andExpect(jsonPath("$.roleName").value("営業"));
+        .andExpect(jsonPath("$.roleName").value("Sales"));
 
     mockMvc
         .perform(get("/api/platform/v1/users"))
@@ -146,16 +146,16 @@ class TcpPlatformApiApplicationTests {
                         {
                           "userNo": "U0002",
                           "loginId": "sales01",
-                          "displayName": "山田 太郎",
+                          "displayName": "Sales User",
                           "roleCode": "SALES",
-                          "department": "営業部"
+                          "department": "Sales"
                         },
                         {
                           "userNo": "U0003",
                           "loginId": "factory01",
-                          "displayName": "佐藤 工場",
+                          "displayName": "Factory User",
                           "roleCode": "FACTORY",
-                          "department": "第一工場"
+                          "department": "Factory"
                         }
                       ]
                     }
