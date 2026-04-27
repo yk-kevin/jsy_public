@@ -8,6 +8,7 @@ services:
       TCP_ERP_DB_URL: jdbc:mysql://${TCP_ERP_MYSQL_HOST:-160.16.56.58}:${TCP_ERP_MYSQL_PORT:-3306}/${TCP_ERP_DB_NAME:-tcp_erp}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Tokyo
       TCP_ERP_DB_USERNAME: ${TCP_ERP_DB_USERNAME:-tcp}
       TCP_ERP_DB_PASSWORD: ${TCP_ERP_DB_PASSWORD:-tcp_erp_password}
+      TCP_ERP_JWT_SECRET: ${TCP_ERP_JWT_SECRET:-change-me}
     ports:
       - "3003:3003"
 
@@ -19,6 +20,7 @@ services:
       TCP_ERP_DB_URL: jdbc:mysql://${TCP_ERP_MYSQL_HOST:-160.16.56.58}:${TCP_ERP_MYSQL_PORT:-3306}/${TCP_ERP_DB_NAME:-tcp_erp}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Tokyo
       TCP_ERP_DB_USERNAME: ${TCP_ERP_DB_USERNAME:-tcp}
       TCP_ERP_DB_PASSWORD: ${TCP_ERP_DB_PASSWORD:-tcp_erp_password}
+      TCP_ERP_JWT_SECRET: ${TCP_ERP_JWT_SECRET:-change-me}
     ports:
       - "3004:3004"
 
@@ -30,6 +32,7 @@ services:
       TCP_ERP_DB_URL: jdbc:mysql://${TCP_ERP_MYSQL_HOST:-160.16.56.58}:${TCP_ERP_MYSQL_PORT:-3306}/${TCP_ERP_DB_NAME:-tcp_erp}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Tokyo
       TCP_ERP_DB_USERNAME: ${TCP_ERP_DB_USERNAME:-tcp}
       TCP_ERP_DB_PASSWORD: ${TCP_ERP_DB_PASSWORD:-tcp_erp_password}
+      TCP_ERP_JWT_SECRET: ${TCP_ERP_JWT_SECRET:-change-me}
     ports:
       - "3005:3005"
 
@@ -41,6 +44,7 @@ services:
       TCP_ERP_DB_URL: jdbc:mysql://${TCP_ERP_MYSQL_HOST:-160.16.56.58}:${TCP_ERP_MYSQL_PORT:-3306}/${TCP_ERP_DB_NAME:-tcp_erp}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Tokyo
       TCP_ERP_DB_USERNAME: ${TCP_ERP_DB_USERNAME:-tcp}
       TCP_ERP_DB_PASSWORD: ${TCP_ERP_DB_PASSWORD:-tcp_erp_password}
+      TCP_ERP_JWT_SECRET: ${TCP_ERP_JWT_SECRET:-change-me}
     ports:
       - "3006:3006"
 
@@ -52,6 +56,11 @@ services:
       TCP_ERP_DB_URL: jdbc:mysql://${TCP_ERP_MYSQL_HOST:-160.16.56.58}:${TCP_ERP_MYSQL_PORT:-3306}/${TCP_ERP_DB_NAME:-tcp_erp}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Tokyo
       TCP_ERP_DB_USERNAME: ${TCP_ERP_DB_USERNAME:-tcp}
       TCP_ERP_DB_PASSWORD: ${TCP_ERP_DB_PASSWORD:-tcp_erp_password}
+      TCP_ERP_JWT_SECRET: ${TCP_ERP_JWT_SECRET:-change-me}
+      TCP_ERP_MINIO_ENDPOINT: ${TCP_ERP_MINIO_ENDPOINT:-http://minio:9000}
+      TCP_ERP_MINIO_ACCESS_KEY: ${TCP_ERP_MINIO_ACCESS_KEY:-minioadmin}
+      TCP_ERP_MINIO_SECRET_KEY: ${TCP_ERP_MINIO_SECRET_KEY:-minioadmin}
+      TCP_ERP_MINIO_BUCKET: ${TCP_ERP_MINIO_BUCKET:-tcp-erp}
     ports:
       - "3007:3007"
 

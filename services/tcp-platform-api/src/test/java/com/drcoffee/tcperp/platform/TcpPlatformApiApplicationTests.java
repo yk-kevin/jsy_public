@@ -1,12 +1,17 @@
 package com.drcoffee.tcperp.platform;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -21,11 +26,142 @@ import org.springframework.test.web.servlet.MockMvc;
     })
 class TcpPlatformApiApplicationTests {
   @Autowired MockMvc mockMvc;
+  @Autowired JdbcTemplate jdbcTemplate;
+
+  @BeforeEach
+  void setUpPlatformSchema() {
+    jdbcTemplate.execute("drop table if exists platform_users");
+    jdbcTemplate.execute("drop table if exists platform_roles");
+    jdbcTemplate.execute(
+        """
+        create table platform_roles (
+          role_code varchar(64) primary key,
+          role_name varchar(120) not null,
+          description varchar(500),
+          effective_role_code varchar(64) not null,
+          created_at timestamp not null default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table platform_users (
+          user_id bigint auto_increment primary key,
+          user_no varchar(64) not null unique,
+          login_id varchar(120) not null unique,
+          display_name varchar(120) not null,
+          role_code varchar(64) not null,
+          email varchar(200),
+          department varchar(120),
+          status varchar(40) not null default 'ACTIVE',
+          password_hash varchar(200),
+          created_at timestamp not null default current_timestamp,
+          updated_at timestamp not null default current_timestamp
+        )
+        """);
+    jdbcTemplate.update(
+        """
+        insert into platform_roles (role_code, role_name, description, effective_role_code)
+        values
+          ('ADMIN', '管理者', '第一阶段拥有全部功能', 'ADMIN'),
+          ('SALES', '営業', '第一阶段按管理者权限处理', 'ADMIN'),
+          ('FACTORY', '工場担当', '第一阶段按管理者权限处理', 'ADMIN')
+        """);
+    jdbcTemplate.update(
+        """
+        insert into platform_users
+          (user_no, login_id, display_name, role_code, email, department, status, password_hash)
+        values
+          ('U0001', 'admin', '管理者', 'ADMIN', 'admin@tcp.local', 'システム管理', 'ACTIVE', 'admin')
+        """);
+  }
 
   @Test
   void healthAndOpenApiAreAvailable() throws Exception {
     mockMvc.perform(get("/actuator/health")).andExpect(status().isOk());
     mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk());
     mockMvc.perform(get("/api/platform/v1/info")).andExpect(status().isOk());
+  }
+
+  @Test
+  void rolesExposePhaseOneAdminEffectivePermission() throws Exception {
+    mockMvc
+        .perform(get("/api/platform/v1/roles"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].roleCode").value("ADMIN"))
+        .andExpect(jsonPath("$[1].roleCode").value("SALES"))
+        .andExpect(jsonPath("$[1].effectiveRoleCode").value("ADMIN"));
+  }
+
+  @Test
+  void loginReturnsSessionUser() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/platform/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"loginId":"admin","password":"admin"}"""))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.token").value("demo-token-1"))
+        .andExpect(jsonPath("$.user.loginId").value("admin"))
+        .andExpect(jsonPath("$.user.effectiveRoleCode").value("ADMIN"));
+  }
+
+  @Test
+  void createsAndListsUser() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/platform/v1/users")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {
+                      "userNo": "U0002",
+                      "loginId": "sales01",
+                      "displayName": "山田 太郎",
+                      "roleCode": "SALES",
+                      "email": "sales01@example.com",
+                      "department": "営業部",
+                      "password": "admin"
+                    }
+                    """))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.loginId").value("sales01"))
+        .andExpect(jsonPath("$.roleName").value("営業"));
+
+    mockMvc
+        .perform(get("/api/platform/v1/users"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].loginId").value("sales01"));
+  }
+
+  @Test
+  void batchCreatesUsersForExcelImport() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/platform/v1/users/batch")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {
+                      "users": [
+                        {
+                          "userNo": "U0002",
+                          "loginId": "sales01",
+                          "displayName": "山田 太郎",
+                          "roleCode": "SALES",
+                          "department": "営業部"
+                        },
+                        {
+                          "userNo": "U0003",
+                          "loginId": "factory01",
+                          "displayName": "佐藤 工場",
+                          "roleCode": "FACTORY",
+                          "department": "第一工場"
+                        }
+                      ]
+                    }
+                    """))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.createdCount").value(2))
+        .andExpect(jsonPath("$.users[1].effectiveRoleCode").value("ADMIN"));
   }
 }

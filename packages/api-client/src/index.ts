@@ -16,6 +16,8 @@ import type {
 export type ApiClientOptions = {
   baseUrl?: string;
   fetcher?: typeof fetch;
+  getAuthToken?: () => string | undefined;
+  onUnauthorized?: () => void;
 };
 
 export type CreateCaseInput = {
@@ -123,15 +125,242 @@ export type RespondProofConfirmationInput = {
   comment?: string;
 };
 
+export type PlatformRole = {
+  roleCode: string;
+  roleName: string;
+  description?: string;
+  effectiveRoleCode: string;
+};
+
+export type PlatformUser = {
+  userId: number;
+  userNo: string;
+  loginId: string;
+  displayName: string;
+  roleCode: string;
+  roleName: string;
+  effectiveRoleCode: string;
+  email?: string;
+  department?: string;
+  status: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type CreatePlatformUserInput = {
+  userNo?: string;
+  loginId: string;
+  displayName: string;
+  roleCode: string;
+  email?: string;
+  department?: string;
+  status?: string;
+  password?: string;
+};
+
+export type LoginInput = {
+  loginId: string;
+  password: string;
+};
+
+export type LoginResult = {
+  token: string;
+  user: PlatformUser;
+};
+
+export type DashboardData = {
+  kpis: Array<{ title: string; value: number }>;
+  todos: Array<{ no: string; title: string; ownerRole?: string; status: string }>;
+  activities: Array<{ actor: string; action: string; color?: string; occurredAt: string }>;
+  flowSteps: Array<{ title: string; detail: string; status: string }>;
+};
+
+export type PlatformCustomer = {
+  customerId: number;
+  customerNo: string;
+  customerName: string;
+  contactName?: string;
+  email?: string;
+  phone?: string;
+  address?: string;
+  paymentTerms?: string;
+  salesOwner?: string;
+  salesCustomerCode?: string;
+  customerShortName?: string;
+  deliveryDestinationCode?: string;
+  deliveryDestinationShortName?: string;
+  paymentType?: string;
+  salesPersonCode?: string;
+  status: string;
+  remark?: string;
+};
+
+export type PlatformProduct = {
+  productId: number;
+  productCode: string;
+  productCategory: string;
+  productName: string;
+  sizeText?: string;
+  material?: string;
+  printMethod?: string;
+  processMethod?: string;
+  defaultProductionRoute?: string;
+  itemName1?: string;
+  itemName2?: string;
+  defaultPackingType?: string;
+  qtyPerCase?: number;
+  status: string;
+};
+
+export type PlatformFactory = {
+  factoryId: number;
+  factoryCode: string;
+  factoryName: string;
+  factoryType: string;
+  contactName?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  notificationMethod?: string;
+  faxRequired: boolean;
+  systemNotificationSupported: boolean;
+  overseasImportCostRequired: boolean;
+  status: string;
+};
+
+export type PlatformFile = {
+  fileId: number;
+  bucketName: string;
+  objectKey: string;
+  originalFileName: string;
+  contentType?: string;
+  fileSize: number;
+  businessDomain?: string;
+  businessType?: string;
+  businessId?: string;
+  uploadedBy?: number;
+  uploadedAt?: string;
+};
+
+export type BusinessFile = {
+  id: number;
+  bizType: string;
+  bizId: string;
+  caseId?: number;
+  fileType: string;
+  fileName: string;
+  fileUrl?: string;
+  fileSize?: number;
+  mimeType?: string;
+  storageProvider?: string;
+  storageKey?: string;
+  uploadedBy?: number;
+  uploadedAt?: string;
+  remark?: string;
+};
+
+export type EstimateDetail = {
+  caseBrief: {
+    caseId: number;
+    caseNo: string;
+    customerName: string;
+    productName: string;
+    productCategory?: string;
+    status: string;
+    expectedQuantity?: number;
+    expectedDeliveryDate?: string;
+  };
+  versions: Array<{ quoteVersionId: number; versionNo: string; status: string; changedBy?: string; changeSummary?: string; createdAt?: string }>;
+  currentVersion: { quoteVersionId: number; versionNo: string; status: string; changedBy?: string; changeSummary?: string; createdAt?: string };
+  quantityTiers: Array<{ quantityTierId: number; quantity: number; unitPrice: number; amount: number; previousDiffRate?: string }>;
+  costItems: Array<{ costItemId: number; itemCategory: string; vendorName?: string; amount: number; note?: string }>;
+  quoteDocuments: Array<{ quoteDocumentId: number; caseId: number; customerName: string; productName: string; quantity?: number; unitPrice?: number; totalAmount: number; status: string; confirmationToken: string; remark?: string }>;
+  feedback: Array<{ feedbackId: number; decision: string; comment?: string; registeredAt?: string }>;
+};
+
+export type ProofListItem = {
+  proofRequestId: number;
+  proofNo: string;
+  caseNo: string;
+  customerName: string;
+  productName: string;
+  plannedDeliveryDate?: string;
+  status: string;
+  assigneeName?: string;
+  factoryName?: string;
+};
+
+export type ProofDetail = {
+  main: {
+    proofRequestId: number;
+    proofNo: string;
+    caseId: number;
+    caseNo: string;
+    customerName: string;
+    productName: string;
+    requestDate?: string;
+    plannedDeliveryDate?: string;
+    plannedQuantity?: string;
+    colorSettingNotes?: string;
+    shippingAddressNotes?: string;
+    remark?: string;
+    status: string;
+    assigneeName?: string;
+  };
+  handoff: { proofHandoffId: number; prepressStatus: string; factoryShareStatus: string; sharedAt?: string; assigneeName?: string };
+  handoffFiles: Array<{ id: number; fileRole: string; fileName: string; ownerName?: string; status: string }>;
+  receiving: { proofReceivingId: number; receivedDate?: string; receiverName?: string; receivedQuantity?: number; appearanceResult?: string; trackingNo?: string; deliveryCompany?: string; shippedDate?: string; arrivedDate?: string; status: string; remark?: string };
+  sorting: Array<{ sortingId: number; destinationName: string; quantity: number; deliveryMethod?: string; status: string }>;
+  feedback: Array<{ sampleFeedbackId: number; decision: string; reasons?: string; comment?: string; registeredAt?: string }>;
+};
+
+export type FinalEstimate = {
+  finalEstimateId: number;
+  caseId: number;
+  caseNo: string;
+  customerName: string;
+  productName: string;
+  productionRoute?: string;
+  shippingScheduledDate?: string;
+  status: string;
+  finalQuantity: number;
+  unitPrice: number;
+  subtotalAmount: number;
+  taxAmount: number;
+  totalAmount: number;
+  remark?: string;
+};
+
+export type PlateRelease = { plateReleaseId: number; caseId: number; approvalContent?: string; finalSpec?: string; massQuantity?: number; deliverySchedule?: string; productionRoute?: string; factoryName?: string; status: string };
+export type ProductionInstruction = { productionInstructionId: number; caseId: number; notificationMethod?: string; status: string; factoryName?: string; sentAt?: string; faxMarkedAt?: string };
+export type ProductionStatusHistory = { id: number; caseId: number; productionInstructionId: number; fromStatus?: string; toStatus: string; action: string; operator?: number; operatedAt?: string; remark?: string };
+export type PurchaseReceiving = { purchaseReceivingId: number; caseId: number; factoryName?: string; shippedDate?: string; receivedDate?: string; receivedQuantity?: number; inspectionResult?: string; purchaseOrderChecked: boolean; finalChecked: boolean; status: string; voucherNo?: string; importStatus?: string; importedAt?: string };
+export type CustomerOrder = { customerOrderId: number; caseId: number; caseNo: string; customerName: string; finalTotalAmount?: number; orderNo?: string; receivedStatus: string; receivedDate?: string; customerContactName?: string; amountChecked: boolean; quantityChecked: boolean; fileId?: number; remark?: string };
+export type SalesImport = { salesImportId: number; caseId: number; caseNo: string; customerName: string; customerOrderNo?: string; finalTotalAmount?: number; salesVoucherNo?: string; importStatus: string; aladdinPostingStatus?: string; importedAt?: string };
+export type SalesExportHistory = { exportHistoryId: number; caseId: number; customerOrderId?: number; salesImportId?: number; fileName: string; fileUrl?: string; exportType: string; exportStatus: string; amount?: number; taxAmount?: number; totalAmount?: number; exportedBy?: number; exportedAt?: string; aladdinImportStatus?: string; aladdinVoucherNo?: string; remark?: string };
+export type SalesImportPreview = {
+  headers: string[];
+  checks: Array<{ key: string; label: string; ok: boolean; detail: string }>;
+  missingFields: string[];
+  detail: Record<string, string | number>;
+  amountValid: boolean;
+};
+export type CompletionCheck = { completionCheckId: number; checkName: string; detail?: string; status: string };
+export type CaseCompletion = { caseId: number; canComplete: boolean; caseStatus: string; checks: Array<{ name: string; passed: boolean; status: string; detail?: string }> };
+
 const jsonHeaders = { 'content-type': 'application/json' };
 
 export class TcpApiClient {
   private readonly baseUrl: string;
   private readonly fetcher: typeof fetch;
+  private readonly getAuthToken?: () => string | undefined;
+  private readonly onUnauthorized?: () => void;
 
   constructor(options: ApiClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? '';
-    this.fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis);
+    this.fetcher = options.fetcher ?? ((input, init) => globalThis.fetch(input, init));
+    this.getAuthToken = options.getAuthToken;
+    this.onUnauthorized = options.onUnauthorized;
   }
 
   async listCases(): Promise<CaseSummary[]> {
@@ -148,6 +377,14 @@ export class TcpApiClient {
 
   async getCase(caseId: number): Promise<CaseSummary> {
     return this.request(`/api/core/v1/cases/${caseId}`);
+  }
+
+  async getCaseByNo(caseNo: string): Promise<CaseSummary> {
+    return this.request(`/api/core/v1/cases/by-no/${encodeURIComponent(caseNo)}`);
+  }
+
+  async getDashboard(): Promise<DashboardData> {
+    return this.request('/api/core/v1/dashboard');
   }
 
   async transitionCase(caseId: number, input: TransitionCaseInput): Promise<CaseSummary> {
@@ -260,8 +497,281 @@ export class TcpApiClient {
     });
   }
 
+  async listPlatformRoles(): Promise<PlatformRole[]> {
+    return this.request('/api/platform/v1/roles');
+  }
+
+  async listPlatformUsers(): Promise<PlatformUser[]> {
+    return this.request('/api/platform/v1/users');
+  }
+
+  async createPlatformUser(input: CreatePlatformUserInput): Promise<PlatformUser> {
+    return this.request('/api/platform/v1/users', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async createPlatformUsersBatch(input: CreatePlatformUserInput[]): Promise<{ createdCount: number; users: PlatformUser[] }> {
+    return this.request('/api/platform/v1/users/batch', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ users: input })
+    });
+  }
+
+  async login(input: LoginInput): Promise<LoginResult> {
+    return this.request('/api/platform/v1/auth/login', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async getCurrentPlatformUser(loginId?: string): Promise<PlatformUser> {
+    return this.request('/api/platform/v1/auth/me');
+  }
+
+  async listCustomers(): Promise<PlatformCustomer[]> {
+    return this.request('/api/platform/v1/masters/customers');
+  }
+
+  async createCustomer(input: Partial<PlatformCustomer>): Promise<PlatformCustomer> {
+    return this.request('/api/platform/v1/masters/customers', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async listProducts(): Promise<PlatformProduct[]> {
+    return this.request('/api/platform/v1/masters/products');
+  }
+
+  async createProduct(input: Partial<PlatformProduct>): Promise<PlatformProduct> {
+    return this.request('/api/platform/v1/masters/products', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async listFactories(): Promise<PlatformFactory[]> {
+    return this.request('/api/platform/v1/masters/factories');
+  }
+
+  async createFactory(input: Partial<PlatformFactory>): Promise<PlatformFactory> {
+    return this.request('/api/platform/v1/masters/factories', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async uploadFile(file: File, meta: { businessDomain?: string; businessType?: string; businessId?: string } = {}): Promise<PlatformFile> {
+    const formData = new FormData();
+    formData.append('file', file);
+    Object.entries(meta).forEach(([key, value]) => {
+      if (value) {
+        formData.append(key, value);
+      }
+    });
+    return this.request('/api/platform/v1/files', {
+      method: 'POST',
+      body: formData
+    });
+  }
+
+  async uploadBusinessFile(file: File, meta: { bizType: string; bizId: string; caseId?: number; fileType: string; remark?: string }): Promise<BusinessFile> {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('bizType', meta.bizType);
+    formData.append('bizId', meta.bizId);
+    formData.append('fileType', meta.fileType);
+    if (meta.caseId !== undefined) {
+      formData.append('caseId', String(meta.caseId));
+    }
+    if (meta.remark) {
+      formData.append('remark', meta.remark);
+    }
+    return this.request('/api/files/upload', {
+      method: 'POST',
+      body: formData
+    });
+  }
+
+  async listBusinessFiles(bizType: string, bizId: string): Promise<BusinessFile[]> {
+    return this.request(`/api/files?bizType=${encodeURIComponent(bizType)}&bizId=${encodeURIComponent(bizId)}`);
+  }
+
+  async deleteBusinessFile(fileId: number): Promise<void> {
+    await this.requestNoContent(`/api/files/${fileId}`, { method: 'DELETE' });
+  }
+
+  async getEstimateDetail(caseId: number): Promise<EstimateDetail> {
+    return this.request(`/api/quote/v1/cases/${caseId}/estimate-detail`);
+  }
+
+  async registerQuoteFeedback(input: { caseId: number; quoteDocumentId?: number; decision: string; comment?: string }): Promise<EstimateDetail> {
+    return this.request('/api/quote/v1/quote-feedback', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async generateQuotePdf(quoteDocumentId: number): Promise<BusinessFile> {
+    return this.request(`/api/quote/v1/quote-documents/${quoteDocumentId}/pdf`, { method: 'POST' });
+  }
+
+  async getFinalEstimate(caseId: number): Promise<FinalEstimate> {
+    return this.request(`/api/quote/v1/cases/${caseId}/final-estimate`);
+  }
+
+  async sendFinalEstimate(finalEstimateId: number): Promise<FinalEstimate> {
+    return this.request(`/api/quote/v1/final-estimates/${finalEstimateId}/send`, { method: 'POST' });
+  }
+
+  async registerFinalFeedback(input: { finalEstimateId: number; caseId: number; decision: string; comment?: string }): Promise<FinalEstimate> {
+    return this.request('/api/quote/v1/final-feedback', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async generateFinalQuotePdf(caseId: number): Promise<BusinessFile> {
+    return this.request(`/api/quote/v1/final-quotes/${caseId}/pdf`, { method: 'POST' });
+  }
+
+  async listProofs(): Promise<ProofListItem[]> {
+    return this.request('/api/production/v1/proofs');
+  }
+
+  async getProof(proofNo: string): Promise<ProofDetail> {
+    return this.request(`/api/production/v1/proofs/${encodeURIComponent(proofNo)}`);
+  }
+
+  async sendProofToPrepress(proofRequestId: number): Promise<ProofDetail> {
+    return this.request(`/api/production/v1/proof-handoffs/${proofRequestId}/send-prepress`, { method: 'POST' });
+  }
+
+  async shareProofToFactory(proofRequestId: number): Promise<ProofDetail> {
+    return this.request(`/api/production/v1/proof-handoffs/${proofRequestId}/share-factory`, { method: 'POST' });
+  }
+
+  async registerSampleFeedback(proofReceivingId: number, input: { decision: string; reasons?: string; comment?: string }): Promise<ProofDetail> {
+    return this.request(`/api/production/v1/proof-receivings/${proofReceivingId}/feedback`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async getPlateRelease(caseId: number): Promise<PlateRelease> {
+    return this.request(`/api/production/v1/plate-releases/${caseId}`);
+  }
+
+  async createPlateRelease(input: Partial<PlateRelease> & { caseId: number; proofRequestId?: number; factoryId?: number }): Promise<PlateRelease> {
+    return this.request('/api/production/v1/plate-releases', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async getProductionInstruction(caseId: number): Promise<ProductionInstruction> {
+    return this.request(`/api/production/v1/production-instructions/${caseId}`);
+  }
+
+  async sendProductionInstruction(instructionId: number): Promise<ProductionInstruction> {
+    return this.request(`/api/production/v1/production-instructions/${instructionId}/send`, { method: 'POST' });
+  }
+
+  async updateProductionStatus(instructionId: number, input: { toStatus: string; action: string; remark?: string }): Promise<ProductionInstruction> {
+    return this.request(`/api/production/v1/production-instructions/${instructionId}/status`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async getProductionStatusHistory(instructionId: number): Promise<ProductionStatusHistory[]> {
+    return this.request(`/api/production/v1/production-instructions/${instructionId}/status-history`);
+  }
+
+  async getPurchaseReceiving(caseId: number): Promise<PurchaseReceiving> {
+    return this.request(`/api/delivery-finance/v1/purchases/${caseId}/receiving`);
+  }
+
+  async savePurchaseReceiving(caseId: number): Promise<PurchaseReceiving> {
+    return this.request(`/api/delivery-finance/v1/purchases/${caseId}/receiving`, { method: 'POST' });
+  }
+
+  async importPurchase(caseId: number): Promise<PurchaseReceiving> {
+    return this.request(`/api/delivery-finance/v1/purchases/${caseId}/import`, { method: 'POST' });
+  }
+
+  async getCustomerOrder(caseId: number): Promise<CustomerOrder> {
+    return this.request(`/api/delivery-finance/v1/customer-orders/${caseId}`);
+  }
+
+  async receiveCustomerOrder(caseId: number, input: { orderNo?: string; customerContactName?: string; amountChecked?: boolean; quantityChecked?: boolean; fileId?: number; remark?: string }): Promise<CustomerOrder> {
+    return this.request(`/api/delivery-finance/v1/customer-orders/${caseId}/receive`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async getSalesImport(caseId: number): Promise<SalesImport> {
+    return this.request(`/api/delivery-finance/v1/sales-imports/${caseId}`);
+  }
+
+  async getSalesImportPreview(caseId: number, salesDate?: string): Promise<SalesImportPreview> {
+    const query = salesDate ? `?salesDate=${encodeURIComponent(salesDate)}` : '';
+    return this.request(`/api/sales-imports/${caseId}/preview${query}`);
+  }
+
+  async importSales(caseId: number): Promise<SalesImport> {
+    return this.request(`/api/delivery-finance/v1/sales-imports/${caseId}/import`, { method: 'POST' });
+  }
+
+  async listSalesExportHistory(caseId: number): Promise<SalesExportHistory[]> {
+    return this.request(`/api/sales-imports/${caseId}/exports`);
+  }
+
+  async createSalesExportHistory(caseId: number, input: { fileName: string; fileUrl?: string; exportType?: string; exportStatus?: string; amount?: number; taxAmount?: number; totalAmount?: number; aladdinImportStatus?: string; aladdinVoucherNo?: string; remark?: string }): Promise<SalesExportHistory> {
+    return this.request(`/api/sales-imports/${caseId}/exports`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async getCompletionChecks(caseId: number): Promise<CompletionCheck[]> {
+    return this.request(`/api/delivery-finance/v1/completion-checks/${caseId}`);
+  }
+
+  async getCaseCompletion(caseId: number): Promise<CaseCompletion> {
+    return this.request(`/api/cases/${caseId}/completion-checks`);
+  }
+
+  async completeCase(caseId: number): Promise<CaseCompletion> {
+    return this.request(`/api/cases/${caseId}/complete`, { method: 'POST' });
+  }
+
   private async request<T>(path: string, init?: RequestInit): Promise<T> {
-    const response = await this.fetcher(`${this.baseUrl}${path}`, init);
+    const headers = new Headers(init?.headers);
+    const token = this.getAuthToken?.();
+    if (token && !headers.has('authorization')) {
+      headers.set('authorization', `Bearer ${token}`);
+    }
+    const response = await this.fetcher(`${this.baseUrl}${path}`, { ...init, headers });
+    if (response.status === 401) {
+      this.onUnauthorized?.();
+    }
     if (!response.ok) {
       let message = `TCP API request failed: ${response.status}`;
       try {
@@ -273,5 +783,20 @@ export class TcpApiClient {
       throw new Error(message);
     }
     return response.json() as Promise<T>;
+  }
+
+  private async requestNoContent(path: string, init?: RequestInit): Promise<void> {
+    const headers = new Headers(init?.headers);
+    const token = this.getAuthToken?.();
+    if (token && !headers.has('authorization')) {
+      headers.set('authorization', `Bearer ${token}`);
+    }
+    const response = await this.fetcher(`${this.baseUrl}${path}`, { ...init, headers });
+    if (response.status === 401) {
+      this.onUnauthorized?.();
+    }
+    if (!response.ok) {
+      throw new Error(`TCP API request failed: ${response.status}`);
+    }
   }
 }

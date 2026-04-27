@@ -5,8 +5,8 @@ TCP ERP 系统初始化仓库。采用单仓库多应用结构，前端、后端
 ## 一期架构原则
 
 - 一期采用 **5 个领域后端服务**，服务按业务边界拆分，保持 REST + OpenAPI 契约。
-- 前端一期包含 **内部 ERP 管理端** 和 **客户确认/上传轻门户**。
-- 工厂门户先保留目录，作为二期/后续扩展。
+- 前端一期只做 **QuoteFlow 内部业务前端**（`apps/tcp-erp-admin`）。客户沟通由营业通过邮件/FAX/线下方式进行，系统内登记确认与反馈结果。
+- 工厂用户也进入同一个前端，根据角色看到工厂相关菜单；客户门户、工厂门户目录保留但不作为一期主交付。
 - 后端领域边界按 5 个服务组织：`core`、`quote`、`production`、`delivery_finance`、`platform`。
 - 技术栈：Java 21、Spring Boot 4、Maven、MyBatis、React、TypeScript、Vite、MySQL 8。
 
@@ -15,8 +15,8 @@ TCP ERP 系统初始化仓库。采用单仓库多应用结构，前端、后端
 ```text
 apps/
   tcp-erp-admin/          # 内部 ERP 管理端
-  tcp-external-portal/    # 客户确认 / 上传门户
-  tcp-factory-portal/     # 工厂门户，后续扩展
+  tcp-external-portal/    # 客户门户目录保留，非一期主交付
+  tcp-factory-portal/     # 工厂门户目录保留，非一期主交付
 services/
   tcp-core-api/           # 案件、状态机、流程
   tcp-quote-api/          # 見積、原価、报价确认
@@ -44,9 +44,9 @@ docker/                   # Docker 相关文件
 
 | 应用 | 说明 |
 |---|---|
-| `tcp-erp-admin` | 内部 ERP 管理端，面向销售、制版、生产、财务、主管、管理员 |
-| `tcp-external-portal` | 客户轻门户，用于报价确认、入稿上传、校正确认、变更确认 |
-| `tcp-factory-portal` | 工厂/外协门户，后续扩展，暂不作为一期主交付 |
+| `tcp-erp-admin` | QuoteFlow 单一前端，面向营业、制版、工厂、仓库、财务、主管、管理员 |
+| `tcp-external-portal` | 目录保留，不作为一期主交付 |
+| `tcp-factory-portal` | 目录保留，不作为一期主交付；工厂角色使用 `tcp-erp-admin` |
 
 ## 本地开发
 
@@ -67,7 +67,6 @@ docker compose -f docker/docker-compose.local.yml up
 | tcp-delivery-finance-api | 8084 |
 | tcp-platform-api | 8085 |
 | tcp-erp-admin | 5173 |
-| tcp-external-portal | 5174 |
 | MySQL | 3306 |
 
 ## 远端部署拓扑

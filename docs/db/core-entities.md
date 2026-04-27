@@ -124,3 +124,116 @@ desired_delivery_date
 quantity
 status
 ```
+
+## PlatformRole 角色
+
+```text
+role_code
+role_name
+description
+effective_role_code
+created_at
+```
+
+第一阶段角色定义保留业务角色名，但 `effective_role_code` 全部落到 `ADMIN`，等主流程稳定后再拆真实权限。
+
+## PlatformUser 用户
+
+```text
+user_id
+user_no
+login_id
+display_name
+role_code
+email
+department
+status
+password_hash
+created_at
+updated_at
+```
+
+`platform_users` 是登录、用户新增、Excel 批量新增的结构化数据源。当前 `password_hash` 暂为 demo 密码字段，生产化前需要改为安全哈希。
+
+## BusinessFile 业务文件关联
+
+```text
+id
+biz_type
+biz_id
+case_id
+file_type
+file_name
+file_url
+file_size
+mime_type
+storage_provider
+storage_key
+uploaded_by
+uploaded_at
+remark
+```
+
+`business_files` 用于把上传文件统一关联到校正依頼、顧客発注書、売上取込 Excel 等业务对象。文件本体优先落 MinIO；本地存储不可用时仍保留文件元数据和业务归属。
+
+PDF 出力文件也走 `business_files`：
+
+```text
+概算見積書 PDF:
+  biz_type = estimate_quote
+  file_type = quote_pdf
+
+最終見積 PDF:
+  biz_type = final_quote
+  file_type = final_quote_pdf
+```
+
+## SalesExportHistory 売上 Excel 出力履歴
+
+```text
+export_history_id
+case_id
+customer_order_id
+sales_import_id
+file_name
+file_url
+export_type
+export_status
+amount
+tax_amount
+total_amount
+exported_by
+exported_at
+aladdin_import_status
+aladdin_voucher_no
+remark
+```
+
+`sales_export_history` 用于保存売上データ取込 Excel 的出力履歴，页面刷新后可以重新读取。
+
+## SalesImport Master Mapping
+
+売上データ取込 Excel 的字段不再由前端常量拼接，来源如下：
+
+```text
+platform_customers:
+  sales_customer_code
+  customer_short_name
+  delivery_destination_code
+  delivery_destination_short_name
+  payment_type
+  sales_person_code
+
+platform_products:
+  product_code
+  item_name1
+  item_name2
+  default_packing_type
+  qty_per_case
+
+platform_system_configs:
+  default_warehouse_code
+  default_transaction_type_code
+```
+
+`GET /api/sales-imports/{caseId}/preview` 负责把主数据、最终见积、客户发注书和出荷履历映射成 Excel 明细，并返回生成前检查结果。

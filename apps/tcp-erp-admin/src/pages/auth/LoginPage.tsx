@@ -1,0 +1,56 @@
+import { LockOutlined, UserOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Form, Input, Typography, message } from 'antd';
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { platformClient, saveSession } from '../../services/platformClient';
+
+type LoginForm = {
+  loginId: string;
+  password: string;
+};
+
+export function LoginPage() {
+  const navigate = useNavigate();
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  async function submit(values: LoginForm) {
+    setLoading(true);
+    setError('');
+    try {
+      const session = await platformClient.login(values);
+      saveSession(session);
+      message.success('ログインしました');
+      navigate('/dashboard', { replace: true });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'ログインに失敗しました');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="login-page">
+      <Card className="qf-card login-card">
+        <Typography.Title level={2}>QuoteFlow</Typography.Title>
+        <Typography.Text type="secondary">見積・校正・生産・売上システム</Typography.Text>
+        {error ? <Alert type="error" showIcon title={error} /> : null}
+        <Form<LoginForm>
+          layout="vertical"
+          initialValues={{ loginId: 'admin', password: 'admin' }}
+          onFinish={(values) => void submit(values)}
+        >
+          <Form.Item label="ログインID" name="loginId" rules={[{ required: true }]}>
+            <Input prefix={<UserOutlined />} />
+          </Form.Item>
+          <Form.Item label="パスワード" name="password" rules={[{ required: true }]}>
+            <Input.Password prefix={<LockOutlined />} />
+          </Form.Item>
+          <Button type="primary" htmlType="submit" loading={loading} block>
+            ログイン
+          </Button>
+        </Form>
+      </Card>
+    </div>
+  );
+}

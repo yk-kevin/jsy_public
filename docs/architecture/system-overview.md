@@ -7,8 +7,8 @@
 ```text
 frontend:
   apps/tcp-erp-admin
-  apps/tcp-external-portal
-  apps/tcp-factory-portal 后续扩展
+  apps/tcp-external-portal 目录保留，非一期主交付
+  apps/tcp-factory-portal 目录保留，非一期主交付
 
 backend:
   services/tcp-core-api
@@ -25,15 +25,15 @@ backend:
 ```mermaid
 flowchart TB
     subgraph U[用户与角色]
-        U1[内部用户<br/>销售 / 制版 / 生产 / 财务 / 主管 / 管理员]
-        U2[客户<br/>报价确认 / 入稿上传 / 校正确认]
-        U3[工厂/外协<br/>后续扩展]
+        U1[内部用户<br/>营业 / 制版 / 工厂 / 仓库 / 财务 / 主管 / 管理员]
+        U2[客户<br/>邮件/FAX/线下确认]
+        U3[工厂/外协<br/>同一前端按角色登录]
     end
 
     subgraph FE[前端应用]
-        A[内部 ERP 管理端<br/>tcp-erp-admin]
-        B[客户确认/上传门户<br/>tcp-external-portal]
-        C[工厂门户<br/>tcp-factory-portal]
+        A[QuoteFlow 业务前端<br/>tcp-erp-admin]
+        B[客户门户目录保留<br/>非一期主交付]
+        C[工厂门户目录保留<br/>非一期主交付]
     end
 
     subgraph API[后端应用]
@@ -60,18 +60,14 @@ flowchart TB
     end
 
     U1 --> A
-    U2 --> B
-    U3 --> C
+    U2 -.营业登记客户反馈.-> A
+    U3 --> A
 
     A --> COREAPI
     A --> QUOTEAPI
     A --> PRODAPI
     A --> DFINAPI
     A --> PLATAPI
-    B --> COREAPI
-    B --> QUOTEAPI
-    C --> PRODAPI
-
     COREAPI --> CORE
     QUOTEAPI --> QUOTE
     PRODAPI --> PROD
@@ -100,8 +96,8 @@ flowchart TB
 - 5 个后端服务：`tcp-core-api`、`tcp-quote-api`、`tcp-production-api`、`tcp-delivery-finance-api`、`tcp-platform-api`
 - 1 个主数据库
 - 1 个对象存储桶或文件服务
-- 2 个前端主应用：内部 ERP + 客户轻门户
-- 工厂门户保留目录，二期扩展
+- 1 个前端主应用：`apps/tcp-erp-admin`，系统名 QuoteFlow，使用角色权限覆盖营业、制版、工厂、仓库、财务等用户
+- 客户门户和工厂门户目录可以保留，但不作为一期主交付；客户沟通由营业在线下完成后回填系统
 
 ## 4. 服务边界策略
 

@@ -38,6 +38,11 @@ class CaseController {
     return caseService.get(caseId);
   }
 
+  @GetMapping("/by-no/{caseNo}")
+  CaseRecord getByNo(@PathVariable("caseNo") String caseNo) {
+    return caseService.getByNo(caseNo);
+  }
+
   @PostMapping("/{caseId}/transitions")
   CaseRecord transition(
       @PathVariable("caseId") long caseId, @Valid @RequestBody TransitionCaseRequest request) {

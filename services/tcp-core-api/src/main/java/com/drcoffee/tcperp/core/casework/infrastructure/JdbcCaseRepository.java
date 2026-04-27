@@ -84,6 +84,24 @@ public class JdbcCaseRepository {
     return records.getFirst();
   }
 
+  public CaseRecord getByNo(String caseNo) {
+    List<CaseRecord> records =
+        jdbcTemplate.query(
+            """
+            select case_id, case_no, customer_id, customer_name, sales_user_id, status,
+                   product_name, product_category, expected_quantity, expected_delivery_date,
+                   created_at, updated_at
+            from core_cases
+            where case_no = ?
+            """,
+            this::mapCase,
+            caseNo);
+    if (records.isEmpty()) {
+      throw new IllegalArgumentException("Case not found: " + caseNo);
+    }
+    return records.getFirst();
+  }
+
   public CaseRecord updateStatus(long caseId, CaseStatus status) {
     int updated =
         jdbcTemplate.update(

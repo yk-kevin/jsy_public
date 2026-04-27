@@ -46,6 +46,13 @@ public class CaseService {
     ALLOWED_TRANSITIONS.put(
         CaseStatus.CUSTOMER_PROOF_CONFIRMING,
         List.of(
+            CaseStatus.PROOF_SAMPLE_RECEIVING,
+            CaseStatus.PROOF_APPROVED,
+            CaseStatus.REPROOF_REQUIRED,
+            CaseStatus.SPEC_CHANGE_RECALCULATION));
+    ALLOWED_TRANSITIONS.put(
+        CaseStatus.PROOF_SAMPLE_RECEIVING,
+        List.of(
             CaseStatus.PROOF_APPROVED,
             CaseStatus.REPROOF_REQUIRED,
             CaseStatus.SPEC_CHANGE_RECALCULATION));
@@ -53,6 +60,29 @@ public class CaseService {
         CaseStatus.REPROOF_REQUIRED, List.of(CaseStatus.PROOF_REQUEST_CREATED));
     ALLOWED_TRANSITIONS.put(
         CaseStatus.SPEC_CHANGE_RECALCULATION, List.of(CaseStatus.WAITING_ESTIMATE));
+    ALLOWED_TRANSITIONS.put(CaseStatus.PROOF_APPROVED, List.of(CaseStatus.WAITING_PLATE_RELEASE));
+    ALLOWED_TRANSITIONS.put(
+        CaseStatus.WAITING_PLATE_RELEASE, List.of(CaseStatus.PLATE_RELEASED_BOM_LOCKED));
+    ALLOWED_TRANSITIONS.put(
+        CaseStatus.PLATE_RELEASED_BOM_LOCKED, List.of(CaseStatus.WAITING_PRODUCTION_ORDER));
+    ALLOWED_TRANSITIONS.put(
+        CaseStatus.WAITING_PRODUCTION_ORDER, List.of(CaseStatus.PRODUCTION_IN_PROGRESS));
+    ALLOWED_TRANSITIONS.put(CaseStatus.PRODUCTION_IN_PROGRESS, List.of(CaseStatus.SHIPPED));
+    ALLOWED_TRANSITIONS.put(CaseStatus.SHIPPED, List.of(CaseStatus.RECEIVED));
+    ALLOWED_TRANSITIONS.put(CaseStatus.RECEIVED, List.of(CaseStatus.WAITING_FINAL_ESTIMATE));
+    ALLOWED_TRANSITIONS.put(
+        CaseStatus.WAITING_FINAL_ESTIMATE,
+        List.of(CaseStatus.FINAL_ESTIMATE_PENDING_CUSTOMER_FEEDBACK));
+    ALLOWED_TRANSITIONS.put(
+        CaseStatus.FINAL_ESTIMATE_PENDING_CUSTOMER_FEEDBACK,
+        List.of(CaseStatus.CUSTOMER_ORDER_NOT_RECEIVED, CaseStatus.LOST_OR_CANCELLED));
+    ALLOWED_TRANSITIONS.put(
+        CaseStatus.CUSTOMER_ORDER_NOT_RECEIVED, List.of(CaseStatus.SALES_DATA_NOT_IMPORTED));
+    ALLOWED_TRANSITIONS.put(
+        CaseStatus.SALES_DATA_NOT_IMPORTED,
+        List.of(CaseStatus.WAITING_PURCHASE_POSTING, CaseStatus.POSTED));
+    ALLOWED_TRANSITIONS.put(CaseStatus.WAITING_PURCHASE_POSTING, List.of(CaseStatus.POSTED));
+    ALLOWED_TRANSITIONS.put(CaseStatus.POSTED, List.of(CaseStatus.COMPLETED));
   }
 
   private final JdbcCaseRepository repository;
@@ -92,6 +122,10 @@ public class CaseService {
 
   public CaseRecord get(long caseId) {
     return repository.get(caseId);
+  }
+
+  public CaseRecord getByNo(String caseNo) {
+    return repository.getByNo(caseNo);
   }
 
   public CaseRecord transition(long caseId, TransitionCaseRequest request) {

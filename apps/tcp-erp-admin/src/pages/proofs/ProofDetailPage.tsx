@@ -1,0 +1,171 @@
+import { FileOutlined, SendOutlined, ShareAltOutlined, UploadOutlined } from '@ant-design/icons';
+import type { BusinessFile, ProofDetail } from '@tcp/api-client';
+import { Alert, Button, Card, DatePicker, Descriptions, Form, Image, Input, Select, Space, Steps, Table, Tag, Upload, message } from 'antd';
+import { useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { ActionStatusPanel } from '../../components/ActionStatusPanel';
+import { BusinessTimeline } from '../../components/BusinessTimeline';
+import { PageHeader } from '../../components/PageHeader';
+import { StatusTag } from '../../components/StatusTag';
+import { platformClient } from '../../services/platformClient';
+
+export function ProofDetailPage() {
+  const { id = 'PR-2025-00128' } = useParams();
+  const navigate = useNavigate();
+  const [proof, setProof] = useState<ProofDetail>();
+  const [files, setFiles] = useState<BusinessFile[]>([]);
+
+  useEffect(() => {
+    async function load() {
+      const loaded = await platformClient.getProof(id);
+      setProof(loaded);
+      setFiles(await platformClient.listBusinessFiles('proof', String(loaded.main.proofRequestId)));
+    }
+
+    void load().catch((caught) => message.error(caught instanceof Error ? caught.message : '校正依頼の取得に失敗しました'));
+  }, [id]);
+
+  const main = proof?.main;
+  const handoff = proof?.handoff;
+  const history = [
+    { actor: '営業', time: main?.requestDate ?? '', action: '样品条件を登録', color: 'green' },
+    { actor: '制版', time: handoff?.sharedAt ?? '未共有', action: handoff?.factoryShareStatus ?? '工場共有待ち', color: handoff?.sharedAt ? 'blue' : 'gray' }
+  ];
+
+  async function uploadProofFile(file: File, fileType: string) {
+    if (!main) {
+      return false;
+    }
+    const uploaded = await platformClient.uploadBusinessFile(file, {
+      bizType: 'proof',
+      bizId: String(main.proofRequestId),
+      caseId: main.caseId,
+      fileType
+    });
+    setFiles((current) => [uploaded, ...current]);
+    message.success(`${file.name} を保存しました`);
+    return false;
+  }
+
+  return (
+    <div className="page">
+      <PageHeader
+        title="校正依頼書"
+        breadcrumb={['校正依頼', id, '校正依頼書']}
+        actions={<Button type="primary" onClick={() => navigate(`/proofs/${id}/receiving`)}>受入へ</Button>}
+      />
+      <Card className="qf-card">
+        <Descriptions column={6} size="small">
+          <Descriptions.Item label="顧客">{main?.customerName ?? '-'}</Descriptions.Item>
+          <Descriptions.Item label="商品">{main?.productName ?? '-'}</Descriptions.Item>
+          <Descriptions.Item label="校正回数">第2回校正</Descriptions.Item>
+          <Descriptions.Item label="希望納期">{main?.plannedDeliveryDate ?? '-'}</Descriptions.Item>
+          <Descriptions.Item label="担当">山田 太郎</Descriptions.Item>
+          <Descriptions.Item label="ステータス"><StatusTag status={main?.status ?? '未着手'} /></Descriptions.Item>
+        </Descriptions>
+      </Card>
+      <ActionStatusPanel
+        title="校正依頼ステータス"
+        status={handoff?.factoryShareStatus === '工場共有済み' ? '工場共有済み' : main?.status ?? '未着手'}
+        nextAction={handoff?.factoryShareStatus === '工場共有済み' ? '工場制作開始待ち' : '制版確認と工場共有'}
+        owner="田中 健 / 制版担当"
+        actions={
+          <>
+            <Button
+              icon={<SendOutlined />}
+              onClick={() => {
+                if (!main) return;
+                void platformClient.sendProofToPrepress(main.proofRequestId).then(setProof).then(() => message.success('制版へ送信しました'));
+              }}
+            >
+              制版へ送信
+            </Button>
+            <Button
+              type="primary"
+              icon={<ShareAltOutlined />}
+              onClick={() => {
+                if (!main) return;
+                void platformClient.shareProofToFactory(main.proofRequestId).then(setProof).then(() => message.success('工場へ共有しました'));
+              }}
+            >
+              工場へ共有
+            </Button>
+          </>
+        }
+        history={[
+          { time: '現在', content: handoff?.prepressStatus ?? '確認待ち', done: true },
+          { time: handoff?.sharedAt ?? '未共有', content: handoff?.factoryShareStatus ?? '未共有' }
+        ]}
+      />
+      <div className="wide-middle">
+        <Card className="qf-card" title="添付資料">
+          <Image width="100%" height={140} style={{ objectFit: 'cover', background: '#F2F4F7' }} src="https://placehold.co/480x180?text=Sample" />
+          {['入稿データ_ai.zip', 'デザイン指示書.pdf', '参考イメージ.jpg'].map((file) => <p key={file}><FileOutlined /> {file}</p>)}
+          <Space wrap>
+            {[
+              ['样本JPG', 'sample_jpg'],
+              ['入稿データ', 'artwork_data'],
+              ['PDF校正データ', 'proof_pdf'],
+              ['制版文件', 'plate_file'],
+              ['生产用文件', 'production_file']
+            ].map(([label, fileType]) => (
+              <Upload key={fileType} showUploadList={false} beforeUpload={(file) => uploadProofFile(file, fileType)}>
+                <Button icon={<UploadOutlined />}>{label}</Button>
+              </Upload>
+            ))}
+          </Space>
+        </Card>
+        <Card className="qf-card" title="校正条件">
+          <Form layout="vertical" initialValues={{ sample: 'sample_A_B_C.jpg', color: '4C', samples: main?.plannedQuantity, address: main?.shippingAddressNotes, notes: main?.colorSettingNotes }}>
+            <div className="three-column">
+              <Form.Item label="样本 JPG" name="sample"><Input /></Form.Item>
+              <Form.Item label="色数" name="color"><Select options={[{ value: '4C' }, { value: '特色' }]} /></Form.Item>
+              <Form.Item label="サンプル数" name="samples"><Input /></Form.Item>
+              <Form.Item label="希望納期"><DatePicker style={{ width: '100%' }} /></Form.Item>
+            </div>
+            <Form.Item label="注意事項" name="notes"><Input.TextArea rows={3} /></Form.Item>
+            <Form.Item label="配送先" name="address"><Input /></Form.Item>
+            <Space><Tag>A案</Tag><Tag>B案</Tag><Tag>C案</Tag></Space>
+          </Form>
+        </Card>
+        <Card className="qf-card" title="プロセス・引き渡し">
+          <Steps
+            orientation="vertical"
+            current={handoff?.factoryShareStatus === '工場共有済み' ? 3 : handoff?.prepressStatus === '制版依頼済み' ? 2 : 1}
+            items={[
+              { title: '営業作成', content: '完了' },
+              { title: '制版確認', content: handoff?.prepressStatus ?? '確認待ち' },
+              { title: '文件補充', content: 'PDF校正データ / 制版文件 / 生产用文件' },
+              { title: '工場共有', content: handoff?.factoryShareStatus ?? '未共有' },
+              { title: '工場制作', content: handoff?.factoryShareStatus === '工場共有済み' ? '着手待ち' : '未着手' }
+            ]}
+          />
+        </Card>
+      </div>
+      <div className="two-column">
+        <Card className="qf-card" title="校正依頼書プレビュー">
+          <p><strong>{main?.customerName}</strong></p>
+          <p>入稿データリンク: /files/artwork_ai.zip</p>
+          <p>PDF校正データ: /proofs/{id}.pdf</p>
+          <p>制版ファイル: /plate/{id}.zip</p>
+          {handoff?.factoryShareStatus === '工場共有済み' ? <Alert type="success" showIcon title={`工場共有済み: ${handoff.sharedAt ?? ''} / 担当 ${handoff.assigneeName ?? ''}`} /> : <Alert type="info" showIcon title="工場共有前: 制版確認と生产用文件の補充が必要です" />}
+        </Card>
+        <Card className="qf-card" title="制版・工場交接文件">
+          <Table rowKey="id" size="small" columns={[
+            { title: '資料', dataIndex: 'fileRole' },
+            { title: 'ファイル', dataIndex: 'fileName' },
+            { title: '担当', dataIndex: 'ownerName' },
+            { title: '状態', dataIndex: 'status', render: (status: string) => <StatusTag status={status} /> }
+          ]} dataSource={proof?.handoffFiles ?? []} pagination={false} />
+          <Table rowKey="id" size="small" style={{ marginTop: 16 }} columns={[
+            { title: '種別', dataIndex: 'fileType' },
+            { title: 'ファイル', dataIndex: 'fileName' },
+            { title: '保存', dataIndex: 'storageProvider' },
+            { title: 'アップロード日時', dataIndex: 'uploadedAt' }
+          ]} dataSource={files} pagination={false} />
+        </Card>
+      </div>
+      <Card className="qf-card" title="引き渡し履歴"><BusinessTimeline items={history} /></Card>
+    </div>
+  );
+}
