@@ -558,19 +558,88 @@ class TcpQuoteApiApplicationTests {
                 .andExpect(jsonPath("$.parentTemplateVersionId", is(1)))
                 .andReturn());
     long draftTemplateId = draftTemplate.get("templateVersionId").asLong();
+    String otherSalesToken = bearerTokenFor(3L, "test-sales-2", "Other Sales", "SALES", "SALES");
 
     assertTrue(templateListContains(salesBearerToken(), draftTemplateId));
     assertTrue(templateListContains(bearerToken(), draftTemplateId));
+    assertFalse(templateListContains(otherSalesToken, draftTemplateId));
+
+    JsonNode draftDetail =
+        readJson(
+            mockMvc
+                .perform(
+                    get("/api/quote/v1/cost-grid-templates/{templateVersionId}", draftTemplateId)
+                        .header("Authorization", salesBearerToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.template.status", is("DRAFT")))
+                .andReturn());
+    assertTemplateCellFormula(draftDetail, "16200", "Y1", "=L10*L1+R1");
+
+    mockMvc
+        .perform(
+            get("/api/quote/v1/cost-grid-templates/{templateVersionId}", draftTemplateId)
+                .header("Authorization", otherSalesToken))
+        .andExpect(status().isForbidden());
+
+    mockMvc
+        .perform(
+            post("/api/quote/v1/cost-grid-templates/{templateVersionId}/publish", draftTemplateId)
+                .header("Authorization", salesBearerToken()))
+        .andExpect(status().isForbidden());
+
+    mockMvc
+        .perform(
+            post("/api/quote/v1/grid-workbooks/{workbookId}/save-as-template", firstWorkbookId)
+                .header("Authorization", salesBearerToken())
+                .contentType("application/json")
+                .content("{\"templateName\":\"Readonly template\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            result -> assertEquals("History quote round is read only", result.getResponse().getErrorMessage()));
+
+    mockMvc
+        .perform(
+            post("/api/quote/v1/cost-grid-templates/{templateVersionId}/publish", draftTemplateId)
+                .header("Authorization", managerBearerToken()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status", is("PUBLISHED")))
+        .andExpect(jsonPath("$.visibility", is("PUBLIC")));
 
     mockMvc
         .perform(
             post("/api/quote/v1/cost-grid-templates/{templateVersionId}/publish", draftTemplateId)
                 .header("Authorization", bearerToken()))
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            result -> assertEquals("Only draft templates can be published", result.getResponse().getErrorMessage()));
+
+    assertTrue(templateListContains(salesBearerToken(), draftTemplateId));
+    assertTrue(templateListContains(otherSalesToken, draftTemplateId));
+    mockMvc
+        .perform(
+            get("/api/quote/v1/cost-grid-templates/{templateVersionId}", draftTemplateId)
+                .header("Authorization", otherSalesToken))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.template.status", is("PUBLISHED")));
+
+    JsonNode adminDraft =
+        readJson(
+            mockMvc
+                .perform(
+                    post("/api/quote/v1/grid-workbooks/{workbookId}/save-as-template", secondWorkbookId)
+                        .header("Authorization", bearerToken())
+                        .contentType("application/json")
+                        .content("{\"templateName\":\"Admin draft template\",\"productType\":\"Acrylic\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("DRAFT")))
+                .andReturn());
+    mockMvc
+        .perform(
+            post("/api/quote/v1/cost-grid-templates/{templateVersionId}/publish", adminDraft.get("templateVersionId").asLong())
+                .header("Authorization", bearerToken()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status", is("PUBLISHED")))
         .andExpect(jsonPath("$.visibility", is("PUBLIC")));
-
-    assertTrue(templateListContains(salesBearerToken(), draftTemplateId));
   }
 
   private void insertCase(long caseId, String caseNo) {
@@ -696,6 +765,20 @@ class TcpQuoteApiApplicationTests {
     throw new AssertionError("Missing cell " + sheetName + "!" + cellRef);
   }
 
+  private JsonNode templateCell(JsonNode detail, String sheetName, String cellRef) {
+    for (JsonNode sheet : detail.get("sheets")) {
+      if (!sheetName.equals(sheet.get("sheetName").asText())) {
+        continue;
+      }
+      for (JsonNode cell : sheet.get("cells")) {
+        if (cellRef.equals(cell.get("cellRef").asText())) {
+          return cell;
+        }
+      }
+    }
+    throw new AssertionError("Missing template cell " + sheetName + "!" + cellRef);
+  }
+
   private void assertCellValue(JsonNode workbook, String sheetName, String cellRef, String expectedValue) {
     JsonNode cell = cell(workbook, sheetName, cellRef);
     assertEquals(expectedValue, cell.get("calculatedValue").asText());
@@ -715,6 +798,10 @@ class TcpQuoteApiApplicationTests {
     assertTrue(error.asText().contains(expectedError), error.asText());
   }
 
+  private void assertTemplateCellFormula(JsonNode detail, String sheetName, String cellRef, String expectedFormula) {
+    assertEquals(expectedFormula, templateCell(detail, sheetName, cellRef).get("formulaText").asText());
+  }
+
   private void assertNoCellError(JsonNode cell) {
     JsonNode error = cell.get("errorMessage");
     assertTrue(error == null || error.isNull() || error.asText().isBlank(), cell.toString());
@@ -726,6 +813,10 @@ class TcpQuoteApiApplicationTests {
 
   private String salesBearerToken() {
     return bearerTokenFor(2L, "test-sales", "Test Sales", "SALES", "SALES");
+  }
+
+  private String managerBearerToken() {
+    return bearerTokenFor(4L, "test-manager", "Test Manager", "SALES_MANAGER", "SALES_MANAGER");
   }
 
   private String bearerTokenFor(long userId, String userNo, String displayName, String roleCode, String roleName) {

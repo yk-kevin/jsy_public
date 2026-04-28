@@ -1,5 +1,5 @@
 import { DownloadOutlined, FileExcelOutlined, FilePdfOutlined, MailOutlined, ReloadOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons';
-import type { BusinessFile, QuoteDocumentDraft, QuoteLine, QuoteRecipient, QuoteSendHistory } from '@tcp/api-client';
+import type { BusinessFile, EstimateDetail, QuoteDocumentDraft, QuoteLine, QuoteRecipient, QuoteSendHistory, QuoteVersion } from '@tcp/api-client';
 import type { CaseSummary } from '@tcp/shared';
 import type { CheckboxChangeEvent } from 'antd/es/checkbox';
 import { Alert, Button, Card, Checkbox, Descriptions, Empty, Input, InputNumber, Modal, Select, Space, Spin, Table, Tag, Timeline, message } from 'antd';
@@ -78,6 +78,8 @@ export function EstimateQuotePreviewPage() {
   const { id = '' } = useParams();
   const [summary, setSummary] = useState<CaseSummary>();
   const [draft, setDraft] = useState<EditableQuoteDocumentDraft>();
+  const [quoteVersions, setQuoteVersions] = useState<QuoteVersion[]>([]);
+  const [estimateDetail, setEstimateDetail] = useState<EstimateDetail>();
   const [originalLines, setOriginalLines] = useState<EditableQuoteLine[]>([]);
   const [files, setFiles] = useState<BusinessFile[]>([]);
   const [sendHistory, setSendHistory] = useState<QuoteSendHistory[]>([]);
@@ -103,10 +105,16 @@ export function EstimateQuotePreviewPage() {
     setError('');
     try {
       const caseRecord = await platformClient.getCaseByNo(id);
-      const apiDraft = await platformClient.getQuoteDocumentDraft(caseRecord.caseId);
+      const [apiDraft, versions, detail] = await Promise.all([
+        platformClient.getQuoteDocumentDraft(caseRecord.caseId),
+        platformClient.listQuoteVersions(caseRecord.caseId),
+        platformClient.getEstimateDetail(caseRecord.caseId)
+      ]);
       const nextDraft = normalizeDraft(apiDraft, caseRecord.caseId);
       setSummary(caseRecord);
       setDraft(nextDraft);
+      setQuoteVersions(versions);
+      setEstimateDetail(detail);
       setOriginalLines(nextDraft.lines.map((line) => ({ ...line })));
       setSendHistory(apiDraft.sendHistory ?? []);
       await refreshFiles(apiDraft.id);
@@ -114,6 +122,8 @@ export function EstimateQuotePreviewPage() {
       setError(caught instanceof Error ? caught.message : '报价书数据无法取得。');
       setSummary(undefined);
       setDraft(undefined);
+      setQuoteVersions([]);
+      setEstimateDetail(undefined);
       setOriginalLines([]);
       setFiles([]);
       setSendHistory([]);
@@ -194,6 +204,7 @@ export function EstimateQuotePreviewPage() {
         setDraft(nextDraft);
         setSendHistory(generated.sendHistory ?? []);
         await refreshFiles(generated.id);
+        setEstimateDetail(await platformClient.getEstimateDetail(draft.caseId));
       },
       '报价书已生成',
       '报价书生成失败'
@@ -356,6 +367,8 @@ export function EstimateQuotePreviewPage() {
       {error ? <Alert type="error" showIcon title="报价书数据无法取得" description={error} /> : null}
 
       {summary ? <CaseSummaryCard summary={summary} draft={draft} /> : <Empty description="暂无案件数据" />}
+
+      {draft ? <QuoteRoundBindingCard draft={draft} versions={quoteVersions} detail={estimateDetail} /> : null}
 
       {draft ? (
         <div className="quote-preview-layout">
@@ -521,6 +534,36 @@ function CaseSummaryCard({ summary, draft }: { summary: CaseSummary; draft?: Edi
         <span>数量候选：{quantities.length ? quantities.map((quantity) => numberFormatter.format(quantity)).join(' / ') : blank}</span>
       </div>
       <Alert showIcon type="info" title="客户信息如需变更，请返回案件信息修改" />
+    </Card>
+  );
+}
+
+function QuoteRoundBindingCard({
+  draft,
+  versions,
+  detail
+}: {
+  draft: EditableQuoteDocumentDraft;
+  versions: QuoteVersion[];
+  detail?: EstimateDetail;
+}) {
+  const version = versions.find((item) => item.quoteVersionId === draft.quoteVersionId);
+  const linkedDocument =
+    detail?.quoteDocuments.find((document) => document.quoteDocumentId === draft.quoteDocumentId) ??
+    detail?.quoteDocuments.find((document) => document.quoteVersionId === draft.quoteVersionId);
+  return (
+    <Card className="qf-card quote-round-binding-card">
+      <Descriptions column={4} size="small" bordered>
+        <Descriptions.Item label="見積ラウンド">
+          <Space size={6}>
+            <span>{fallbackText(version?.versionNo ?? draft.quoteVersionId)}</span>
+            {version?.status ? <Tag color={version.status === '鐝捐' ? 'blue' : 'default'}>{version.status}</Tag> : null}
+          </Space>
+        </Descriptions.Item>
+        <Descriptions.Item label="quoteVersionId">{fallbackText(draft.quoteVersionId)}</Descriptions.Item>
+        <Descriptions.Item label="source sheet">{linkedDocument?.quantity ? String(linkedDocument.quantity) : blank}</Descriptions.Item>
+        <Descriptions.Item label="quote document">{linkedDocument ? `#${linkedDocument.quoteDocumentId}` : '未生成'}</Descriptions.Item>
+      </Descriptions>
     </Card>
   );
 }

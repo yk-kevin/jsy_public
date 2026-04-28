@@ -306,7 +306,7 @@ export type EstimateDetail = {
   currentVersion: { quoteVersionId: number; versionNo: string; status: string; changedBy?: string; changeSummary?: string; createdAt?: string };
   quantityTiers: Array<{ quantityTierId: number; quantity: number; unitPrice: number; amount: number; previousDiffRate?: string }>;
   costItems: Array<{ costItemId: number; itemCategory: string; vendorName?: string; amount: number; note?: string }>;
-  quoteDocuments: Array<{ quoteDocumentId: number; caseId: number; customerName: string; productName: string; quantity?: number; unitPrice?: number; totalAmount: number; status: string; confirmationToken: string; remark?: string }>;
+  quoteDocuments: Array<{ quoteDocumentId: number; caseId: number; quoteVersionId?: number; customerName: string; productName: string; quantity?: number; unitPrice?: number; totalAmount: number; status: string; confirmationToken: string; remark?: string }>;
   feedback: Array<{ feedbackId: number; decision: string; comment?: string; registeredAt?: string }>;
 };
 
@@ -372,6 +372,48 @@ export type GridTemplate = {
   parentTemplateVersionId?: number;
   createdAt?: string;
   updatedAt?: string;
+};
+
+export type GridTemplateDetail = {
+  template: GridTemplate;
+  sheets: GridTemplateSheet[];
+};
+
+export type GridTemplateSheet = {
+  id: number;
+  sheetName: string;
+  sheetRole: string;
+  rows: GridTemplateRow[];
+  columns: GridTemplateColumn[];
+  cells: GridTemplateCell[];
+};
+
+export type GridTemplateRow = {
+  id: number;
+  rowKey: string;
+  rowNo: number;
+  label: string;
+};
+
+export type GridTemplateColumn = {
+  id: number;
+  columnKey: string;
+  columnRef: string;
+  label: string;
+  valueType: string;
+};
+
+export type GridTemplateCell = {
+  id: number;
+  rowKey: string;
+  columnKey: string;
+  cellRef: string;
+  cellRole: string;
+  valueType: string;
+  defaultValue?: string;
+  formulaText?: string;
+  editable: boolean;
+  sensitive: boolean;
 };
 
 export type QuoteVersion = {
@@ -853,6 +895,10 @@ export class TcpApiClient {
 
   async listCostGridTemplates(): Promise<GridTemplate[]> {
     return this.request('/api/quote/v1/cost-grid-templates');
+  }
+
+  async getCostGridTemplate(templateVersionId: number): Promise<GridTemplateDetail> {
+    return this.request(`/api/quote/v1/cost-grid-templates/${templateVersionId}`);
   }
 
   async listQuoteVersions(caseId: number): Promise<QuoteVersion[]> {

@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS quote_cost_grid_template_cells (
   default_value VARCHAR(500) NULL,
   formula_text VARCHAR(1000) NULL,
   editable BOOLEAN NOT NULL DEFAULT TRUE,
-  sensitive BOOLEAN NOT NULL DEFAULT TRUE,
+  sensitive_flag BOOLEAN NOT NULL DEFAULT TRUE,
   sort_order INT NOT NULL DEFAULT 0,
   UNIQUE KEY uk_grid_template_cell (template_sheet_id, cell_ref),
   INDEX idx_grid_template_cell_sheet (template_sheet_id, sort_order)
@@ -134,7 +134,7 @@ CREATE TABLE IF NOT EXISTS quote_cost_grid_workbook_cells (
   calculated_value VARCHAR(500) NULL,
   error_message VARCHAR(1000) NULL,
   editable BOOLEAN NOT NULL DEFAULT TRUE,
-  sensitive BOOLEAN NOT NULL DEFAULT TRUE,
+  sensitive_flag BOOLEAN NOT NULL DEFAULT TRUE,
   overridden BOOLEAN NOT NULL DEFAULT FALSE,
   sort_order INT NOT NULL DEFAULT 0,
   UNIQUE KEY uk_grid_workbook_cell (workbook_sheet_id, cell_ref),
@@ -218,7 +218,7 @@ VALUES
   (5, 'A', 'A', '見積書', 'text', 1);
 
 INSERT INTO quote_cost_grid_template_cells
-  (template_sheet_id, row_key, column_key, cell_ref, cell_role, value_type, default_value, formula_text, editable, sensitive, sort_order)
+  (template_sheet_id, row_key, column_key, cell_ref, cell_role, value_type, default_value, formula_text, editable, sensitive_flag, sort_order)
 VALUES
   (1, 'sales', 'L', 'L1', 'input', 'money', '355', NULL, TRUE, TRUE, 1),
   (1, 'sales', 'R', 'R1', 'input', 'money', '0', NULL, TRUE, TRUE, 2),

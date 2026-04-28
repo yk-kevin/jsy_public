@@ -8,7 +8,7 @@ import {
   SendOutlined,
   UploadOutlined
 } from '@ant-design/icons';
-import type { CaseCostWorkbook, CostRow, CostSheet, CostTemplate, EstimateDetail, GridCell, GridRow, GridTemplate, GridWorkbook, QuoteVersion } from '@tcp/api-client';
+import type { CaseCostWorkbook, CostRow, CostSheet, CostTemplate, EstimateDetail, GridCell, GridRow, GridTemplate, GridWorkbook, QuoteDocumentDraft, QuoteVersion } from '@tcp/api-client';
 import type { MenuProps, TableColumnsType, UploadProps } from 'antd';
 import { Alert, Button, Card, Collapse, Descriptions, Dropdown, Empty, Input, Modal, Select, Space, Spin, Table, Tabs, Tag, Upload, message } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
@@ -94,6 +94,7 @@ export function EstimateCalculationPage() {
   const [activeQuoteVersionId, setActiveQuoteVersionId] = useState<number>();
   const [selectedGridTemplateId, setSelectedGridTemplateId] = useState<number>();
   const [gridWorkbook, setGridWorkbook] = useState<GridWorkbook>();
+  const [quoteDraft, setQuoteDraft] = useState<QuoteDocumentDraft>();
   const [selectedGridSheetName, setSelectedGridSheetName] = useState<string>();
   const [selectedGridCell, setSelectedGridCell] = useState<GridCell>();
   const [gridCellDraft, setGridCellDraft] = useState<{ rawValue?: string; formulaText?: string }>({});
@@ -115,6 +116,10 @@ export function EstimateCalculationPage() {
   const sheets = workbook?.sheets ?? [];
   const recommendedSheet = sheets.find((sheet) => sheet.recommended) ?? sheets[0];
   const currentQuoteDocument = detail?.quoteDocuments[0];
+  const selectedQuoteVersion = quoteVersions.find((version) => version.quoteVersionId === activeQuoteVersionId) ?? detail?.currentVersion;
+  const selectedGridTemplate = gridTemplates.find((template) => template.templateVersionId === gridWorkbook?.templateVersionId);
+  const latestVersionDocument = detail?.quoteDocuments.find((document) => document.quoteVersionId === activeQuoteVersionId);
+  const quoteDraftOnSelectedRound = quoteDraft?.quoteVersionId === activeQuoteVersionId;
 
   useEffect(() => {
     let mounted = true;
@@ -128,11 +133,12 @@ export function EstimateCalculationPage() {
       setWorkbookNotice('');
       try {
         const caseRecord = await platformClient.getCaseByNo(id);
-        const [loadedDetail, templateOptions, gridTemplateOptions, loadedQuoteVersions] = await Promise.all([
+        const [loadedDetail, templateOptions, gridTemplateOptions, loadedQuoteVersions, loadedQuoteDraft] = await Promise.all([
           platformClient.getEstimateDetail(caseRecord.caseId),
           platformClient.listCostTemplates(),
           platformClient.listCostGridTemplates(),
-          platformClient.listQuoteVersions(caseRecord.caseId)
+          platformClient.listQuoteVersions(caseRecord.caseId),
+          platformClient.getQuoteDocumentDraft(caseRecord.caseId)
         ]);
         if (!mounted) {
           return;
@@ -142,6 +148,7 @@ export function EstimateCalculationPage() {
         setTemplates(templateOptions);
         setGridTemplates(gridTemplateOptions);
         setQuoteVersions(loadedQuoteVersions);
+        setQuoteDraft(loadedQuoteDraft);
         const defaultTemplate = templateOptions.find((template) => template.isDefault) ?? templateOptions[0];
         setSelectedTemplateId((current) => current ?? defaultTemplate?.id);
         const defaultGridTemplate = gridTemplateOptions.find((template) => template.status === 'PUBLISHED') ?? gridTemplateOptions[0];
@@ -193,6 +200,7 @@ export function EstimateCalculationPage() {
         setCaseId(undefined);
         setDetail(undefined);
         setWorkbook(undefined);
+        setQuoteDraft(undefined);
         setTemplates([]);
         setActiveSheetKeys([]);
       } finally {
@@ -271,6 +279,8 @@ export function EstimateCalculationPage() {
         const versions = await platformClient.listQuoteVersions(caseId);
         setQuoteVersions(versions);
         await loadGridWorkbookForVersion(created.quoteVersionId);
+        setDetail(await platformClient.getEstimateDetail(caseId));
+        setQuoteDraft(await platformClient.getQuoteDocumentDraft(caseId));
       },
       '新しい見積ラウンドを作成しました',
       '見積ラウンドの作成に失敗しました'
@@ -349,6 +359,10 @@ export function EstimateCalculationPage() {
           throw new Error('見積に使う数量シートが選択されていません。');
         }
         await platformClient.generateQuoteDocumentFromGridWorkbook(gridWorkbook.id, { sheetName: selectedGridSheetName });
+        if (caseId) {
+          setDetail(await platformClient.getEstimateDetail(caseId));
+          setQuoteDraft(await platformClient.getQuoteDocumentDraft(caseId));
+        }
       },
       'Gridから概算見積書を生成しました',
       'Grid概算見積書の生成に失敗しました'
@@ -718,6 +732,15 @@ export function EstimateCalculationPage() {
           ) : (
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="見積ラウンドがありません" />
           )}
+          <QuoteRoundBindingSummary
+            version={selectedQuoteVersion}
+            workbook={gridWorkbook}
+            templateName={selectedGridTemplate?.templateName}
+            quoteDraft={quoteDraft}
+            quoteDraftOnSelectedRound={quoteDraftOnSelectedRound}
+            latestDocument={latestVersionDocument}
+            selectedSheetName={selectedGridSheetName}
+          />
           <Spin spinning={loadingAction === 'grid' || loadingAction === 'gridSave'}>
             {gridWorkbook ? (
               <GridWorkbookPanel
@@ -838,6 +861,49 @@ export function EstimateCalculationPage() {
           </div>
         ) : null}
       </Spin>
+    </div>
+  );
+}
+
+function QuoteRoundBindingSummary({
+  version,
+  workbook,
+  templateName,
+  quoteDraft,
+  quoteDraftOnSelectedRound,
+  latestDocument,
+  selectedSheetName
+}: {
+  version?: QuoteVersion;
+  workbook?: GridWorkbook;
+  templateName?: string;
+  quoteDraft?: QuoteDocumentDraft;
+  quoteDraftOnSelectedRound: boolean;
+  latestDocument?: EstimateDetail['quoteDocuments'][number];
+  selectedSheetName?: string;
+}) {
+  return (
+    <div className="grid-round-summary">
+      <Descriptions column={4} size="small" bordered>
+        <Descriptions.Item label="見積ラウンド">
+          <Space size={6}>
+            <span>{displayValue(version?.versionNo)}</span>
+            {version?.status ? <Tag color={version.status === '鐝捐' ? 'blue' : 'default'}>{version.status}</Tag> : null}
+          </Space>
+        </Descriptions.Item>
+        <Descriptions.Item label="変更理由">{displayValue(version?.changeSummary)}</Descriptions.Item>
+        <Descriptions.Item label="grid workbook">{workbook ? `#${workbook.id}` : '未作成'}</Descriptions.Item>
+        <Descriptions.Item label="template">{displayValue(templateName ?? (workbook ? `#${workbook.templateVersionId}` : undefined))}</Descriptions.Item>
+        <Descriptions.Item label="quote draft">
+          {quoteDraftOnSelectedRound && quoteDraft ? `#${quoteDraft.id ?? 'transient'} / version ${quoteDraft.quoteVersionId}` : '選択中ラウンドの草稿なし'}
+        </Descriptions.Item>
+        <Descriptions.Item label="quote document">
+          {latestDocument ? `#${latestDocument.quoteDocumentId} / version ${latestDocument.quoteVersionId ?? '-'}` : '未生成'}
+        </Descriptions.Item>
+        <Descriptions.Item label="source sheet">{displayValue(selectedSheetName)}</Descriptions.Item>
+        <Descriptions.Item label="readonly">{workbook?.readonly ? <Tag>history</Tag> : <Tag color="green">editable</Tag>}</Descriptions.Item>
+      </Descriptions>
+      {workbook?.readonly ? <Alert showIcon type="warning" title="履歴ラウンドは参照専用です。cell編集、テンプレート草稿保存、見積書生成はできません。" /> : null}
     </div>
   );
 }

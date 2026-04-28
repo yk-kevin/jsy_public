@@ -517,6 +517,18 @@ body {
   margin-top: 16px;
 }
 
+.grid-round-summary {
+  margin: 12px 0 16px;
+}
+
+.grid-round-summary .ant-alert {
+  margin-top: 10px;
+}
+
+.quote-round-binding-card {
+  margin-bottom: 16px;
+}
+
 .grid-workbook-panel {
   margin-top: 12px;
 }

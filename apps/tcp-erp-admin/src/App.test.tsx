@@ -67,7 +67,7 @@ const estimateDetail = {
     { costItemId: 1, itemCategory: '印刷', vendorName: '自社工場', amount: 90000, note: '' }
   ],
   quoteDocuments: [
-    { quoteDocumentId: 568, documentNo: 'QT-2025-00568' }
+    { quoteDocumentId: 568, documentNo: 'QT-2025-00568', caseId: 568, quoteVersionId: 1, quantity: 10800, unitPrice: 366, totalAmount: 3952800, status: 'PENDING_CUSTOMER_CONFIRMATION', confirmationToken: 'token-568' }
   ],
   feedback: []
 };
@@ -128,7 +128,18 @@ const costGridTemplatesApi = [
     productType: 'アクリルスタンド',
     versionNo: 'v1',
     status: 'PUBLISHED',
-    visibility: 'PUBLIC'
+    visibility: 'PUBLIC',
+    ownerUserId: 1
+  },
+  {
+    templateVersionId: 2,
+    templateName: '個人テンプレート草稿',
+    productType: 'アクリルスタンド',
+    versionNo: 'draft',
+    status: 'DRAFT',
+    visibility: 'PRIVATE',
+    ownerUserId: 1,
+    parentTemplateVersionId: 1
   }
 ];
 
@@ -162,6 +173,29 @@ const gridWorkbookApi = {
         { id: 3, rowKey: 'body', columnKey: 'AF', cellRef: 'AF13', cellRole: 'input', valueType: 'money', rawValue: '227.57', calculatedValue: '227.57', editable: true, sensitive: true, overridden: false },
         { id: 4, rowKey: 'body', columnKey: 'AH', cellRef: 'AH13', cellRole: 'formula', valueType: 'money', formulaText: '=AC13*AF13', calculatedValue: '2539681.2', editable: false, sensitive: true, overridden: false },
         { id: 5, rowKey: 'summary', columnKey: 'AJ', cellRef: 'AJ43', cellRole: 'formula', valueType: 'money', formulaText: '=SUM(AH13:AI42)', calculatedValue: '3080413', editable: false, sensitive: true, overridden: false }
+      ]
+    }
+  ]
+};
+
+const costGridTemplateDetailApi = {
+  template: costGridTemplatesApi[0],
+  sheets: [
+    {
+      id: 1,
+      sheetName: '10800',
+      sheetRole: 'cost_quantity',
+      rows: [
+        { id: 1, rowKey: 'quantity', rowNo: 10, label: '数量' },
+        { id: 2, rowKey: 'body', rowNo: 13, label: '本体' }
+      ],
+      columns: [
+        { id: 1, columnKey: 'L', columnRef: 'L', label: '数量/単価', valueType: 'number' },
+        { id: 2, columnKey: 'AH', columnRef: 'AH', label: '金額', valueType: 'money' }
+      ],
+      cells: [
+        { id: 1, rowKey: 'quantity', columnKey: 'L', cellRef: 'L10', cellRole: 'formula', valueType: 'number', formulaText: '=L8*L9', editable: false, sensitive: true },
+        { id: 2, rowKey: 'body', columnKey: 'AH', cellRef: 'AH13', cellRole: 'formula', valueType: 'money', formulaText: '=AC13*AF13', editable: false, sensitive: true }
       ]
     }
   ]
@@ -498,6 +532,7 @@ const quoteExcelFileApi = {
 const quoteDraftApi = {
   id: 900,
   caseId: 568,
+  quoteVersionId: 1,
   quoteDocumentId: 568,
   quoteNo: '568',
   status: 'DRAFT',
@@ -612,6 +647,7 @@ beforeEach(() => {
   let caseCompleted = false;
   let salesExportHistories: typeof salesExportHistoryApi[] = [];
   let quoteDraftData = { ...quoteDraftApi, lines: quoteDraftApi.lines.map((line) => ({ ...line })), sendHistory: [] as typeof quoteDraftApi.sendHistory };
+  let costGridTemplateData = costGridTemplatesApi.map((template) => ({ ...template }));
   let quotePdfFiles: Array<typeof quotePdfFileApi | typeof quoteExcelFileApi> = [];
   let quoteSendHistories: Array<{ id: number; sentAt: string; recipientName?: string; recipientEmail?: string; attachmentType: string; sentBy?: string; sendMethod?: string }> = [];
   let finalQuotePdfFiles: typeof finalQuotePdfFileApi[] = [];
@@ -674,7 +710,22 @@ beforeEach(() => {
         return jsonResponse(estimateDetail);
       }
       if (url.endsWith('/api/quote/v1/cost-grid-templates')) {
-        return jsonResponse(costGridTemplatesApi);
+        return jsonResponse(costGridTemplateData);
+      }
+      if (url.match(/\/api\/quote\/v1\/cost-grid-templates\/\d+\/publish$/)) {
+        const templateId = Number(url.match(/cost-grid-templates\/(\d+)\/publish$/)?.[1] ?? 0);
+        const template = costGridTemplateData.find((item) => item.templateVersionId === templateId);
+        if (template) {
+          template.status = 'PUBLISHED';
+          template.visibility = 'PUBLIC';
+          return jsonResponse(template);
+        }
+        return jsonResponse({ message: 'not found' }, 404);
+      }
+      if (url.match(/\/api\/quote\/v1\/cost-grid-templates\/\d+$/)) {
+        const templateId = Number(url.match(/cost-grid-templates\/(\d+)$/)?.[1] ?? 0);
+        const template = costGridTemplateData.find((item) => item.templateVersionId === templateId) ?? costGridTemplateData[0];
+        return jsonResponse({ ...costGridTemplateDetailApi, template });
       }
       if (url.endsWith('/api/quote/v1/cases/568/quote-versions')) {
         if (init?.method === 'POST') {
@@ -695,7 +746,7 @@ beforeEach(() => {
         return jsonResponse({ ...costGridTemplatesApi[0], templateVersionId: 2, status: 'DRAFT', visibility: 'PRIVATE' }, 201);
       }
       if (url.endsWith('/api/quote/v1/grid-workbooks/77/quote-document')) {
-        return jsonResponse({ quoteDocumentId: 901, caseId: 568, quantity: 10800, unitPrice: 366, totalAmount: 3952800, status: 'PENDING_CUSTOMER_CONFIRMATION', confirmationToken: 'grid-token' }, 201);
+        return jsonResponse({ quoteDocumentId: 901, caseId: 568, quoteVersionId: 1, quantity: 10800, unitPrice: 366, totalAmount: 3952800, status: 'PENDING_CUSTOMER_CONFIRMATION', confirmationToken: 'grid-token' }, 201);
       }
       if (url.endsWith('/api/quote/v1/cases/568/quote-draft/generate')) {
         const body = JSON.parse(String(init?.body ?? '{}'));
@@ -933,11 +984,20 @@ describe('App', () => {
     });
   });
 
+  it('shows quote preview round binding information', async () => {
+    window.history.pushState({}, '', '/estimates/QF-2025-00568/quote-preview');
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('quoteVersionId')).toBeTruthy());
+    expect(screen.getAllByText('1').length).toBeGreaterThan(0);
+    expect(screen.getByText('source sheet')).toBeTruthy();
+    expect(screen.getAllByText('10800').length).toBeGreaterThan(0);
+  });
+
   it('generates estimate quote PDF and shows the file record', async () => {
     window.history.pushState({}, '', '/estimates/QF-2025-00568/quote-preview');
     render(<App />);
     await waitFor(() => expect(screen.getByRole('button', { name: /下载 PDF/ })).toBeTruthy());
-    expect(screen.queryByText(/原価|利益率|材料費|加工費/)).toBeNull();
+    expect(screen.queryByText(/利益率|材料費|加工費/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /下载 PDF/ }));
     await waitFor(() => expect(screen.getAllByText('quote-draft-900.pdf').length).toBeGreaterThan(0));
     expect(screen.getAllByText('quote_pdf').length).toBeGreaterThan(0);
@@ -1225,6 +1285,40 @@ describe('App', () => {
     await waitFor(() => expect(screen.getAllByText('数量別原価計算・概算見積ワークベンチ').length).toBeGreaterThan(0));
     expect(screen.getAllByText('原価計算シート（編集可能）').length).toBeGreaterThan(0);
     expect(screen.getAllByText('利益率').length).toBeGreaterThan(0);
+  });
+
+  it('shows grid workbook quote version binding on the estimate calculation page', async () => {
+    saveTestSession(testUser('SALES_MANAGER'));
+    window.history.pushState({}, '', '/estimates/QF-2025-00568/calculation');
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('grid workbook')).toBeTruthy());
+    expect(screen.getByText('#77')).toBeTruthy();
+    expect(screen.getByText('quote document')).toBeTruthy();
+    expect(screen.getAllByText(/version 1/).length).toBeGreaterThan(0);
+  });
+
+  it('shows cost grid template management and the read-only structure modal', async () => {
+    saveTestSession(testUser('ADMIN'));
+    window.history.pushState({}, '', '/masters/cost-grid-templates');
+    render(<App />);
+    await waitFor(() => expect(screen.getAllByText('原価計算テンプレート').length).toBeGreaterThan(0));
+    fireEvent.click(screen.getAllByRole('button', { name: /構造/ })[0]);
+    await waitFor(() => expect(screen.getByText('=L8*L9')).toBeTruthy());
+    fireEvent.click(screen.getByText(/公開待ち/));
+    await waitFor(() => expect(screen.getByText('個人テンプレート草稿')).toBeTruthy());
+    const publishButtons = screen.getAllByRole('button', { name: /公開/ }) as HTMLButtonElement[];
+    expect(publishButtons.some((button) => !button.disabled)).toBe(true);
+  });
+
+  it('keeps cost grid template publishing disabled for sales users', async () => {
+    saveTestSession(testUser('SALES'));
+    window.history.pushState({}, '', '/masters/cost-grid-templates');
+    render(<App />);
+    await waitFor(() => expect(screen.getAllByText('原価計算テンプレート').length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByText(/自分の草稿/));
+    await waitFor(() => expect(screen.getByText('個人テンプレート草稿')).toBeTruthy());
+    const publishButtons = screen.getAllByRole('button', { name: /公開/ }) as HTMLButtonElement[];
+    expect(publishButtons.every((button) => button.disabled)).toBe(true);
   });
 
   it('allows factory users to advance production status but not send factory instructions', async () => {

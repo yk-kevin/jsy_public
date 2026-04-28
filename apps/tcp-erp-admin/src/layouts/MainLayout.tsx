@@ -54,6 +54,11 @@ const menuItems: MenuProps['items'] = [
   }
 ];
 
+const mastersMenu = menuItems.find((item) => item && 'key' in item && item.key === 'masters') as
+  | (NonNullable<MenuProps['items']>[number] & { children?: NonNullable<MenuProps['items']> })
+  | undefined;
+mastersMenu?.children?.push({ key: '/masters/cost-grid-templates', label: '原価計算テンプレート' });
+
 function filterMenuItems(items: NonNullable<MenuProps['items']>, user?: PlatformUser): MenuProps['items'] {
   return items
     .map((item) => {

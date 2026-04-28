@@ -7,6 +7,8 @@ import { loadSession } from '../services/platformClient';
 export type RoleCode = 'ADMIN' | 'SALES' | 'SALES_MANAGER' | 'PREPRESS' | 'FACTORY';
 export type Permission =
   | 'viewSensitiveCosts'
+  | 'viewCostGridTemplates'
+  | 'publishCostGridTemplates'
   | 'generateEstimateQuote'
   | 'submitEstimateQuote'
   | 'sendProofPrepress'
@@ -27,6 +29,8 @@ export type Permission =
 
 const PERMISSIONS: Record<Permission, RoleCode[]> = {
   viewSensitiveCosts: ['ADMIN', 'SALES_MANAGER'],
+  viewCostGridTemplates: ['ADMIN', 'SALES', 'SALES_MANAGER'],
+  publishCostGridTemplates: ['ADMIN', 'SALES_MANAGER'],
   generateEstimateQuote: ['ADMIN', 'SALES', 'SALES_MANAGER'],
   submitEstimateQuote: ['ADMIN', 'SALES', 'SALES_MANAGER'],
   sendProofPrepress: ['ADMIN', 'SALES', 'SALES_MANAGER'],
@@ -48,7 +52,7 @@ const PERMISSIONS: Record<Permission, RoleCode[]> = {
 
 const MENU_PATHS: Record<RoleCode, string[]> = {
   ADMIN: ['*'],
-  SALES: ['/dashboard', '/estimates', '/estimates/new', '/proofs'],
+  SALES: ['/dashboard', '/estimates', '/estimates/new', '/proofs', '/masters/cost-grid-templates'],
   SALES_MANAGER: ['*'],
   PREPRESS: ['/dashboard', '/proofs'],
   FACTORY: ['/dashboard', '/proofs']

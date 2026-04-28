@@ -10,6 +10,7 @@ import { FinalEstimateOrderPage } from '../pages/finalEstimates/FinalEstimateOrd
 import { ProductionInstructionPage } from '../pages/finalEstimates/ProductionInstructionPage';
 import { PurchaseReceivingPage } from '../pages/finalEstimates/PurchaseReceivingPage';
 import { CustomerMasterPage } from '../pages/masters/CustomerMasterPage';
+import { CostGridTemplateMasterPage } from '../pages/masters/CostGridTemplateMasterPage';
 import { FactoryMasterPage } from '../pages/masters/FactoryMasterPage';
 import { ProductTypeMasterPage } from '../pages/masters/ProductTypeMasterPage';
 import { ProofDetailPage } from '../pages/proofs/ProofDetailPage';
@@ -40,6 +41,7 @@ export function AppRoutes() {
           <Route path="/sales/:id/customer-order" element={<CustomerOrderReceivingPage />} />
           <Route path="/sales/:id/import" element={<SalesImportPage />} />
           <Route path="/masters/customers" element={<CustomerMasterPage />} />
+          <Route path="/masters/cost-grid-templates" element={<CostGridTemplateMasterPage />} />
           <Route path="/masters/product-types" element={<ProductTypeMasterPage />} />
           <Route path="/masters/factories" element={<FactoryMasterPage />} />
           <Route path="/settings/users" element={<UserPermissionPage />} />

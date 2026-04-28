@@ -89,6 +89,15 @@ class QuoteWorkflowController {
         user == null ? null : user.roleCode());
   }
 
+  @GetMapping("/cost-grid-templates/{templateVersionId}")
+  GridTemplateDetailDto costGridTemplateDetail(
+      @PathVariable("templateVersionId") long templateVersionId, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    GridTemplateDto template = gridTemplateById(templateVersionId);
+    requireGridTemplateReadable(template, user);
+    return gridTemplateDetail(template);
+  }
+
   @GetMapping("/cases/{caseId}/quote-versions")
   List<QuoteVersionDto> quoteVersions(@PathVariable("caseId") long caseId, CurrentUser user) {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
@@ -199,6 +208,10 @@ class QuoteWorkflowController {
   @PostMapping("/cost-grid-templates/{templateVersionId}/publish")
   GridTemplateDto publishGridTemplate(@PathVariable("templateVersionId") long templateVersionId, CurrentUser user) {
     requireRole(user, "ADMIN", "SALES_MANAGER");
+    GridTemplateDto template = gridTemplateById(templateVersionId);
+    if (!"DRAFT".equals(template.status())) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only draft templates can be published");
+    }
     jdbcTemplate.update(
         """
         update quote_cost_grid_template_versions
@@ -970,7 +983,7 @@ class QuoteWorkflowController {
   private List<QuoteDocumentDto> quoteDocuments(long caseId) {
     return jdbcTemplate.query(
         """
-        select quote_document_id, case_id, customer_name, product_name, quantity, unit_price,
+        select quote_document_id, case_id, quote_version_id, customer_name, product_name, quantity, unit_price,
                total_amount, status, confirmation_token, remark, created_at
         from quote_documents
         where case_id = ?
@@ -980,6 +993,7 @@ class QuoteWorkflowController {
             new QuoteDocumentDto(
                 rs.getLong("quote_document_id"),
                 rs.getLong("case_id"),
+                rs.getObject("quote_version_id", Long.class),
                 rs.getString("customer_name"),
                 rs.getString("product_name"),
                 rs.getObject("quantity", Integer.class),
@@ -1708,6 +1722,101 @@ class QuoteWorkflowController {
         templateVersionId);
   }
 
+  private void requireGridTemplateReadable(GridTemplateDto template, CurrentUser user) {
+    boolean publicPublished =
+        "PUBLISHED".equals(template.status()) && "PUBLIC".equals(template.visibility());
+    boolean owner =
+        template.ownerUserId() != null && user != null && template.ownerUserId().equals(user.userId());
+    if (publicPublished || owner || hasRole(user, "ADMIN", "SALES_MANAGER")) {
+      return;
+    }
+    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Grid template is private");
+  }
+
+  private GridTemplateDetailDto gridTemplateDetail(GridTemplateDto template) {
+    return new GridTemplateDetailDto(template, gridTemplateSheets(template.templateVersionId()));
+  }
+
+  private List<GridTemplateSheetDto> gridTemplateSheets(long templateVersionId) {
+    return jdbcTemplate.query(
+        """
+        select template_sheet_id, sheet_name, sheet_role
+        from quote_cost_grid_template_sheets
+        where template_version_id = ?
+        order by sort_order, template_sheet_id
+        """,
+        (rs, rowNum) -> {
+          long sheetId = rs.getLong("template_sheet_id");
+          return new GridTemplateSheetDto(
+              sheetId,
+              rs.getString("sheet_name"),
+              rs.getString("sheet_role"),
+              gridTemplateRows(sheetId),
+              gridTemplateColumns(sheetId),
+              gridTemplateCells(sheetId));
+        },
+        templateVersionId);
+  }
+
+  private List<GridTemplateRowDto> gridTemplateRows(long templateSheetId) {
+    return jdbcTemplate.query(
+        """
+        select template_row_id, row_key, row_no, label
+        from quote_cost_grid_template_rows
+        where template_sheet_id = ?
+        order by sort_order, row_no
+        """,
+        (rs, rowNum) ->
+            new GridTemplateRowDto(
+                rs.getLong("template_row_id"),
+                rs.getString("row_key"),
+                rs.getInt("row_no"),
+                rs.getString("label")),
+        templateSheetId);
+  }
+
+  private List<GridTemplateColumnDto> gridTemplateColumns(long templateSheetId) {
+    return jdbcTemplate.query(
+        """
+        select template_column_id, column_key, column_ref, label, value_type
+        from quote_cost_grid_template_columns
+        where template_sheet_id = ?
+        order by sort_order, column_ref
+        """,
+        (rs, rowNum) ->
+            new GridTemplateColumnDto(
+                rs.getLong("template_column_id"),
+                rs.getString("column_key"),
+                rs.getString("column_ref"),
+                rs.getString("label"),
+                rs.getString("value_type")),
+        templateSheetId);
+  }
+
+  private List<GridTemplateCellDto> gridTemplateCells(long templateSheetId) {
+    return jdbcTemplate.query(
+        """
+        select template_cell_id, row_key, column_key, cell_ref, cell_role, value_type,
+               default_value, formula_text, editable, sensitive_flag as sensitive
+        from quote_cost_grid_template_cells
+        where template_sheet_id = ?
+        order by sort_order, cell_ref
+        """,
+        (rs, rowNum) ->
+            new GridTemplateCellDto(
+                rs.getLong("template_cell_id"),
+                rs.getString("row_key"),
+                rs.getString("column_key"),
+                rs.getString("cell_ref"),
+                rs.getString("cell_role"),
+                rs.getString("value_type"),
+                rs.getString("default_value"),
+                rs.getString("formula_text"),
+                rs.getBoolean("editable"),
+                rs.getBoolean("sensitive")),
+        templateSheetId);
+  }
+
   private Long gridWorkbookIdByVersion(long caseId, long quoteVersionId) {
     List<Long> ids =
         jdbcTemplate.query(
@@ -1807,7 +1916,7 @@ class QuoteWorkflowController {
     return jdbcTemplate.query(
         """
         select workbook_cell_id, row_key, column_key, cell_ref, cell_role, value_type,
-               raw_value, formula_text, calculated_value, error_message, editable, sensitive,
+               raw_value, formula_text, calculated_value, error_message, editable, sensitive_flag as sensitive,
                overridden
         from quote_cost_grid_workbook_cells
         where workbook_sheet_id = ?
@@ -1927,9 +2036,9 @@ class QuoteWorkflowController {
         """
         insert into quote_cost_grid_workbook_cells
           (workbook_sheet_id, row_key, column_key, cell_ref, cell_role, value_type, raw_value,
-           formula_text, editable, sensitive, sort_order)
+           formula_text, editable, sensitive_flag, sort_order)
         select ?, row_key, column_key, cell_ref, cell_role, value_type, default_value,
-               formula_text, editable, sensitive, sort_order
+               formula_text, editable, sensitive_flag, sort_order
         from quote_cost_grid_template_cells
         where template_sheet_id = ?
         """,
@@ -2060,6 +2169,9 @@ class QuoteWorkflowController {
 
   private long copyGridWorkbookToTemplate(long workbookId, SaveGridTemplateInput input, CurrentUser user) {
     GridWorkbookHeader workbook = gridWorkbookHeader(workbookId);
+    if (workbook.readonly()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "History quote round is read only");
+    }
     String name =
         defaultString(input == null ? null : input.templateName(), "原価計算テンプレート " + workbookId);
     KeyHolder keyHolder = new GeneratedKeyHolder();
@@ -2140,9 +2252,9 @@ class QuoteWorkflowController {
           """
           insert into quote_cost_grid_template_cells
             (template_sheet_id, row_key, column_key, cell_ref, cell_role, value_type, default_value,
-             formula_text, editable, sensitive, sort_order)
-          select ?, row_key, column_key, cell_ref, cell_role, value_type, raw_value,
-                 formula_text, editable, sensitive, sort_order
+             formula_text, editable, sensitive_flag, sort_order)
+           select ?, row_key, column_key, cell_ref, cell_role, value_type, raw_value,
+                 formula_text, editable, sensitive_flag, sort_order
           from quote_cost_grid_workbook_cells
           where workbook_sheet_id = ?
           """,
@@ -2534,6 +2646,32 @@ class QuoteWorkflowController {
       String createdAt,
       String updatedAt) {}
 
+  record GridTemplateDetailDto(GridTemplateDto template, List<GridTemplateSheetDto> sheets) {}
+
+  record GridTemplateSheetDto(
+      long id,
+      String sheetName,
+      String sheetRole,
+      List<GridTemplateRowDto> rows,
+      List<GridTemplateColumnDto> columns,
+      List<GridTemplateCellDto> cells) {}
+
+  record GridTemplateRowDto(long id, String rowKey, int rowNo, String label) {}
+
+  record GridTemplateColumnDto(long id, String columnKey, String columnRef, String label, String valueType) {}
+
+  record GridTemplateCellDto(
+      long id,
+      String rowKey,
+      String columnKey,
+      String cellRef,
+      String cellRole,
+      String valueType,
+      String defaultValue,
+      String formulaText,
+      boolean editable,
+      boolean sensitive) {}
+
   record GridWorkbookHeader(
       long id,
       long caseId,
@@ -2598,6 +2736,7 @@ class QuoteWorkflowController {
   record QuoteDocumentDto(
       long quoteDocumentId,
       long caseId,
+      Long quoteVersionId,
       String customerName,
       String productName,
       Integer quantity,
