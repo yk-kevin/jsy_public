@@ -8,12 +8,15 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.drcoffee.tcperp.common.security.CurrentUser;
+import com.drcoffee.tcperp.common.security.JwtService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -27,6 +30,7 @@ import org.springframework.test.web.servlet.MockMvc;
     })
 class TcpProductionApiApplicationTests {
   @Autowired MockMvc mockMvc;
+  @Autowired JwtService jwtService;
   private final ObjectMapper objectMapper = new ObjectMapper();
 
   @Test
@@ -42,6 +46,7 @@ class TcpProductionApiApplicationTests {
         mockMvc
             .perform(
                 post("/api/production/v1/artwork-data")
+                    .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
                     .contentType("application/json")
                     .content(
                         """
@@ -66,6 +71,7 @@ class TcpProductionApiApplicationTests {
         mockMvc
             .perform(
                 post("/api/production/v1/proof-requests")
+                    .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
                     .contentType("application/json")
                     .content(
                         """
@@ -100,6 +106,7 @@ class TcpProductionApiApplicationTests {
         mockMvc
             .perform(
                 post("/api/production/v1/proof-assets")
+                    .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
                     .contentType("application/json")
                     .content(
                         """
@@ -121,22 +128,22 @@ class TcpProductionApiApplicationTests {
     String token = assetBody.get("confirmationToken").asText();
 
     mockMvc
-        .perform(get("/api/production/v1/cases/{caseId}/artwork-data", 1001))
+        .perform(get("/api/production/v1/cases/{caseId}/artwork-data", 1001).header(HttpHeaders.AUTHORIZATION, bearer("ADMIN")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].artworkDataId", is((int) artworkId)));
 
     mockMvc
-        .perform(get("/api/production/v1/cases/{caseId}/proof-requests", 1001))
+        .perform(get("/api/production/v1/cases/{caseId}/proof-requests", 1001).header(HttpHeaders.AUTHORIZATION, bearer("ADMIN")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].proofRequestId", is((int) proofRequestId)));
 
     mockMvc
-        .perform(get("/api/production/v1/cases/{caseId}/proof-assets", 1001))
+        .perform(get("/api/production/v1/cases/{caseId}/proof-assets", 1001).header(HttpHeaders.AUTHORIZATION, bearer("ADMIN")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].proofAssetId", is((int) proofAssetId)));
 
     mockMvc
-        .perform(get("/api/production/v1/proof-confirmations/{token}", token))
+        .perform(get("/api/production/v1/proof-confirmations/{token}", token).header(HttpHeaders.AUTHORIZATION, bearer("ADMIN")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.decision", is("PENDING")))
         .andExpect(jsonPath("$.productName", is("Acrylic stand")));
@@ -144,6 +151,7 @@ class TcpProductionApiApplicationTests {
     mockMvc
         .perform(
             post("/api/production/v1/proof-confirmations/{token}/responses", token)
+                .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
                 .contentType("application/json")
                 .content(
                     """
@@ -155,5 +163,10 @@ class TcpProductionApiApplicationTests {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.decision", is("APPROVED")))
         .andExpect(jsonPath("$.comment", is("校了")));
+  }
+
+  private String bearer(String roleCode) {
+    return "Bearer "
+        + jwtService.issue(new CurrentUser(1L, "admin", "Admin User", roleCode, roleCode));
   }
 }

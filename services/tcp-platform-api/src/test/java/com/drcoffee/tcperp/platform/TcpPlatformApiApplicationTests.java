@@ -2,14 +2,19 @@ package com.drcoffee.tcperp.platform;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.drcoffee.tcperp.common.security.CurrentUser;
+import com.drcoffee.tcperp.common.security.JwtService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
@@ -27,6 +32,7 @@ import org.springframework.test.web.servlet.MockMvc;
 class TcpPlatformApiApplicationTests {
   @Autowired MockMvc mockMvc;
   @Autowired JdbcTemplate jdbcTemplate;
+  @Autowired JwtService jwtService;
 
   @BeforeEach
   void setUpPlatformSchema() {
@@ -85,7 +91,7 @@ class TcpPlatformApiApplicationTests {
   @Test
   void rolesExposePhaseOneAdminEffectivePermission() throws Exception {
     mockMvc
-        .perform(get("/api/platform/v1/roles"))
+        .perform(get("/api/platform/v1/roles").header(HttpHeaders.AUTHORIZATION, bearer("ADMIN")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].roleCode").value("ADMIN"))
         .andExpect(jsonPath("$[1].roleCode").value("SALES"))
@@ -100,7 +106,7 @@ class TcpPlatformApiApplicationTests {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"loginId\":\"admin\",\"password\":\"admin\"}"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.token").value("demo-token-1"))
+        .andExpect(jsonPath("$.token", not(nullValue())))
         .andExpect(jsonPath("$.user.loginId").value("admin"))
         .andExpect(jsonPath("$.user.effectiveRoleCode").value("ADMIN"));
   }
@@ -110,6 +116,7 @@ class TcpPlatformApiApplicationTests {
     mockMvc
         .perform(
             post("/api/platform/v1/users")
+                .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
@@ -128,7 +135,7 @@ class TcpPlatformApiApplicationTests {
         .andExpect(jsonPath("$.roleName").value("Sales"));
 
     mockMvc
-        .perform(get("/api/platform/v1/users"))
+        .perform(get("/api/platform/v1/users").header(HttpHeaders.AUTHORIZATION, bearer("ADMIN")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].loginId").value("sales01"));
   }
@@ -138,6 +145,7 @@ class TcpPlatformApiApplicationTests {
     mockMvc
         .perform(
             post("/api/platform/v1/users/batch")
+                .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
@@ -163,5 +171,10 @@ class TcpPlatformApiApplicationTests {
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.createdCount").value(2))
         .andExpect(jsonPath("$.users[1].effectiveRoleCode").value("ADMIN"));
+  }
+
+  private String bearer(String roleCode) {
+    return "Bearer "
+        + jwtService.issue(new CurrentUser(1L, "admin", "Admin User", roleCode, roleCode));
   }
 }

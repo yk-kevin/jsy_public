@@ -6,12 +6,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.drcoffee.tcperp.common.security.CurrentUser;
+import com.drcoffee.tcperp.common.security.JwtService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -26,6 +29,7 @@ import org.springframework.test.web.servlet.MvcResult;
     })
 class TcpCoreApiApplicationTests {
   @Autowired MockMvc mockMvc;
+  @Autowired JwtService jwtService;
   private final ObjectMapper objectMapper = new ObjectMapper();
 
   @Test
@@ -40,6 +44,7 @@ class TcpCoreApiApplicationTests {
         mockMvc
             .perform(
                 post("/api/core/v1/cases")
+                    .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
                     .contentType("application/json")
                     .content(
                         """
@@ -59,13 +64,14 @@ class TcpCoreApiApplicationTests {
     long caseId = body.get("caseId").asLong();
 
     mockMvc
-        .perform(get("/api/core/v1/cases/{caseId}", caseId))
+        .perform(get("/api/core/v1/cases/{caseId}", caseId).header(HttpHeaders.AUTHORIZATION, bearer("ADMIN")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.customerName", is("TCP Sample Customer")));
 
     mockMvc
         .perform(
             post("/api/core/v1/cases/{caseId}/transitions", caseId)
+                .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
                 .contentType("application/json")
                 .content(
                     """
@@ -80,6 +86,7 @@ class TcpCoreApiApplicationTests {
     mockMvc
         .perform(
             post("/api/core/v1/cases/{caseId}/transitions", caseId)
+                .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
                 .contentType("application/json")
                 .content(
                     """
@@ -99,6 +106,7 @@ class TcpCoreApiApplicationTests {
         mockMvc
             .perform(
                 post("/api/core/v1/cases")
+                    .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
                     .contentType("application/json")
                     .content(
                         """
@@ -133,6 +141,7 @@ class TcpCoreApiApplicationTests {
       mockMvc
           .perform(
               post("/api/core/v1/cases/{caseId}/transitions", caseId)
+                  .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
                   .contentType("application/json")
                   .content(
                       """
@@ -146,5 +155,10 @@ class TcpCoreApiApplicationTests {
           .andExpect(status().isOk())
           .andExpect(jsonPath("$.status", is(target)));
     }
+  }
+
+  private String bearer(String roleCode) {
+    return "Bearer "
+        + jwtService.issue(new CurrentUser(1L, "admin", "Admin User", roleCode, roleCode));
   }
 }

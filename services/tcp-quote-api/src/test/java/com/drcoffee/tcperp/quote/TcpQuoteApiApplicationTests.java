@@ -8,12 +8,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.drcoffee.tcperp.common.security.CurrentUser;
+import com.drcoffee.tcperp.common.security.JwtService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -28,6 +31,7 @@ import org.springframework.test.web.servlet.MvcResult;
     })
 class TcpQuoteApiApplicationTests {
   @Autowired MockMvc mockMvc;
+  @Autowired JwtService jwtService;
   private final ObjectMapper objectMapper = new ObjectMapper();
 
   @Test
@@ -42,6 +46,7 @@ class TcpQuoteApiApplicationTests {
         mockMvc
             .perform(
                 post("/api/quote/v1/instructions")
+                    .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
                     .contentType("application/json")
                     .content(
                         """
@@ -67,6 +72,7 @@ class TcpQuoteApiApplicationTests {
         mockMvc
             .perform(
                 post("/api/quote/v1/cost-calculations")
+                    .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
                     .contentType("application/json")
                     .content(
                         """
@@ -93,6 +99,7 @@ class TcpQuoteApiApplicationTests {
         mockMvc
             .perform(
                 post("/api/quote/v1/quote-documents")
+                    .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
                     .contentType("application/json")
                     .content(
                         """
@@ -117,22 +124,22 @@ class TcpQuoteApiApplicationTests {
     String token = documentBody.get("confirmationToken").asText();
 
     mockMvc
-        .perform(get("/api/quote/v1/cases/{caseId}/instructions", 1001))
+        .perform(get("/api/quote/v1/cases/{caseId}/instructions", 1001).header(HttpHeaders.AUTHORIZATION, bearer("ADMIN")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].quoteInstructionId", is((int) instructionId)));
 
     mockMvc
-        .perform(get("/api/quote/v1/cases/{caseId}/cost-calculations", 1001))
+        .perform(get("/api/quote/v1/cases/{caseId}/cost-calculations", 1001).header(HttpHeaders.AUTHORIZATION, bearer("ADMIN")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].costCalculationId", is((int) calculationId)));
 
     mockMvc
-        .perform(get("/api/quote/v1/cases/{caseId}/quote-documents", 1001))
+        .perform(get("/api/quote/v1/cases/{caseId}/quote-documents", 1001).header(HttpHeaders.AUTHORIZATION, bearer("ADMIN")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].confirmationToken", is(token)));
 
     mockMvc
-        .perform(get("/api/quote/v1/customer-confirmations/{token}", token))
+        .perform(get("/api/quote/v1/customer-confirmations/{token}", token).header(HttpHeaders.AUTHORIZATION, bearer("ADMIN")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.decision", is("PENDING")))
         .andExpect(jsonPath("$.productName", is("Acrylic stand")));
@@ -140,6 +147,7 @@ class TcpQuoteApiApplicationTests {
     mockMvc
         .perform(
             post("/api/quote/v1/customer-confirmations/{token}/responses", token)
+                .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
                 .contentType("application/json")
                 .content(
                     """
@@ -159,6 +167,7 @@ class TcpQuoteApiApplicationTests {
         mockMvc
             .perform(
                 post("/api/quote/v1/instructions")
+                    .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
                     .contentType("application/json")
                     .content(
                         """
@@ -183,6 +192,7 @@ class TcpQuoteApiApplicationTests {
         mockMvc
             .perform(
                 post("/api/quote/v1/cost-calculations")
+                    .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
                     .contentType("application/json")
                     .content(
                         """
@@ -223,6 +233,7 @@ class TcpQuoteApiApplicationTests {
     mockMvc
         .perform(
             post("/api/quote/v1/quote-documents")
+                .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
                 .contentType("application/json")
                 .content(quoteDocumentBody))
         .andExpect(status().isBadRequest())
@@ -231,6 +242,7 @@ class TcpQuoteApiApplicationTests {
     mockMvc
         .perform(
             post("/api/quote/v1/quote-documents")
+                .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
                 .contentType("application/json")
                 .content(
                     quoteDocumentBody.replace(
@@ -238,5 +250,10 @@ class TcpQuoteApiApplicationTests {
                         "\"totalAmount\": 500000, \"approvedLowMargin\": true")))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.status", is("PENDING_CUSTOMER_CONFIRMATION")));
+  }
+
+  private String bearer(String roleCode) {
+    return "Bearer "
+        + jwtService.issue(new CurrentUser(1L, "admin", "Admin User", roleCode, roleCode));
   }
 }

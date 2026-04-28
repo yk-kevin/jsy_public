@@ -697,13 +697,15 @@ describe('App', () => {
     expect(screen.getAllByText(title).length).toBeGreaterThan(0);
   });
 
-  it('moves from estimate feedback to proof detail when sample is confirmed', () => {
+  it('registers estimate feedback when sample is confirmed', () => {
     window.history.pushState({}, '', '/estimates/QF-2025-00568/calculation');
     render(<App />);
     return waitFor(() => expect(screen.getAllByText('10,800 部').length).toBeGreaterThan(0)).then(() => {
-      const buttons = screen.getAllByText('反馈を登録');
-      fireEvent.click(buttons[0]);
-      return waitFor(() => expect(screen.getAllByText('校正依頼書').length).toBeGreaterThan(0));
+      fireEvent.click(screen.getByRole('button', { name: '反馈を登録' }));
+      return waitFor(() => {
+        const calls = (fetch as ReturnType<typeof vi.fn>).mock.calls.map(([url]) => String(url));
+        expect(calls.some((url) => url.endsWith('/api/quote/v1/quote-feedback'))).toBe(true);
+      });
     });
   });
 

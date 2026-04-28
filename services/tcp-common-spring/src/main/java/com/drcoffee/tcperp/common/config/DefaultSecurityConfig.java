@@ -1,6 +1,8 @@
 package com.drcoffee.tcperp.common.config;
 
 import com.drcoffee.tcperp.common.security.JwtAuthenticationFilter;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -39,5 +41,11 @@ public class DefaultSecurityConfig {
   @Bean
   PasswordEncoder passwordEncoder() {
     return new BCryptPasswordEncoder();
+  }
+
+  @Bean
+  @ConditionalOnMissingBean(ObjectMapper.class)
+  ObjectMapper objectMapper() {
+    return new ObjectMapper().findAndRegisterModules();
   }
 }
