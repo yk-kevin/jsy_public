@@ -1,42 +1,111 @@
-import { InboxOutlined } from '@ant-design/icons';
-import { Button, Card, DatePicker, Form, Input, InputNumber, Select, Space, Upload, message } from 'antd';
+import { InboxOutlined, PlusOutlined } from '@ant-design/icons';
+import type { PlatformCustomer, PlatformCustomerContact, PlatformProductType } from '@tcp/api-client';
+import { Button, Card, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Upload, message } from 'antd';
 import type { UploadFile } from 'antd';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader';
-import { platformClient } from '../../services/platformClient';
+import { loadSession, platformClient } from '../../services/platformClient';
 
 const { Dragger } = Upload;
+const { RangePicker } = DatePicker;
 
 export function EstimateCreatePage() {
   const navigate = useNavigate();
+  const [form] = Form.useForm();
+  const [customerForm] = Form.useForm();
+  const [customerOpen, setCustomerOpen] = useState(false);
+  const [customers, setCustomers] = useState<PlatformCustomer[]>([]);
+  const [contacts, setContacts] = useState<PlatformCustomerContact[]>([]);
+  const [productTypes, setProductTypes] = useState<PlatformProductType[]>([]);
+  const currentUser = loadSession()?.user;
+
+  async function loadMasters() {
+    const [customerRows, contactRows, typeRows] = await Promise.all([
+      platformClient.listCustomers(),
+      platformClient.listCustomerContacts(),
+      platformClient.listProductTypes()
+    ]);
+    setCustomers(customerRows);
+    setContacts(contactRows);
+    setProductTypes(typeRows.filter((item) => item.status === 'ACTIVE'));
+  }
+
+  useEffect(() => {
+    void loadMasters().catch((caught) => message.error(caught instanceof Error ? caught.message : 'マスタ取得に失敗しました'));
+  }, []);
+
+  const selectedCustomerId = Form.useWatch('customerId', form);
+  const contactsForCustomer = useMemo(
+    () => contacts.filter((contact) => !selectedCustomerId || contact.customerId === selectedCustomerId),
+    [contacts, selectedCustomerId]
+  );
+
+  function applyCustomer(customer?: PlatformCustomer) {
+    if (!customer) return;
+    form.setFieldsValue({
+      customerId: customer.customerId,
+      customerName: customer.customerName,
+      postalCode: customer.postalCode,
+      email: customer.email,
+      tel: customer.phone,
+      address: customer.address
+    });
+  }
+
+  function applyContact(contact?: PlatformCustomerContact) {
+    if (!contact) return;
+    const customer = customers.find((item) => item.customerId === contact.customerId);
+    applyCustomer(customer);
+    form.setFieldsValue({
+      customerContactId: contact.contactId,
+      contactName: contact.contactName,
+      contactDepartment: contact.department,
+      contactPosition: contact.positionName,
+      email: contact.email ?? customer?.email,
+      tel: contact.phone ?? customer?.phone
+    });
+  }
 
   return (
     <div className="page">
       <PageHeader title="案件作成" breadcrumb={['QuoteFlow', '見積案件', '案件作成']} />
       <Form
+        form={form}
         layout="vertical"
         onFinish={async (values) => {
           try {
+            const deliveryRange = values.deliveryRange as { format?: (format: string) => string }[] | undefined;
             const created = await platformClient.createCase({
-              customerName: values.customer,
-              productName: values.product,
+              caseNo: values.caseNo,
+              customerId: values.customerId,
+              customerName: values.customerName,
+              customerContactId: values.customerContactId,
+              salesUserId: currentUser?.userId,
+              salesGroup: currentUser?.salesGroup,
+              productName: values.productName,
               productCategory: values.category,
               expectedQuantity: values.initialQty,
-              expectedDeliveryDate: values.delivery?.format?.('YYYY-MM-DD')
+              expectedDeliveryDate: deliveryRange?.[1]?.format?.('YYYY-MM-DD'),
+              expectedDeliveryStartDate: deliveryRange?.[0]?.format?.('YYYY-MM-DD'),
+              expectedDeliveryEndDate: deliveryRange?.[1]?.format?.('YYYY-MM-DD')
             });
             await platformClient.createQuoteInstruction({
               caseId: created.caseId,
-              productName: values.product,
+              requestedBy: currentUser?.userId,
+              productName: values.productName,
               expectedQuantity: values.initialQty ?? 1,
               remark: values.memo
             });
             const files = ((values.attachments as UploadFile[] | undefined) ?? []).filter((file) => file.originFileObj);
             await Promise.all(
               files.map((file) =>
-                platformClient.uploadFile(file.originFileObj as File, {
-                  businessDomain: 'quote',
-                  businessType: 'estimate-attachment',
-                  businessId: String(created.caseId)
+                platformClient.uploadBusinessFile(file.originFileObj as File, {
+                  bizType: 'case',
+                  bizId: String(created.caseId),
+                  caseId: created.caseId,
+                  fileType: 'customer_original',
+                  remark: '営業上传客户原始资料'
                 })
               )
             );
@@ -49,39 +118,70 @@ export function EstimateCreatePage() {
       >
         <div className="two-column">
           <div className="page">
-            <Card className="qf-card" title="顧客情報">
+            <Card className="qf-card" title="案件情報">
               <div className="three-column">
-                <Form.Item label="顧客名" name="customer" rules={[{ required: true }]}><Input /></Form.Item>
-                <Form.Item label="担当者名" name="contact"><Input /></Form.Item>
-                <Form.Item label="メール" name="email"><Input /></Form.Item>
-                <Form.Item label="電話番号" name="tel"><Input /></Form.Item>
+                <Form.Item label="案件ID" name="caseNo" rules={[{ required: true }]}><Input /></Form.Item>
+                <Form.Item label="商品タイプ" name="category" rules={[{ required: true }]}>
+                  <Select options={productTypes.map((item) => ({ value: item.productTypeName, label: item.productTypeName }))} />
+                </Form.Item>
+                <Form.Item label="商品名" name="productName" rules={[{ required: true }]}><Input /></Form.Item>
               </div>
             </Card>
-            <Card className="qf-card" title="商品情報">
+            <Card
+              className="qf-card"
+              title="顧客情報"
+              extra={<Button icon={<PlusOutlined />} onClick={() => setCustomerOpen(true)}>顧客を追加</Button>}
+            >
               <div className="three-column">
-                <Form.Item label="商品カテゴリ" name="category"><Select options={[{ value: '印刷物' }, { value: '冊子' }, { value: '販促' }]} /></Form.Item>
-                <Form.Item label="商品名" name="product" rules={[{ required: true }]}><Input /></Form.Item>
-                <Form.Item label="サイズ" name="size"><Input /></Form.Item>
-                <Form.Item label="材質" name="material"><Input /></Form.Item>
-                <Form.Item label="印刷方式" name="print"><Select options={[{ value: 'オフセット' }, { value: 'オンデマンド' }]} /></Form.Item>
-                <Form.Item label="加工方式" name="process"><Input /></Form.Item>
+                <Form.Item label="顧客" name="customerId" rules={[{ required: true }]}>
+                  <Select
+                    showSearch
+                    optionFilterProp="label"
+                    options={customers.map((customer) => ({ value: customer.customerId, label: customer.customerName }))}
+                    onChange={(value) => applyCustomer(customers.find((customer) => customer.customerId === value))}
+                  />
+                </Form.Item>
+                <Form.Item label="客户担当" name="customerContactId">
+                  <Select
+                    showSearch
+                    optionFilterProp="label"
+                    options={contactsForCustomer.map((contact) => ({ value: contact.contactId, label: `${contact.customerName} / ${contact.contactName}` }))}
+                    onChange={(value) => applyContact(contacts.find((contact) => contact.contactId === value))}
+                  />
+                </Form.Item>
+                <Form.Item label="客户担当を直接検索">
+                  <Select
+                    showSearch
+                    optionFilterProp="label"
+                    options={contacts.map((contact) => ({ value: contact.contactId, label: `${contact.customerName} / ${contact.contactName}` }))}
+                    onChange={(value) => applyContact(contacts.find((contact) => contact.contactId === value))}
+                  />
+                </Form.Item>
+                <Form.Item label="顧客名" name="customerName" rules={[{ required: true }]}><Input /></Form.Item>
+                <Form.Item label="郵便番号" name="postalCode"><Input disabled /></Form.Item>
+                <Form.Item label="客户担当名" name="contactName"><Input disabled /></Form.Item>
+                <Form.Item label="所属部門" name="contactDepartment"><Input disabled /></Form.Item>
+                <Form.Item label="职位" name="contactPosition"><Input disabled /></Form.Item>
+                <Form.Item label="メール" name="email"><Input disabled /></Form.Item>
+                <Form.Item label="電話番号" name="tel"><Input disabled /></Form.Item>
+                <Form.Item label="住所" name="address"><Input disabled /></Form.Item>
               </div>
             </Card>
             <Card className="qf-card" title="数量・納期">
               <div className="three-column">
-                <Form.Item label="初始数量" name="initialQty"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
+                <Form.Item label="初期数量" name="initialQty"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
                 <Form.Item label="数量候補" name="qtyCandidates"><Select mode="tags" placeholder="5400, 10800, 16200" /></Form.Item>
-                <Form.Item label="希望納期" name="delivery"><DatePicker style={{ width: '100%' }} /></Form.Item>
+                <Form.Item label="希望納期" name="deliveryRange"><RangePicker style={{ width: '100%' }} /></Form.Item>
                 <Form.Item label="初回回答期限" name="answerDue"><DatePicker style={{ width: '100%' }} /></Form.Item>
               </div>
             </Card>
           </div>
           <div className="page">
-            <Card className="qf-card" title="添付資料">
+            <Card className="qf-card" title="顧客原始資料">
               <Form.Item name="attachments" valuePropName="fileList" getValueFromEvent={(event) => event?.fileList}>
                 <Dragger beforeUpload={() => false} multiple>
-                <p className="ant-upload-drag-icon"><InboxOutlined /></p>
-                <p>顧客資料をアップロード</p>
+                  <p className="ant-upload-drag-icon"><InboxOutlined /></p>
+                  <p>原图片・PDF・顧客資料をアップロード</p>
                 </Dragger>
               </Form.Item>
             </Card>
@@ -95,6 +195,45 @@ export function EstimateCreatePage() {
           </div>
         </div>
       </Form>
+      <Modal
+        title="顧客・客户担当を追加"
+        open={customerOpen}
+        onCancel={() => setCustomerOpen(false)}
+        onOk={() => customerForm.submit()}
+        destroyOnClose
+      >
+        <Form
+          form={customerForm}
+          layout="vertical"
+          onFinish={async (values) => {
+            const customer = await platformClient.createCustomer(values);
+            const contact = values.contactName
+              ? await platformClient.createCustomerContact({
+                  customerId: customer.customerId,
+                  contactName: values.contactName,
+                  department: values.contactDepartment,
+                  positionName: values.positionName,
+                  email: values.email,
+                  phone: values.phone
+                })
+              : undefined;
+            await loadMasters();
+            applyCustomer(customer);
+            if (contact) applyContact(contact);
+            setCustomerOpen(false);
+            customerForm.resetFields();
+          }}
+        >
+          <Form.Item label="顧客名" name="customerName" rules={[{ required: true }]}><Input /></Form.Item>
+          <Form.Item label="郵便番号" name="postalCode"><Input /></Form.Item>
+          <Form.Item label="住所" name="address"><Input /></Form.Item>
+          <Form.Item label="客户担当" name="contactName"><Input /></Form.Item>
+          <Form.Item label="客户担当所属部門" name="contactDepartment"><Input /></Form.Item>
+          <Form.Item label="职位" name="positionName"><Input /></Form.Item>
+          <Form.Item label="メール" name="email"><Input /></Form.Item>
+          <Form.Item label="電話" name="phone"><Input /></Form.Item>
+        </Form>
+      </Modal>
     </div>
   );
 }

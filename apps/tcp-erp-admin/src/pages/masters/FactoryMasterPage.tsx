@@ -22,6 +22,7 @@ export function FactoryMasterPage() {
     { title: '工場名', dataIndex: 'factoryName' },
     { title: '種別', dataIndex: 'factoryType' },
     { title: '担当者', dataIndex: 'contactName' },
+    { title: '郵便番号', dataIndex: 'postalCode' },
     { title: '電話', dataIndex: 'phone' },
     { title: 'メール', dataIndex: 'email' },
     { title: '通知方式', dataIndex: 'notificationMethod' },
@@ -48,6 +49,7 @@ export function FactoryMasterPage() {
           <Form.Item label="工場名" name="factoryName" rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item label="種別" name="factoryType"><Select options={['自社', '外包', '海外', '仕入先'].map((value) => ({ value }))} /></Form.Item>
           <Form.Item label="担当者" name="contactName"><Input /></Form.Item>
+          <Form.Item label="郵便番号" name="postalCode"><Input /></Form.Item>
           <Form.Item label="電話" name="phone"><Input /></Form.Item>
           <Form.Item label="メール" name="email"><Input /></Form.Item>
           <Form.Item label="地址" name="address"><Input /></Form.Item>

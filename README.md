@@ -112,3 +112,15 @@ API 前缀：
 - `/api/production/v1`
 - `/api/delivery-finance/v1`
 - `/api/platform/v1`
+
+## Development Verification Baseline
+
+Production baseline verification is documented in `docs/operations/development-verification.md`.
+
+Required commands from the repository root:
+
+```powershell
+mvn test
+npm --workspace apps/tcp-erp-admin run build
+npm --workspace apps/tcp-erp-admin test -- --run
+```

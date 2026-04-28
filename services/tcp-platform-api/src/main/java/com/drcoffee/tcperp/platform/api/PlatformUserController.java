@@ -66,13 +66,15 @@ class PlatformUserController {
       String loginId,
       String displayName,
       String roleCode,
+      String salesGroup,
+      Long managerUserId,
       String email,
       String department,
       String status,
       String password) {
     CreateUserCommand toCommand() {
       return new CreateUserCommand(
-          userNo, loginId, displayName, roleCode, email, department, status, password);
+          userNo, loginId, displayName, roleCode, salesGroup, managerUserId, email, department, status, password);
     }
   }
 

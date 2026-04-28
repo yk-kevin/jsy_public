@@ -39,7 +39,7 @@ class CaseCompletionController {
 
   @PostMapping("/{caseId}/complete")
   CaseCompletionDto complete(@PathVariable("caseId") long caseId, CurrentUser user) {
-    requireRole(user, "ADMIN", "SALES_MANAGER", "ACCOUNTING", "FINANCE");
+    requireRole(user, "ADMIN", "SALES_MANAGER");
     CaseCompletionDto current = checks(caseId);
     if (!current.canComplete()) {
       throw new IllegalArgumentException("案件完結条件が未達です");
@@ -100,7 +100,7 @@ class CaseCompletionController {
   private void requireRole(CurrentUser user, String... roles) {
     String role = user == null ? null : user.roleCode();
     for (String allowed : roles) {
-      if (allowed.equals(role) || ("ACCOUNTING".equals(allowed) && "FINANCE".equals(role))) {
+      if (allowed.equals(role)) {
         return;
       }
     }

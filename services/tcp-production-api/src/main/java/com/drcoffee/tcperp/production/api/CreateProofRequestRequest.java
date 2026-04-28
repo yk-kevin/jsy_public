@@ -11,6 +11,7 @@ public record CreateProofRequestRequest(
     String managementNo,
     LocalDate requestDate,
     Long requestedBy,
+    Long assigneeUserId,
     String assigneeName,
     @NotBlank String productName,
     String partSizesText,

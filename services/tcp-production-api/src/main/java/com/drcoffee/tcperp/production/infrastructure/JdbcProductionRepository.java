@@ -103,12 +103,12 @@ public class JdbcProductionRepository {
                   """
                   insert into production_proof_requests
                     (case_id, artwork_data_id, management_no, request_date, requested_by,
-                     assignee_name, product_name, part_sizes_text, design_count,
+                     assignee_user_id, assignee_name, product_name, part_sizes_text, design_count,
                      planned_delivery_date, planned_quantity, direct_ship_flag,
                      pattern_output_flag, machine_mode, color_setting_notes,
                      proof_arrival_desired_at, required_quantity, accessories_notes,
                      proof_spec_notes, shipping_address_notes, remark, status)
-                  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                   """,
                   new String[] {"proof_request_id"});
           statement.setLong(1, request.caseId());
@@ -116,23 +116,24 @@ public class JdbcProductionRepository {
           statement.setString(3, request.managementNo());
           setNullableDate(statement, 4, request.requestDate());
           setNullableLong(statement, 5, request.requestedBy());
-          statement.setString(6, request.assigneeName());
-          statement.setString(7, request.productName());
-          statement.setString(8, request.partSizesText());
-          setNullableInteger(statement, 9, request.designCount());
-          setNullableDate(statement, 10, request.plannedDeliveryDate());
-          statement.setString(11, request.plannedQuantity());
-          statement.setBoolean(12, Boolean.TRUE.equals(request.directShipFlag()));
-          statement.setBoolean(13, Boolean.TRUE.equals(request.patternOutputFlag()));
-          statement.setString(14, request.machineMode());
-          statement.setString(15, request.colorSettingNotes());
-          statement.setString(16, request.proofArrivalDesiredAt());
-          statement.setString(17, request.requiredQuantity());
-          statement.setString(18, request.accessoriesNotes());
-          statement.setString(19, request.proofSpecNotes());
-          statement.setString(20, request.shippingAddressNotes());
-          statement.setString(21, request.remark());
-          statement.setString(22, status.name());
+          setNullableLong(statement, 6, request.assigneeUserId());
+          statement.setString(7, request.assigneeName());
+          statement.setString(8, request.productName());
+          statement.setString(9, request.partSizesText());
+          setNullableInteger(statement, 10, request.designCount());
+          setNullableDate(statement, 11, request.plannedDeliveryDate());
+          statement.setString(12, request.plannedQuantity());
+          statement.setBoolean(13, Boolean.TRUE.equals(request.directShipFlag()));
+          statement.setBoolean(14, Boolean.TRUE.equals(request.patternOutputFlag()));
+          statement.setString(15, request.machineMode());
+          statement.setString(16, request.colorSettingNotes());
+          statement.setString(17, request.proofArrivalDesiredAt());
+          statement.setString(18, request.requiredQuantity());
+          statement.setString(19, request.accessoriesNotes());
+          statement.setString(20, request.proofSpecNotes());
+          statement.setString(21, request.shippingAddressNotes());
+          statement.setString(22, request.remark());
+          statement.setString(23, status.name());
           return statement;
         },
         keyHolder);

@@ -6,6 +6,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.drcoffee.tcperp.common.security.CurrentUser;
+import com.drcoffee.tcperp.common.security.JwtService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -26,6 +28,7 @@ import org.springframework.test.web.servlet.MvcResult;
     })
 class TcpCoreApiApplicationTests {
   @Autowired MockMvc mockMvc;
+  @Autowired JwtService jwtService;
   private final ObjectMapper objectMapper = new ObjectMapper();
 
   @Test
@@ -40,10 +43,12 @@ class TcpCoreApiApplicationTests {
         mockMvc
             .perform(
                 post("/api/core/v1/cases")
+                    .header("Authorization", bearerToken())
                     .contentType("application/json")
                     .content(
                         """
                         {
+                          "caseNo": "TEST-CORE-001",
                           "customerName": "TCP Sample Customer",
                           "salesUserId": 1,
                           "productName": "Acrylic stand",
@@ -59,13 +64,14 @@ class TcpCoreApiApplicationTests {
     long caseId = body.get("caseId").asLong();
 
     mockMvc
-        .perform(get("/api/core/v1/cases/{caseId}", caseId))
+        .perform(get("/api/core/v1/cases/{caseId}", caseId).header("Authorization", bearerToken()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.customerName", is("TCP Sample Customer")));
 
     mockMvc
         .perform(
             post("/api/core/v1/cases/{caseId}/transitions", caseId)
+                .header("Authorization", bearerToken())
                 .contentType("application/json")
                 .content(
                     """
@@ -80,6 +86,7 @@ class TcpCoreApiApplicationTests {
     mockMvc
         .perform(
             post("/api/core/v1/cases/{caseId}/transitions", caseId)
+                .header("Authorization", bearerToken())
                 .contentType("application/json")
                 .content(
                     """
@@ -99,10 +106,12 @@ class TcpCoreApiApplicationTests {
         mockMvc
             .perform(
                 post("/api/core/v1/cases")
+                    .header("Authorization", bearerToken())
                     .contentType("application/json")
                     .content(
                         """
                         {
+                          "caseNo": "TEST-CORE-002",
                           "customerName": "TCP Proof Customer",
                           "salesUserId": 1,
                           "productName": "Acrylic key holder",
@@ -133,6 +142,7 @@ class TcpCoreApiApplicationTests {
       mockMvc
           .perform(
               post("/api/core/v1/cases/{caseId}/transitions", caseId)
+                  .header("Authorization", bearerToken())
                   .contentType("application/json")
                   .content(
                       """
@@ -146,5 +156,11 @@ class TcpCoreApiApplicationTests {
           .andExpect(status().isOk())
           .andExpect(jsonPath("$.status", is(target)));
     }
+  }
+
+  private String bearerToken() {
+    return "Bearer "
+        + jwtService.issue(
+            new CurrentUser(1L, "test-admin", "Test Admin", "ADMIN", "ADMIN", "OEM", null));
   }
 }

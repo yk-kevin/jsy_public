@@ -28,9 +28,7 @@ const platformRoles = [
   { roleCode: 'SALES', roleName: '営業', description: '第一阶段按管理者权限处理', effectiveRoleCode: 'ADMIN' },
   { roleCode: 'SALES_MANAGER', roleName: '営業主管', description: '第一阶段按管理者权限处理', effectiveRoleCode: 'ADMIN' },
   { roleCode: 'PREPRESS', roleName: '制版担当', description: '第一阶段按管理者权限处理', effectiveRoleCode: 'ADMIN' },
-  { roleCode: 'FACTORY', roleName: '工場担当', description: '第一阶段按管理者权限处理', effectiveRoleCode: 'ADMIN' },
-  { roleCode: 'WAREHOUSE', roleName: '倉庫担当', description: '第一阶段按管理者权限处理', effectiveRoleCode: 'ADMIN' },
-  { roleCode: 'ACCOUNTING', roleName: '経理', description: '第一阶段按管理者权限处理', effectiveRoleCode: 'ADMIN' }
+  { roleCode: 'FACTORY', roleName: '工場担当', description: '第一阶段按管理者权限处理', effectiveRoleCode: 'ADMIN' }
 ];
 
 const platformUsers = [
@@ -72,6 +70,101 @@ const estimateDetail = {
     { quoteDocumentId: 568, documentNo: 'QT-2025-00568' }
   ],
   feedback: []
+};
+
+const costTemplatesApi = [
+  { id: 1, name: 'デフォルト：アクリルスタンド原価計算書', productType: 'アクリルスタンド', isDefault: true, status: 'ACTIVE' }
+];
+
+const costWorkbookApi = {
+  id: 1,
+  caseId: 568,
+  templateId: 1,
+  status: 'parsed',
+  sheets: [
+    {
+      id: 101,
+      sheetName: '10800',
+      quantity: 10800,
+      status: '編集中',
+      recommended: true,
+      summary: {
+        unitPrice: 366,
+        salesTotal: 3952800,
+        costTotal: 3080413,
+        costUnit: 285.22,
+        marginRate: 22.07
+      },
+      rows: [
+        {
+          id: 1001,
+          part: '本体',
+          material: '透明アクリル3mm厚',
+          size: '200×120',
+          printColor: 'UVインクジェット4C＋白',
+          process: 'レーザーカット',
+          supplier: '印西',
+          orderQuantity: 11520,
+          unitCost: 218.4,
+          amount: 2516928,
+          note: ''
+        }
+      ],
+      packaging: ['個装：OPP袋入れ'],
+      patternBreakdown: ['18柄 / 均等割り'],
+      calculationCheck: { status: 'success', message: '売上・原価・利益率の計算に矛盾はありません。' }
+    }
+  ]
+};
+
+const quoteVersionsApi = [
+  { quoteVersionId: 1, versionNo: 'v1.0', status: '現行', changedBy: '山田 太郎', changeSummary: '初回見積', createdAt: '2025/06/01' }
+];
+
+const costGridTemplatesApi = [
+  {
+    templateVersionId: 1,
+    templateName: 'アクリルスタンド原価計算',
+    productType: 'アクリルスタンド',
+    versionNo: 'v1',
+    status: 'PUBLISHED',
+    visibility: 'PUBLIC'
+  }
+];
+
+const gridWorkbookApi = {
+  id: 77,
+  caseId: 568,
+  quoteVersionId: 1,
+  templateVersionId: 1,
+  status: 'EDITING',
+  readonly: false,
+  sheets: [
+    {
+      id: 701,
+      sheetName: '10800',
+      sheetRole: 'cost_quantity',
+      rows: [
+        { rowKey: 'quantity', rowNo: 10, label: '数量' },
+        { rowKey: 'body', rowNo: 13, label: '本体' },
+        { rowKey: 'summary', rowNo: 43, label: '合計' }
+      ],
+      columns: [
+        { columnKey: 'L', columnRef: 'L', label: '数量/単価', valueType: 'number' },
+        { columnKey: 'AC', columnRef: 'AC', label: '発注数量', valueType: 'number' },
+        { columnKey: 'AF', columnRef: 'AF', label: '単価', valueType: 'money' },
+        { columnKey: 'AH', columnRef: 'AH', label: '金額', valueType: 'money' },
+        { columnKey: 'AJ', columnRef: 'AJ', label: '合計', valueType: 'money' }
+      ],
+      cells: [
+        { id: 1, rowKey: 'quantity', columnKey: 'L', cellRef: 'L10', cellRole: 'formula', valueType: 'number', formulaText: '=L8*L9', calculatedValue: '10800', editable: false, sensitive: true, overridden: false },
+        { id: 2, rowKey: 'body', columnKey: 'AC', cellRef: 'AC13', cellRole: 'formula', valueType: 'number', formulaText: '=L10+(L8*20)', calculatedValue: '11160', editable: false, sensitive: true, overridden: false },
+        { id: 3, rowKey: 'body', columnKey: 'AF', cellRef: 'AF13', cellRole: 'input', valueType: 'money', rawValue: '227.57', calculatedValue: '227.57', editable: true, sensitive: true, overridden: false },
+        { id: 4, rowKey: 'body', columnKey: 'AH', cellRef: 'AH13', cellRole: 'formula', valueType: 'money', formulaText: '=AC13*AF13', calculatedValue: '2539681.2', editable: false, sensitive: true, overridden: false },
+        { id: 5, rowKey: 'summary', columnKey: 'AJ', cellRef: 'AJ43', cellRole: 'formula', valueType: 'money', formulaText: '=SUM(AH13:AI42)', calculatedValue: '3080413', editable: false, sensitive: true, overridden: false }
+      ]
+    }
+  ]
 };
 
 const proofDetail = {
@@ -383,15 +476,47 @@ const proofCopiedFileApi = {
 
 const quotePdfFileApi = {
   id: 11,
-  bizType: 'estimate_quote',
-  bizId: '568',
+  bizType: 'quote_draft',
+  bizId: '900',
   caseId: 568,
   fileType: 'quote_pdf',
-  fileName: '見積書_概算_568.pdf',
+  fileName: 'quote-draft-900.pdf',
   fileSize: 2048,
   mimeType: 'application/pdf',
   storageProvider: 'generated',
   uploadedAt: '2025-06-20T13:00:00'
+};
+
+const quoteExcelFileApi = {
+  ...quotePdfFileApi,
+  id: 12,
+  fileType: 'quote_excel',
+  fileName: 'quote-draft-900.xlsx',
+  mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+};
+
+const quoteDraftApi = {
+  id: 900,
+  caseId: 568,
+  quoteDocumentId: 568,
+  quoteNo: '568',
+  status: 'DRAFT',
+  quoteDate: '2026-04-28',
+  validUntilText: '3个月',
+  deliveryDateText: '另行协商',
+  deliveryPlaceText: '客户指定地点',
+  paymentTermsText: '另行协商',
+  taxNoteText: '以上金额未含税',
+  displayProductName: 'A4クリアファイル',
+  bodySpecText: '尺寸：A4\n材质：PP',
+  backingSpecText: '',
+  assemblyMethodText: '',
+  remarks: '以上金额未含税。',
+  recipient: { name: '宮地', email: 'miyaji@example.com', department: '制造部' },
+  lines: [
+    { id: 901, sourceSheetId: 101, enabled: true, spec: '18款', quantity: 10800, unitPrice: 366, amount: 3952800 }
+  ],
+  sendHistory: []
 };
 
 const finalQuotePdfFileApi = {
@@ -486,7 +611,9 @@ beforeEach(() => {
   let fileLinked = true;
   let caseCompleted = false;
   let salesExportHistories: typeof salesExportHistoryApi[] = [];
-  let quotePdfFiles: typeof quotePdfFileApi[] = [];
+  let quoteDraftData = { ...quoteDraftApi, lines: quoteDraftApi.lines.map((line) => ({ ...line })), sendHistory: [] as typeof quoteDraftApi.sendHistory };
+  let quotePdfFiles: Array<typeof quotePdfFileApi | typeof quoteExcelFileApi> = [];
+  let quoteSendHistories: Array<{ id: number; sentAt: string; recipientName?: string; recipientEmail?: string; attachmentType: string; sentBy?: string; sendMethod?: string }> = [];
   let finalQuotePdfFiles: typeof finalQuotePdfFileApi[] = [];
   let createdReproof = false;
 
@@ -546,12 +673,82 @@ beforeEach(() => {
       if (url.endsWith('/api/quote/v1/cases/568/estimate-detail')) {
         return jsonResponse(estimateDetail);
       }
+      if (url.endsWith('/api/quote/v1/cost-grid-templates')) {
+        return jsonResponse(costGridTemplatesApi);
+      }
+      if (url.endsWith('/api/quote/v1/cases/568/quote-versions')) {
+        if (init?.method === 'POST') {
+          return jsonResponse({ ...quoteVersionsApi[0], quoteVersionId: 2, versionNo: 'V2.0' }, 201);
+        }
+        return jsonResponse(quoteVersionsApi);
+      }
+      if (url.endsWith('/api/quote/v1/cases/568/quote-versions/1/grid-workbook')) {
+        if (init?.method === 'POST') {
+          return jsonResponse(gridWorkbookApi, 201);
+        }
+        return jsonResponse(gridWorkbookApi);
+      }
+      if (url.endsWith('/api/quote/v1/grid-workbooks/77/cells')) {
+        return jsonResponse(gridWorkbookApi);
+      }
+      if (url.endsWith('/api/quote/v1/grid-workbooks/77/save-as-template')) {
+        return jsonResponse({ ...costGridTemplatesApi[0], templateVersionId: 2, status: 'DRAFT', visibility: 'PRIVATE' }, 201);
+      }
+      if (url.endsWith('/api/quote/v1/grid-workbooks/77/quote-document')) {
+        return jsonResponse({ quoteDocumentId: 901, caseId: 568, quantity: 10800, unitPrice: 366, totalAmount: 3952800, status: 'PENDING_CUSTOMER_CONFIRMATION', confirmationToken: 'grid-token' }, 201);
+      }
+      if (url.endsWith('/api/quote/v1/cases/568/quote-draft/generate')) {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        quoteDraftData = { ...quoteDraftData, ...body, status: 'GENERATED', quoteDocumentId: 568, quoteNo: '568', id: 900, sendHistory: quoteSendHistories };
+        return jsonResponse(quoteDraftData);
+      }
+      if (url.endsWith('/api/quote/v1/cases/568/quote-draft') && init?.method === 'PUT') {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        quoteDraftData = { ...quoteDraftData, ...body, id: 900, sendHistory: quoteSendHistories };
+        return jsonResponse(quoteDraftData);
+      }
+      if (url.endsWith('/api/quote/v1/cases/568/quote-draft')) {
+        return jsonResponse({ ...quoteDraftData, sendHistory: quoteSendHistories });
+      }
+      if (url.endsWith('/api/quote/v1/cost-templates')) {
+        return jsonResponse(costTemplatesApi);
+      }
+      if (url.endsWith('/api/quote/v1/cases/568/cost-workbook')) {
+        return jsonResponse(costWorkbookApi);
+      }
       if (url.endsWith('/api/quote/v1/quote-feedback')) {
         return jsonResponse(estimateDetail);
       }
       if (url.endsWith('/api/quote/v1/quote-documents/568/pdf')) {
         quotePdfFiles = [{ ...quotePdfFileApi, id: quotePdfFiles.length + 11 }, ...quotePdfFiles];
         return jsonResponse(quotePdfFiles[0], 201);
+      }
+      if (url.endsWith('/api/quote/v1/quote-drafts/900/pdf')) {
+        quotePdfFiles = [{ ...quotePdfFileApi, id: quotePdfFiles.length + 11 }, ...quotePdfFiles];
+        return jsonResponse(quotePdfFiles[0], 201);
+      }
+      if (url.endsWith('/api/quote/v1/quote-drafts/900/excel')) {
+        quotePdfFiles = [{ ...quoteExcelFileApi, id: quotePdfFiles.length + 21 }, ...quotePdfFiles];
+        return jsonResponse(quotePdfFiles[0], 201);
+      }
+      if (url.endsWith('/api/quote/v1/quote-drafts/900/send')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { recipientName?: string; recipientEmail?: string; attachmentType?: string };
+        quoteSendHistories = [
+          {
+            id: quoteSendHistories.length + 1,
+            sentAt: '2026-04-28T10:30:00',
+            recipientName: body.recipientName,
+            recipientEmail: body.recipientEmail,
+            attachmentType: body.attachmentType ?? 'PDF',
+            sentBy: adminUser.displayName,
+            sendMethod: 'EMAIL'
+          },
+          ...quoteSendHistories
+        ];
+        return jsonResponse(quoteSendHistories[0], 201);
+      }
+      if (url.endsWith('/api/quote/v1/quote-drafts/900/send-history')) {
+        return jsonResponse(quoteSendHistories);
       }
       if (url.endsWith('/api/production/v1/proofs/PR-2025-00128')) {
         return jsonResponse(createdReproof ? { ...proofDetail, rounds: reproofDetail.rounds } : proofDetail);
@@ -562,6 +759,19 @@ beforeEach(() => {
       if (url.endsWith('/api/production/v1/proofs/PR-2025-00128/reproof')) {
         createdReproof = true;
         return jsonResponse({ proofRequestId: 129, proofNo: 'PR-2025-00128-R3', roundNo: 3, parentProofNo: 'PR-2025-00128', proof: reproofDetail }, 201);
+      }
+      if (url.endsWith('/api/production/v1/proofs')) {
+        return jsonResponse([
+          {
+            proofRequestId: 128,
+            proofNo: 'PR-2025-00128',
+            caseNo: 'QF-2025-00568',
+            customerName: caseSummary.customerName,
+            productName: caseSummary.productName,
+            plannedDeliveryDate: '2025/06/08',
+            status: '制版依頼済み'
+          }
+        ]);
       }
       if (url.endsWith('/api/production/v1/proof-handoffs/128/share-factory')) {
         return jsonResponse(sharedProofDetail);
@@ -636,6 +846,9 @@ beforeEach(() => {
       }
       if (url.startsWith('/api/files?')) {
         const parsed = new URL(url, 'http://localhost');
+        if (parsed.searchParams.get('bizType') === 'quote_draft') {
+          return jsonResponse(quotePdfFiles);
+        }
         if (parsed.searchParams.get('bizType') === 'estimate_quote') {
           return jsonResponse(quotePdfFiles);
         }
@@ -671,14 +884,14 @@ describe('App', () => {
     render(<App />);
     expect(screen.getAllByText('QuoteFlow').length).toBeGreaterThan(0);
     expect(screen.getAllByText('ダッシュボード').length).toBeGreaterThan(0);
-    expect(screen.getByText('0426 業務フロー')).toBeTruthy();
+    expect(screen.getByText('業務フロー')).toBeTruthy();
   });
 
   it.each([
     ['/estimates', '案件・見積一覧'],
     ['/estimates/new', '案件作成'],
-    ['/estimates/QF-2025-00568/calculation', '見積概算詳細'],
-    ['/estimates/QF-2025-00568/quote-preview', '見積書（概算）プレビュー'],
+    ['/estimates/QF-2025-00568/calculation', '数量別原価計算・概算見積ワークベンチ'],
+    ['/estimates/QF-2025-00568/quote-preview', '概算报价书生成'],
     ['/proofs', '校正依頼一覧'],
     ['/proofs/PR-2025-00128', '校正依頼書'],
     ['/proofs/PR-2025-00128/receiving', '校正品受入・仕分け'],
@@ -688,7 +901,7 @@ describe('App', () => {
     ['/sales/QF-2025-00568/customer-order', '顧客注文書 / 顧客発注書受領'],
     ['/sales/QF-2025-00568/import', '売上データ取込'],
     ['/masters/customers', '顧客マスタ'],
-    ['/masters/products', '商品・仕様マスタ'],
+    ['/masters/product-types', '商品タイプ'],
     ['/masters/factories', '工場・仕入先マスタ'],
     ['/settings/users', 'ユーザー・権限設定']
   ])('renders route %s', (path, title) => {
@@ -700,11 +913,15 @@ describe('App', () => {
   it('moves from estimate feedback to proof detail when sample is confirmed', () => {
     window.history.pushState({}, '', '/estimates/QF-2025-00568/calculation');
     render(<App />);
-    return waitFor(() => expect(screen.getAllByText('10,800 部').length).toBeGreaterThan(0)).then(() => {
-      const buttons = screen.getAllByText('反馈を登録');
-      fireEvent.click(buttons[0]);
-      return waitFor(() => expect(screen.getAllByText('校正依頼書').length).toBeGreaterThan(0));
-    });
+    return waitFor(() => expect(screen.getAllByText('数量：10,800').length).toBeGreaterThan(0))
+      .then(() => {
+        fireEvent.click(screen.getByText('フィードバックを登録'));
+        return waitFor(() => expect(screen.getByText('承認')).toBeTruthy());
+      })
+      .then(() => {
+        fireEvent.click(screen.getByText('校正依頼へ進む'));
+        return waitFor(() => expect(screen.getAllByText('校正依頼一覧').length).toBeGreaterThan(0));
+      });
   });
 
   it('shows factory shared status after sharing proof handoff', () => {
@@ -719,24 +936,24 @@ describe('App', () => {
   it('generates estimate quote PDF and shows the file record', async () => {
     window.history.pushState({}, '', '/estimates/QF-2025-00568/quote-preview');
     render(<App />);
-    await waitFor(() => expect(screen.getByRole('button', { name: /PDF出力/ })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('button', { name: /下载 PDF/ })).toBeTruthy());
     expect(screen.queryByText(/原価|利益率|材料費|加工費/)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /PDF出力/ }));
-    await waitFor(() => expect(screen.getAllByText('見積書_概算_568.pdf').length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByRole('button', { name: /下载 PDF/ }));
+    await waitFor(() => expect(screen.getAllByText('quote-draft-900.pdf').length).toBeGreaterThan(0));
     expect(screen.getAllByText('quote_pdf').length).toBeGreaterThan(0);
   });
 
   it('keeps estimate quote PDF file after page reload', async () => {
     window.history.pushState({}, '', '/estimates/QF-2025-00568/quote-preview');
     render(<App />);
-    await waitFor(() => expect(screen.getByRole('button', { name: /PDF出力/ })).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: /PDF出力/ }));
-    await waitFor(() => expect(screen.getAllByText('見積書_概算_568.pdf').length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getByRole('button', { name: /下载 PDF/ })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /下载 PDF/ }));
+    await waitFor(() => expect(screen.getAllByText('quote-draft-900.pdf').length).toBeGreaterThan(0));
 
     cleanup();
     window.history.pushState({}, '', '/estimates/QF-2025-00568/quote-preview');
     render(<App />);
-    await waitFor(() => expect(screen.getAllByText('見積書_概算_568.pdf').length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getAllByText('quote-draft-900.pdf').length).toBeGreaterThan(0));
   });
 
   it('shows reproof reasons when sample feedback is reproof', () => {
@@ -826,9 +1043,10 @@ describe('App', () => {
     await waitFor(() => expect(screen.getAllByText('仕入側完成: 完了').length).toBeGreaterThan(0));
   });
 
-  it('marks final order as received after purchase order upload event', () => {
+  it('marks final order as received after purchase order upload event', async () => {
     window.history.pushState({}, '', '/final-estimates/QF-2025-00568');
     render(<App />);
+    await waitFor(() => expect(screen.getAllByText('QF-2025-00568').length).toBeGreaterThan(0));
     fireEvent.change(screen.getByTestId('customer-order-upload-input'), {
       target: {
         files: [new File(['dummy'], 'po.pdf', { type: 'application/pdf' })]
@@ -994,8 +1212,8 @@ describe('App', () => {
     saveTestSession(testUser('SALES'));
     window.history.pushState({}, '', '/estimates/QF-2025-00568/calculation');
     render(<App />);
-    await waitFor(() => expect(screen.getAllByText('見積概算詳細').length).toBeGreaterThan(0));
-    expect(screen.getByText('権限がありません')).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByText('数量別原価計算・概算見積ワークベンチ').length).toBeGreaterThan(0));
+    expect(screen.getAllByText(/権限がありません/).length).toBeGreaterThan(0);
     expect(screen.queryByText('利益率')).toBeNull();
     expect(screen.queryByText('利益額')).toBeNull();
   });
@@ -1004,9 +1222,9 @@ describe('App', () => {
     saveTestSession(testUser('SALES_MANAGER'));
     window.history.pushState({}, '', '/estimates/QF-2025-00568/calculation');
     render(<App />);
-    await waitFor(() => expect(screen.getAllByText('見積概算詳細').length).toBeGreaterThan(0));
-    expect(screen.getAllByText('原価内訳').length).toBeGreaterThan(0);
-    expect(screen.getByText('利益率')).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByText('数量別原価計算・概算見積ワークベンチ').length).toBeGreaterThan(0));
+    expect(screen.getAllByText('原価計算シート（編集可能）').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('利益率').length).toBeGreaterThan(0);
   });
 
   it('allows factory users to advance production status but not send factory instructions', async () => {
@@ -1018,8 +1236,8 @@ describe('App', () => {
     expect((screen.getByRole('button', { name: /工場へ送信/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('allows accounting users to generate sales data, export Excel, and mark Aladdin imported', async () => {
-    saveTestSession(testUser('ACCOUNTING'));
+  it('allows admin users to generate sales data, export Excel, and mark Aladdin imported', async () => {
+    saveTestSession(testUser('ADMIN'));
     window.history.pushState({}, '', '/sales/QF-2025-00568/import');
     render(<App />);
     await waitFor(() => expect((screen.getByRole('button', { name: /売上データを生成/ }) as HTMLButtonElement).disabled).toBe(false));

@@ -13,9 +13,7 @@ const roleNameToCode: Record<string, string> = {
   営業: 'SALES',
   営業主管: 'SALES_MANAGER',
   制版担当: 'PREPRESS',
-  工場担当: 'FACTORY',
-  倉庫担当: 'WAREHOUSE',
-  財務担当: 'FINANCE'
+  工場担当: 'FACTORY'
 };
 
 const permissions = ['原価内訳を閲覧', '利益率を閲覧', '見積概算を修正', '見積書を提出', '売上取込を実行'].map((title, index) => ({ key: String(index), title }));
@@ -54,6 +52,8 @@ function parseWorkbookRows(file: File): Promise<CreatePlatformUserInput[]> {
         loginId,
         displayName,
         roleCode: normalizeRole(pick(row, ['roleCode', '角色', 'ロール', 'role'])),
+        salesGroup: pick(row, ['salesGroup', '営業グループ', '小组', '小組']),
+        managerUserId: Number(pick(row, ['managerUserId', '主管ID']) ?? '') || undefined,
         email: pick(row, ['email', 'メール', '邮箱']),
         department: pick(row, ['department', '部門', '部门']),
         status: pick(row, ['status', '状態', '状态']) ?? 'ACTIVE',
@@ -99,6 +99,7 @@ export function UserPermissionPage() {
   async function createUser(values: UserForm) {
     const created = await platformClient.createPlatformUser({
       ...values,
+      managerUserId: values.managerUserId ? Number(values.managerUserId) : undefined,
       status: values.status ?? 'ACTIVE',
       password: values.password ?? 'admin'
     });
@@ -129,6 +130,8 @@ export function UserPermissionPage() {
     { title: 'ユーザー名', dataIndex: 'displayName' },
     { title: '部門', dataIndex: 'department' },
     { title: '角色', dataIndex: 'roleName' },
+    { title: '営業グループ', dataIndex: 'salesGroup', render: (value?: string) => value ?? '-' },
+    { title: '主管ID', dataIndex: 'managerUserId', render: (value?: number) => value ?? '-' },
     { title: '実効権限', dataIndex: 'effectiveRoleCode', render: (value: string) => <Tag color="blue">{value}</Tag> },
     { title: 'メール', dataIndex: 'email' },
     { title: '状態', dataIndex: 'status', render: (status: string) => <Tag color={status === 'ACTIVE' ? 'green' : 'default'}>{status}</Tag> },
@@ -180,12 +183,14 @@ export function UserPermissionPage() {
             <Form.Item label="ユーザー名" name="displayName" rules={[{ required: true }]}><Input /></Form.Item>
             <Form.Item label="部門" name="department"><Input /></Form.Item>
             <Form.Item label="角色" name="roleCode" rules={[{ required: true }]}><Select options={roleOptions} /></Form.Item>
+            <Form.Item label="営業グループ" name="salesGroup"><Select allowClear options={[{ value: 'OEM' }, { value: 'NIC' }]} /></Form.Item>
+            <Form.Item label="直属主管ユーザーID" name="managerUserId"><Input /></Form.Item>
             <Form.Item label="メール" name="email"><Input /></Form.Item>
             <Form.Item label="初期パスワード" name="password"><Input.Password /></Form.Item>
             <Form.Item label="状態" name="status"><Select options={[{ value: 'ACTIVE' }, { value: 'INACTIVE' }]} /></Form.Item>
           </div>
           <Form.Item label="権限チェック">
-            <Tag color="blue">第一阶段は全角色 ADMIN 実効権限</Tag>
+            <Tag color="blue">一期角色: 管理者 / 営業 / 営業主管 / 制版 / 工場</Tag>
           </Form.Item>
           <Form.Item label="权限设置">
             <Transfer dataSource={permissions} targetKeys={['0', '1', '2', '3', '4']} render={(item) => item.title} />
@@ -196,8 +201,8 @@ export function UserPermissionPage() {
           </Space>
         </Form>
         <Card className="qf-card import-help" title="Excel列名" size="small">
-          <p><InboxOutlined /> loginId / displayName / roleCode / email / department / password</p>
-          <p className="muted">日本語列名も対応: ログインID、ユーザー名、ロール、メール、部門、パスワード</p>
+          <p><InboxOutlined /> loginId / displayName / roleCode / salesGroup / managerUserId / email / department / password</p>
+          <p className="muted">日本語列名も対応: ログインID、ユーザー名、ロール、営業グループ、部門、パスワード</p>
         </Card>
       </Drawer>
     </div>

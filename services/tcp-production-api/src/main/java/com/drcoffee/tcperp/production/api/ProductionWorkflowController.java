@@ -29,18 +29,38 @@ class ProductionWorkflowController {
   }
 
   @GetMapping("/proofs")
-  List<ProofListDto> proofs() {
+  List<ProofListDto> proofs(CurrentUser user) {
+    String scope = proofScopeSql(user);
     return jdbcTemplate.query(
-        """
+        ("""
         select r.proof_request_id, r.management_no, r.case_id, c.case_no, c.customer_name,
                r.product_name, r.planned_delivery_date, r.status, r.assignee_name,
                f.factory_name
         from production_proof_requests r
         join core_cases c on c.case_id = r.case_id
+        left join production_proof_handoffs h on h.proof_request_id = r.proof_request_id
         left join platform_factories f on f.factory_id = 1
+        %s
         order by r.proof_request_id desc
-        """,
+        """).formatted(scope),
         this::proofList);
+  }
+
+  private String proofScopeSql(CurrentUser user) {
+    if (user == null || "ADMIN".equals(user.roleCode()) || "SALES_MANAGER".equals(user.roleCode()) || "SALES".equals(user.roleCode())) {
+      return "";
+    }
+    if ("PREPRESS".equals(user.roleCode())) {
+      return "where c.sales_group = 'OEM' and (r.assignee_user_id = " + user.userId() + " or r.assignee_name = '" + escapeSql(user.displayName()) + "')";
+    }
+    if ("FACTORY".equals(user.roleCode())) {
+      return "where h.factory_share_status = '工場共有済み'";
+    }
+    return "where 1 = 0";
+  }
+
+  private static String escapeSql(String value) {
+    return value == null ? "" : value.replace("'", "''");
   }
 
   @GetMapping("/proofs/{proofNo}")
@@ -81,7 +101,7 @@ class ProductionWorkflowController {
         jdbcTemplate.queryForObject(
             """
             select proof_request_id, case_id, artwork_data_id, management_no, requested_by,
-                   assignee_name, product_name, part_sizes_text, design_count,
+                   assignee_user_id, assignee_name, product_name, part_sizes_text, design_count,
                    planned_delivery_date, planned_quantity, direct_ship_flag, pattern_output_flag,
                    machine_mode, color_setting_notes, proof_arrival_desired_at, required_quantity,
                    accessories_notes, proof_spec_notes, shipping_address_notes, remark, round_no
@@ -106,12 +126,12 @@ class ProductionWorkflowController {
                   """
                   insert into production_proof_requests
                     (case_id, artwork_data_id, management_no, request_date, requested_by,
-                     assignee_name, product_name, part_sizes_text, design_count,
+                     assignee_user_id, assignee_name, product_name, part_sizes_text, design_count,
                      planned_delivery_date, planned_quantity, direct_ship_flag, pattern_output_flag,
                      machine_mode, color_setting_notes, proof_arrival_desired_at, required_quantity,
                      accessories_notes, proof_spec_notes, shipping_address_notes, remark, status,
                      round_no, previous_proof_id, parent_proof_no, reproof_reason_types, reproof_comment)
-                  values (?, ?, ?, current_date, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '営業作成中',
+                  values (?, ?, ?, current_date, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '営業作成中',
                           ?, ?, ?, ?, ?)
                   """,
                   Statement.RETURN_GENERATED_KEYS);
@@ -119,27 +139,28 @@ class ProductionWorkflowController {
           statement.setObject(2, current.artworkDataId());
           statement.setString(3, newProofNo);
           statement.setObject(4, current.requestedBy());
-          statement.setString(5, current.assigneeName());
-          statement.setString(6, current.productName());
-          statement.setString(7, current.partSizesText());
-          statement.setObject(8, current.designCount());
-          statement.setObject(9, input.desiredDueDate() == null || input.desiredDueDate().isBlank() ? current.plannedDeliveryDate() : LocalDate.parse(input.desiredDueDate()));
-          statement.setString(10, input.sampleCount() == null ? current.plannedQuantity() : input.sampleCount().toString());
-          statement.setBoolean(11, current.directShipFlag());
-          statement.setBoolean(12, current.patternOutputFlag());
-          statement.setString(13, current.machineMode());
-          statement.setString(14, input.colorCount() == null ? current.colorSettingNotes() : input.colorCount() + "色");
-          statement.setString(15, current.proofArrivalDesiredAt());
-          statement.setString(16, current.requiredQuantity());
-          statement.setString(17, current.accessoriesNotes());
-          statement.setString(18, current.proofSpecNotes());
-          statement.setString(19, current.shippingAddressNotes());
-          statement.setString(20, defaultString(input.comment(), current.remark()));
-          statement.setInt(21, nextRound == null ? current.roundNo() + 1 : nextRound);
-          statement.setLong(22, current.proofRequestId());
-          statement.setString(23, current.managementNo());
-          statement.setString(24, reasons);
-          statement.setString(25, input.comment());
+          statement.setObject(5, current.assigneeUserId());
+          statement.setString(6, current.assigneeName());
+          statement.setString(7, current.productName());
+          statement.setString(8, current.partSizesText());
+          statement.setObject(9, current.designCount());
+          statement.setObject(10, input.desiredDueDate() == null || input.desiredDueDate().isBlank() ? current.plannedDeliveryDate() : LocalDate.parse(input.desiredDueDate()));
+          statement.setString(11, input.sampleCount() == null ? current.plannedQuantity() : input.sampleCount().toString());
+          statement.setBoolean(12, current.directShipFlag());
+          statement.setBoolean(13, current.patternOutputFlag());
+          statement.setString(14, current.machineMode());
+          statement.setString(15, input.colorCount() == null ? current.colorSettingNotes() : input.colorCount() + "色");
+          statement.setString(16, current.proofArrivalDesiredAt());
+          statement.setString(17, current.requiredQuantity());
+          statement.setString(18, current.accessoriesNotes());
+          statement.setString(19, current.proofSpecNotes());
+          statement.setString(20, current.shippingAddressNotes());
+          statement.setString(21, defaultString(input.comment(), current.remark()));
+          statement.setInt(22, nextRound == null ? current.roundNo() + 1 : nextRound);
+          statement.setLong(23, current.proofRequestId());
+          statement.setString(24, current.managementNo());
+          statement.setString(25, reasons);
+          statement.setString(26, input.comment());
           return statement;
         },
         keyHolder);
@@ -609,6 +630,7 @@ class ProductionWorkflowController {
         rs.getObject("artwork_data_id", Long.class),
         rs.getString("management_no"),
         rs.getObject("requested_by", Long.class),
+        rs.getObject("assignee_user_id", Long.class),
         rs.getString("assignee_name"),
         rs.getString("product_name"),
         rs.getString("part_sizes_text"),
@@ -640,7 +662,7 @@ class ProductionWorkflowController {
         from business_files
         where biz_type = 'proof'
           and biz_id = cast(? as char)
-          and file_type in ('sample_jpg', 'artwork_data', 'proof_pdf', 'plate_file', 'production_file')
+          and file_type in ('customer_original', 'sample_jpg', 'artwork_data', 'proof_pdf', 'prepress_design', 'plate_file', 'production_file')
         """,
         String.valueOf(newProofId),
         caseId,
@@ -808,6 +830,7 @@ class ProductionWorkflowController {
       Long artworkDataId,
       String managementNo,
       Long requestedBy,
+      Long assigneeUserId,
       String assigneeName,
       String productName,
       String partSizesText,

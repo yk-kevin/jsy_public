@@ -19,22 +19,28 @@ public class InMemoryCaseRepository {
   private final List<CaseStatusHistory> histories = new ArrayList<>();
 
   public CaseRecord create(
+      String caseNo,
       Long customerId,
       String customerName,
+      Long customerContactId,
       Long salesUserId,
       String productName,
       String productCategory,
       Integer expectedQuantity,
-      LocalDate expectedDeliveryDate) {
+      LocalDate expectedDeliveryDate,
+      LocalDate expectedDeliveryStartDate,
+      LocalDate expectedDeliveryEndDate,
+      String salesGroup) {
     long id = caseIds.incrementAndGet();
     Instant now = Instant.now();
     CaseStatus status = CaseStatus.INQUIRY_DRAFT;
     CaseRecord record =
         new CaseRecord(
             id,
-            "CASE-%06d".formatted(id),
+            caseNo,
             customerId,
             customerName,
+            customerContactId,
             salesUserId,
             status,
             status.label(),
@@ -42,6 +48,9 @@ public class InMemoryCaseRepository {
             productCategory,
             expectedQuantity,
             expectedDeliveryDate,
+            expectedDeliveryStartDate,
+            expectedDeliveryEndDate,
+            salesGroup,
             now,
             now);
     cases.put(id, record);
@@ -68,6 +77,7 @@ public class InMemoryCaseRepository {
             current.caseNo(),
             current.customerId(),
             current.customerName(),
+            current.customerContactId(),
             current.salesUserId(),
             status,
             status.label(),
@@ -75,6 +85,9 @@ public class InMemoryCaseRepository {
             current.productCategory(),
             current.expectedQuantity(),
             current.expectedDeliveryDate(),
+            current.expectedDeliveryStartDate(),
+            current.expectedDeliveryEndDate(),
+            current.salesGroup(),
             current.createdAt(),
             Instant.now());
     cases.put(caseId, updated);

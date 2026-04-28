@@ -8,14 +8,17 @@ import { platformClient } from '../../services/platformClient';
 import { PermissionButton } from '../../auth/permissions';
 
 export function ProductionInstructionPage() {
-  const { id = 'QF-2025-00568' } = useParams();
+  const { id } = useParams();
   const navigate = useNavigate();
-  const [caseId, setCaseId] = useState(568);
+  const [caseId, setCaseId] = useState<number>();
   const [plate, setPlate] = useState<PlateRelease>();
   const [instruction, setInstruction] = useState<ProductionInstruction>();
   const [statusHistory, setStatusHistory] = useState<ProductionStatusHistory[]>([]);
 
   async function load() {
+    if (!id) {
+      throw new Error('案件番号が指定されていません。');
+    }
     const caseRecord = await platformClient.getCaseByNo(id);
     setCaseId(caseRecord.caseId);
     const [loadedPlate, loadedInstruction] = await Promise.all([
@@ -69,6 +72,10 @@ export function ProductionInstructionPage() {
             layout="vertical"
             initialValues={{ approvalContent: plate?.approvalContent, finalSpec: plate?.finalSpec, massQuantity: plate?.massQuantity, productionRoute: plate?.productionRoute }}
             onFinish={async (values) => {
+              if (!caseId) {
+                message.error('案件IDが取得できません。');
+                return;
+              }
               const created = await platformClient.createPlateRelease({ caseId, ...values, factoryId: 1 });
               setPlate(created);
               message.success('下版内容を保存しました');

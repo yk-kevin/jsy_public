@@ -1,6 +1,7 @@
 package com.drcoffee.tcperp.core.casework.application;
 
 import com.drcoffee.tcperp.common.domain.CaseStatus;
+import com.drcoffee.tcperp.common.security.CurrentUser;
 import com.drcoffee.tcperp.core.casework.api.CreateCaseRequest;
 import com.drcoffee.tcperp.core.casework.api.TransitionCaseRequest;
 import com.drcoffee.tcperp.core.casework.domain.CaseRecord;
@@ -94,13 +95,18 @@ public class CaseService {
   public CaseRecord create(CreateCaseRequest request) {
     CaseRecord created =
         repository.create(
+            request.caseNo(),
             request.customerId(),
             request.customerName(),
+            request.customerContactId(),
             request.salesUserId(),
             request.productName(),
             request.productCategory(),
             request.expectedQuantity(),
-            request.expectedDeliveryDate());
+            request.expectedDeliveryDate(),
+            request.expectedDeliveryStartDate(),
+            request.expectedDeliveryEndDate(),
+            request.salesGroup());
     repository.appendHistory(
         new CaseStatusHistory(
             repository.nextHistoryId(),
@@ -116,8 +122,8 @@ public class CaseService {
     return created;
   }
 
-  public List<CaseRecord> list() {
-    return repository.list();
+  public List<CaseRecord> list(CurrentUser user) {
+    return repository.list(user);
   }
 
   public CaseRecord get(long caseId) {

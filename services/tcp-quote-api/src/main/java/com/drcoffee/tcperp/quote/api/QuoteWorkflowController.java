@@ -2,23 +2,30 @@ package com.drcoffee.tcperp.quote.api;
 
 import com.drcoffee.tcperp.common.security.CurrentUser;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
@@ -44,6 +51,430 @@ class QuoteWorkflowController {
         canViewCosts(user) ? costs(current.quoteVersionId()) : List.of(),
         quoteDocuments(caseId),
         feedback(caseId));
+  }
+
+  @GetMapping("/cost-templates")
+  List<CostTemplateDto> listCostTemplates() {
+    return jdbcTemplate.query(
+        """
+        select cost_template_id, template_name, product_type, is_default, status
+        from quote_cost_templates
+        where status = 'ACTIVE'
+        order by is_default desc, cost_template_id
+        """,
+        (rs, rowNum) ->
+            new CostTemplateDto(
+                rs.getLong("cost_template_id"),
+                rs.getString("template_name"),
+                rs.getString("product_type"),
+                rs.getBoolean("is_default"),
+                rs.getString("status")));
+  }
+
+  @GetMapping("/cost-grid-templates")
+  List<GridTemplateDto> listCostGridTemplates(CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    return jdbcTemplate.query(
+        """
+        select template_version_id, template_name, product_type, version_no, status, visibility,
+               owner_user_id, parent_template_version_id, created_at, updated_at
+        from quote_cost_grid_template_versions
+        where (status = 'PUBLISHED' and visibility = 'PUBLIC')
+           or owner_user_id = ?
+           or ? in ('ADMIN', 'SALES_MANAGER')
+        order by case when status = 'PUBLISHED' then 0 else 1 end, template_version_id desc
+        """,
+        this::gridTemplate,
+        user == null ? null : user.userId(),
+        user == null ? null : user.roleCode());
+  }
+
+  @GetMapping("/cases/{caseId}/quote-versions")
+  List<QuoteVersionDto> quoteVersions(@PathVariable("caseId") long caseId, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    currentVersion(caseId);
+    return versions(caseId);
+  }
+
+  @PostMapping("/cases/{caseId}/quote-versions")
+  QuoteVersionDto createQuoteVersion(
+      @PathVariable("caseId") long caseId, @RequestBody(required = false) CreateQuoteVersionInput input, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    QuoteVersionDto source =
+        input != null && input.sourceVersionId() != null
+            ? versionById(input.sourceVersionId())
+            : currentVersion(caseId);
+    if (quoteVersionCaseId(source.quoteVersionId()) != caseId) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Source quote version belongs to another case");
+    }
+    int nextNo = versions(caseId).size() + 1;
+    String versionNo =
+        input != null && input.versionNo() != null && !input.versionNo().isBlank()
+            ? input.versionNo()
+            : "V" + nextNo + ".0";
+    jdbcTemplate.update("update quote_versions set status = '履歴' where case_id = ?", caseId);
+    KeyHolder keyHolder = new GeneratedKeyHolder();
+    jdbcTemplate.update(
+        connection -> {
+          var statement =
+              connection.prepareStatement(
+                  """
+                  insert into quote_versions
+                    (case_id, version_no, status, changed_by, change_summary)
+                  values (?, ?, '現行', ?, ?)
+                  """,
+                  new String[] {"quote_version_id"});
+          statement.setLong(1, caseId);
+          statement.setString(2, versionNo);
+          statement.setString(3, user == null ? "system" : user.displayName());
+          statement.setString(4, defaultString(input == null ? null : input.changeSummary(), "新しい見積ラウンド"));
+          return statement;
+        },
+        keyHolder);
+    long newVersionId = keyHolder.getKey().longValue();
+    copyVersionRows(source.quoteVersionId(), newVersionId);
+    copyLatestQuoteDraft(source.quoteVersionId(), caseId, newVersionId, user);
+    markCaseGridWorkbooksReadonly(caseId);
+    copyLatestGridWorkbook(source.quoteVersionId(), caseId, newVersionId, user);
+    return versionById(newVersionId);
+  }
+
+  @GetMapping("/cases/{caseId}/quote-versions/{versionId}/grid-workbook")
+  GridWorkbookDto gridWorkbookByVersion(
+      @PathVariable("caseId") long caseId, @PathVariable("versionId") long versionId, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    Long workbookId = gridWorkbookIdByVersion(caseId, versionId);
+    if (workbookId == null) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Grid workbook not found");
+    }
+    return gridWorkbook(workbookId);
+  }
+
+  @PostMapping("/cases/{caseId}/quote-versions/{versionId}/grid-workbook")
+  GridWorkbookDto createGridWorkbook(
+      @PathVariable("caseId") long caseId,
+      @PathVariable("versionId") long versionId,
+      @RequestBody CreateGridWorkbookInput input,
+      CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    if (gridWorkbookIdByVersion(caseId, versionId) != null) {
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "Grid workbook already exists for this quote version");
+    }
+    long templateVersionId = input == null || input.templateVersionId() == null ? 1L : input.templateVersionId();
+    long workbookId = createGridWorkbookFromTemplate(caseId, versionId, templateVersionId, false, user);
+    recalculateGridWorkbook(workbookId);
+    return gridWorkbook(workbookId);
+  }
+
+  @GetMapping("/grid-workbooks/{workbookId}")
+  GridWorkbookDto gridWorkbookEndpoint(@PathVariable("workbookId") long workbookId, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    return gridWorkbook(workbookId);
+  }
+
+  @PatchMapping("/grid-workbooks/{workbookId}/cells")
+  GridWorkbookDto updateGridWorkbookCells(
+      @PathVariable("workbookId") long workbookId, @RequestBody UpdateGridCellsInput input, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    if (gridWorkbook(workbookId).readonly()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "History quote round is read only");
+    }
+    if (input != null && input.cells() != null) {
+      for (GridCellUpdateInput cell : input.cells()) {
+        updateGridCell(workbookId, cell);
+      }
+    }
+    recalculateGridWorkbook(workbookId);
+    return gridWorkbook(workbookId);
+  }
+
+  @PostMapping("/grid-workbooks/{workbookId}/save-as-template")
+  GridTemplateDto saveGridWorkbookAsTemplate(
+      @PathVariable("workbookId") long workbookId, @RequestBody SaveGridTemplateInput input, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    long templateId = copyGridWorkbookToTemplate(workbookId, input, user);
+    return gridTemplateById(templateId);
+  }
+
+  @PostMapping("/cost-grid-templates/{templateVersionId}/publish")
+  GridTemplateDto publishGridTemplate(@PathVariable("templateVersionId") long templateVersionId, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES_MANAGER");
+    jdbcTemplate.update(
+        """
+        update quote_cost_grid_template_versions
+        set status = 'PUBLISHED', visibility = 'PUBLIC', published_by = ?, published_at = current_timestamp,
+            updated_at = current_timestamp
+        where template_version_id = ?
+        """,
+        user == null ? null : user.userId(),
+        templateVersionId);
+    return gridTemplateById(templateVersionId);
+  }
+
+  @PostMapping("/grid-workbooks/{workbookId}/quote-document")
+  QuoteDocumentDto generateQuoteDocumentFromGridWorkbook(
+      @PathVariable("workbookId") long workbookId, @RequestBody GenerateGridQuoteDocumentInput input, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    recalculateGridWorkbook(workbookId);
+    GridWorkbookHeader header = gridWorkbookHeader(workbookId);
+    CaseBriefDto brief = caseBrief(header.caseId());
+    String sheetName = defaultString(input == null ? null : input.sheetName(), firstQuantitySheetName(workbookId));
+    int quantity = readGridNumber(workbookId, sheetName, "L10").intValue();
+    BigDecimal unitPrice = readGridNumber(workbookId, sheetName, "L1");
+    BigDecimal totalAmount = readGridNumber(workbookId, sheetName, "Y1");
+    String token = "grid-quote-" + workbookId + "-" + System.currentTimeMillis();
+    KeyHolder keyHolder = new GeneratedKeyHolder();
+    jdbcTemplate.update(
+        connection -> {
+          var statement =
+              connection.prepareStatement(
+                  """
+                  insert into quote_documents
+                    (case_id, quote_version_id, cost_calc_id, customer_name, product_name, spec_summary,
+                     quantity, unit_price, total_amount, status, confirmation_token, remark)
+                  values (?, ?, 0, ?, ?, ?, ?, ?, ?, 'PENDING_CUSTOMER_CONFIRMATION', ?, ?)
+                  """,
+                  new String[] {"quote_document_id"});
+          statement.setLong(1, brief.caseId());
+          statement.setLong(2, header.quoteVersionId());
+          statement.setString(3, brief.customerName());
+          statement.setString(4, brief.productName());
+          statement.setString(5, "Grid workbook " + sheetName);
+          statement.setInt(6, quantity);
+          statement.setBigDecimal(7, unitPrice);
+          statement.setBigDecimal(8, totalAmount);
+          statement.setString(9, token);
+          statement.setString(10, "概算見積書");
+          return statement;
+        },
+        keyHolder);
+    jdbcTemplate.update(
+        "insert into quote_confirmations (confirmation_token, quote_document_id, case_id, decision) values (?, ?, ?, 'PENDING')",
+        token,
+        keyHolder.getKey().longValue(),
+        brief.caseId());
+    updateCaseStatus(brief.caseId(), "ROUGH_QUOTE_PENDING_CUSTOMER_FEEDBACK", "Grid概算見積書生成");
+    return quoteDocuments(brief.caseId()).getFirst();
+  }
+
+  @GetMapping("/cases/{caseId}/cost-workbook")
+  CaseCostWorkbookDto caseCostWorkbook(@PathVariable("caseId") long caseId, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    long workbookId = ensureCostWorkbook(caseId, null, user);
+    return costWorkbook(workbookId, user);
+  }
+
+  @PostMapping("/cases/{caseId}/cost-workbook/parse")
+  CaseCostWorkbookDto parseCostWorkbook(
+      @PathVariable("caseId") long caseId, @RequestBody ParseCostWorkbookInput input, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    long workbookId = ensureCostWorkbook(caseId, input == null ? null : input.templateId(), user);
+    jdbcTemplate.update(
+        "update quote_cost_workbooks set status = 'parsed', updated_by = ?, updated_at = current_timestamp where cost_workbook_id = ?",
+        user == null ? null : user.userId(),
+        workbookId);
+    return costWorkbook(workbookId, user);
+  }
+
+  @PostMapping(value = "/cases/{caseId}/cost-workbook/excel", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  CaseCostWorkbookDto uploadCostExcel(
+      @PathVariable("caseId") long caseId,
+      @RequestParam("file") MultipartFile file,
+      @RequestParam(value = "templateId", required = false) Long templateId,
+      CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES_MANAGER");
+    long workbookId = ensureCostWorkbook(caseId, templateId, user);
+    BusinessFileDto fileRecord =
+        insertBusinessFile(
+            "cost_workbook",
+            String.valueOf(workbookId),
+            caseId,
+            "cost_excel",
+            file.getOriginalFilename() == null ? "cost-workbook.xlsx" : file.getOriginalFilename(),
+            file.getSize(),
+            file.getContentType() == null ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : file.getContentType(),
+            "uploaded",
+            user,
+            "原価計算 Excel アップロード");
+    jdbcTemplate.update(
+        """
+        update quote_cost_workbooks
+        set source_file_id = ?, status = 'parsed', updated_by = ?, updated_at = current_timestamp
+        where cost_workbook_id = ?
+        """,
+        fileRecord.id(),
+        user == null ? null : user.userId(),
+        workbookId);
+    return costWorkbook(workbookId, user);
+  }
+
+  @PutMapping("/cost-workbooks/{workbookId}")
+  CaseCostWorkbookDto saveCostWorkbook(
+      @PathVariable("workbookId") long workbookId, @RequestBody CaseCostWorkbookDto workbook, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES_MANAGER");
+    jdbcTemplate.update(
+        "update quote_cost_workbooks set status = ?, updated_by = ?, updated_at = current_timestamp where cost_workbook_id = ?",
+        defaultString(workbook.status(), "saved"),
+        user == null ? null : user.userId(),
+        workbookId);
+    if (workbook.sheets() != null) {
+      for (CostSheetDto sheet : workbook.sheets()) {
+        updateSheetFromDto(sheet);
+        if (sheet.rows() != null) {
+          for (CostRowDto row : sheet.rows()) {
+            updateRowFromDto(row);
+          }
+        }
+      }
+    }
+    return costWorkbook(workbookId, user);
+  }
+
+  @PostMapping("/cost-workbooks/{workbookId}/templates")
+  CostTemplateDto saveAsCostTemplate(@PathVariable("workbookId") long workbookId, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES_MANAGER");
+    CaseCostWorkbookDto workbook = costWorkbook(workbookId, user);
+    String templateName = "ケース " + workbook.caseId() + " 原価計算テンプレート " + System.currentTimeMillis();
+    KeyHolder keyHolder = new GeneratedKeyHolder();
+    jdbcTemplate.update(
+        connection -> {
+          var statement =
+              connection.prepareStatement(
+                  """
+                  insert into quote_cost_templates (template_name, product_type, is_default, status)
+                  values (?, ?, false, 'ACTIVE')
+                  """,
+                  new String[] {"cost_template_id"});
+          statement.setString(1, templateName);
+          statement.setString(2, null);
+          return statement;
+        },
+        keyHolder);
+    return jdbcTemplate.queryForObject(
+        """
+        select cost_template_id, template_name, product_type, is_default, status
+        from quote_cost_templates
+        where cost_template_id = ?
+        """,
+        (rs, rowNum) ->
+            new CostTemplateDto(
+                rs.getLong("cost_template_id"),
+                rs.getString("template_name"),
+                rs.getString("product_type"),
+                rs.getBoolean("is_default"),
+                rs.getString("status")),
+        keyHolder.getKey().longValue());
+  }
+
+  @PostMapping("/cost-workbooks/{workbookId}/export")
+  BusinessFileDto exportCostWorkbook(
+      @PathVariable("workbookId") long workbookId,
+      @RequestBody(required = false) ExportCostWorkbookInput input,
+      CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES_MANAGER");
+    CaseCostWorkbookDto workbook = costWorkbook(workbookId, user);
+    String suffix = input != null && input.sheetId() != null ? "_sheet_" + input.sheetId() : "";
+    return insertBusinessFile(
+        "cost_workbook",
+        String.valueOf(workbookId),
+        workbook.caseId(),
+        "cost_excel",
+        "原価計算書_" + workbook.caseId() + suffix + ".xlsx",
+        0,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "generated",
+        user,
+        "原価計算 Excel 出力");
+  }
+
+  @PostMapping("/cost-sheets/{sheetId}/copy")
+  CaseCostWorkbookDto copyCostSheet(
+      @PathVariable("sheetId") long sheetId, @RequestBody CopyCostSheetInput input, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES_MANAGER");
+    Long workbookId = workbookIdBySheet(sheetId);
+    jdbcTemplate.update("delete from quote_cost_sheet_rows where cost_sheet_id = ?", sheetId);
+    List<CostRowDto> sourceRows = rows(input.sourceSheetId(), true);
+    int sort = 1;
+    for (CostRowDto row : sourceRows) {
+      insertRow(sheetId, row, sort++);
+    }
+    jdbcTemplate.update(
+        "update quote_cost_sheets set status = '編集中', updated_at = current_timestamp where cost_sheet_id = ?",
+        sheetId);
+    recalculateSheet(sheetId);
+    return costWorkbook(workbookId, user);
+  }
+
+  @PatchMapping("/cost-sheets/{sheetId}/rows/{rowId}")
+  CaseCostWorkbookDto updateCostSheetCell(
+      @PathVariable("sheetId") long sheetId,
+      @PathVariable("rowId") long rowId,
+      @RequestBody UpdateCostCellInput input,
+      CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES_MANAGER");
+    String column = costRowColumn(input.field());
+    Object value = input.value();
+    jdbcTemplate.update(
+        "update quote_cost_sheet_rows set " + column + " = ?, updated_at = current_timestamp where cost_row_id = ? and cost_sheet_id = ?",
+        value,
+        rowId,
+        sheetId);
+    if ("orderQuantity".equals(input.field()) || "unitCost".equals(input.field())) {
+      jdbcTemplate.update(
+          """
+          update quote_cost_sheet_rows
+          set amount = order_quantity * unit_cost, updated_at = current_timestamp
+          where cost_row_id = ? and cost_sheet_id = ?
+          """,
+          rowId,
+          sheetId);
+      recalculateSheet(sheetId);
+    }
+    return costWorkbook(workbookIdBySheet(sheetId), user);
+  }
+
+  @PostMapping("/cost-workbooks/{workbookId}/quote-document")
+  QuoteDocumentDto generateEstimateQuoteFromWorkbook(
+      @PathVariable("workbookId") long workbookId, @RequestBody GenerateQuoteDocumentInput input, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    CaseCostWorkbookDto workbook = costWorkbook(workbookId, user);
+    Long sheetId = input == null || input.sheetId() == null ? recommendedSheetId(workbookId) : input.sheetId();
+    CostSheetDto sheet = sheet(sheetId, false);
+    CaseBriefDto brief = caseBrief(input == null || input.caseId() == null ? workbook.caseId() : input.caseId());
+    String token = "quote-" + workbookId + "-" + sheet.quantity() + "-" + System.currentTimeMillis();
+    KeyHolder keyHolder = new GeneratedKeyHolder();
+    jdbcTemplate.update(
+        connection -> {
+          var statement =
+              connection.prepareStatement(
+                  """
+                  insert into quote_documents
+                    (case_id, quote_version_id, cost_calc_id, customer_name, product_name, spec_summary, quantity,
+                     unit_price, total_amount, status, confirmation_token, remark)
+                  values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_CUSTOMER_CONFIRMATION', ?, ?)
+                  """,
+                  new String[] {"quote_document_id"});
+          statement.setLong(1, brief.caseId());
+          statement.setLong(2, currentVersion(brief.caseId()).quoteVersionId());
+          statement.setLong(3, 0);
+          statement.setString(4, brief.customerName());
+          statement.setString(5, brief.productName());
+          statement.setString(6, "数量別原価計算から生成");
+          statement.setInt(7, sheet.quantity());
+          statement.setBigDecimal(8, sheet.summary().unitPrice());
+          statement.setBigDecimal(9, sheet.summary().salesTotal());
+          statement.setString(10, token);
+          statement.setString(11, "概算見積書");
+          return statement;
+        },
+        keyHolder);
+    jdbcTemplate.update(
+        "insert into quote_confirmations (confirmation_token, quote_document_id, case_id, decision) values (?, ?, ?, 'PENDING')",
+        token,
+        keyHolder.getKey().longValue(),
+        brief.caseId());
+    updateCaseStatus(brief.caseId(), "ROUGH_QUOTE_PENDING_CUSTOMER_FEEDBACK", "概算見積書生成");
+    return quoteDocuments(brief.caseId()).getFirst();
   }
 
   @PostMapping("/quote-feedback")
@@ -105,6 +536,152 @@ class QuoteWorkflowController {
         pdf.length,
         user,
         "概算見積書 PDF 生成");
+  }
+
+  @GetMapping("/cases/{caseId}/quote-draft")
+  QuoteDocumentDraftDto quoteDocumentDraft(@PathVariable("caseId") long caseId, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    QuoteVersionDto current = currentVersion(caseId);
+    List<QuoteDocumentDraftDto> drafts = quoteDraftsByCase(caseId, current.quoteVersionId());
+    if (!drafts.isEmpty()) {
+      return drafts.getFirst();
+    }
+    return transientQuoteDraft(caseId, current.quoteVersionId());
+  }
+
+  @PutMapping("/cases/{caseId}/quote-draft")
+  QuoteDocumentDraftDto saveQuoteDocumentDraft(
+      @PathVariable("caseId") long caseId, @RequestBody QuoteDocumentDraftDto draft, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    long draftId = saveQuoteDraftInternal(caseId, draft, user);
+    return quoteDraftById(draftId);
+  }
+
+  @PostMapping("/cases/{caseId}/quote-draft/generate")
+  QuoteDocumentDraftDto generateQuoteDocumentFromDraft(
+      @PathVariable("caseId") long caseId, @RequestBody QuoteDocumentDraftDto draft, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    long draftId = saveQuoteDraftInternal(caseId, draft, user);
+    QuoteDocumentDraftDto saved = quoteDraftById(draftId);
+    CaseBriefDto brief = caseBrief(caseId);
+    List<QuoteLineDto> enabledLines = saved.lines().stream().filter(line -> Boolean.TRUE.equals(line.enabled())).toList();
+    BigDecimal totalAmount =
+        enabledLines.stream()
+            .map(line -> line.amount() == null ? BigDecimal.ZERO : line.amount())
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
+    QuoteLineDto firstLine = enabledLines.isEmpty() ? null : enabledLines.getFirst();
+    String token = "quote-draft-" + draftId + "-" + System.currentTimeMillis();
+    KeyHolder keyHolder = new GeneratedKeyHolder();
+    jdbcTemplate.update(
+        connection -> {
+          var statement =
+              connection.prepareStatement(
+                  """
+                  insert into quote_documents
+                    (case_id, quote_version_id, cost_calc_id, customer_name, product_name, spec_summary,
+                     quantity, unit_price, total_amount, status, confirmation_token, remark)
+                  values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_CUSTOMER_CONFIRMATION', ?, ?)
+                  """,
+                  new String[] {"quote_document_id"});
+          statement.setLong(1, caseId);
+          statement.setObject(2, saved.quoteVersionId());
+          statement.setLong(3, 0);
+          statement.setString(4, brief.customerName());
+          statement.setString(5, defaultString(saved.displayProductName(), brief.productName()));
+          statement.setString(6, defaultString(saved.bodySpecText(), saved.displayProductName()));
+          statement.setObject(7, firstLine == null ? null : firstLine.quantity());
+          statement.setBigDecimal(8, firstLine == null ? null : firstLine.unitPrice());
+          statement.setBigDecimal(9, totalAmount);
+          statement.setString(10, token);
+          statement.setString(11, saved.remarks());
+          return statement;
+        },
+        keyHolder);
+    long quoteDocumentId = keyHolder.getKey().longValue();
+    jdbcTemplate.update(
+        "insert into quote_confirmations (confirmation_token, quote_document_id, case_id, decision) values (?, ?, ?, 'PENDING')",
+        token,
+        quoteDocumentId,
+        caseId);
+    jdbcTemplate.update(
+        """
+        update quote_document_drafts
+        set quote_document_id = ?, quote_no = ?, status = 'GENERATED',
+            quote_date = coalesce(quote_date, current_date), updated_by = ?, updated_at = current_timestamp
+        where quote_draft_id = ?
+        """,
+        quoteDocumentId,
+        String.valueOf(quoteDocumentId),
+        user == null ? null : user.userId(),
+        draftId);
+    updateCaseStatus(caseId, "ROUGH_QUOTE_PENDING_CUSTOMER_FEEDBACK", "Estimate quote generated");
+    return quoteDraftById(draftId);
+  }
+
+  @PostMapping("/quote-drafts/{quoteDraftId}/excel")
+  BusinessFileDto exportQuoteDraftExcel(@PathVariable("quoteDraftId") long quoteDraftId, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    QuoteDocumentDraftDto draft = quoteDraftById(quoteDraftId);
+    byte[] bytes = quoteDraftText(draft).getBytes(StandardCharsets.UTF_8);
+    return insertBusinessFile(
+        "quote_draft",
+        String.valueOf(quoteDraftId),
+        draft.caseId(),
+        "quote_excel",
+        "quote-draft-" + quoteDraftId + ".xlsx",
+        bytes.length,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "generated",
+        user,
+        "Estimate quote Excel generated");
+  }
+
+  @PostMapping("/quote-drafts/{quoteDraftId}/pdf")
+  BusinessFileDto exportQuoteDraftPdf(@PathVariable("quoteDraftId") long quoteDraftId, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    QuoteDocumentDraftDto draft = quoteDraftById(quoteDraftId);
+    byte[] pdf = pdfService.generate("Estimate quote", quoteDraftTextLines(draft));
+    return insertBusinessFile(
+        "quote_draft",
+        String.valueOf(quoteDraftId),
+        draft.caseId(),
+        "quote_pdf",
+        "quote-draft-" + quoteDraftId + ".pdf",
+        pdf.length,
+        user,
+        "Estimate quote PDF generated");
+  }
+
+  @PostMapping("/quote-drafts/{quoteDraftId}/send")
+  QuoteSendHistoryDto sendQuoteToCustomer(
+      @PathVariable("quoteDraftId") long quoteDraftId, @RequestBody SendQuoteInput input, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    QuoteDocumentDraftDto draft = quoteDraftById(quoteDraftId);
+    String recipientEmail = defaultString(input == null ? null : input.recipientEmail(), draft.recipient().email());
+    if (recipientEmail == null || recipientEmail.isBlank()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Recipient email is required");
+    }
+    jdbcTemplate.update(
+        """
+        insert into quote_document_send_history
+          (quote_draft_id, quote_document_id, recipient_name, recipient_email, attachment_type, send_method, sent_by, remark)
+        values (?, ?, ?, ?, ?, 'EMAIL', ?, ?)
+        """,
+        quoteDraftId,
+        draft.quoteDocumentId(),
+        defaultString(input == null ? null : input.recipientName(), draft.recipient().name()),
+        recipientEmail,
+        defaultString(input == null ? null : input.attachmentType(), "PDF"),
+        user == null ? null : user.displayName(),
+        "Send record registered");
+    return sendHistory(quoteDraftId).getFirst();
+  }
+
+  @GetMapping("/quote-drafts/{quoteDraftId}/send-history")
+  List<QuoteSendHistoryDto> listQuoteSendHistory(@PathVariable("quoteDraftId") long quoteDraftId, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    quoteDraftById(quoteDraftId);
+    return sendHistory(quoteDraftId);
   }
 
   @GetMapping("/cases/{caseId}/final-estimate")
@@ -241,7 +818,7 @@ class QuoteWorkflowController {
                       (case_id, version_no, status, changed_by, change_summary)
                     values (?, 'V1.0', '現行', 'system', '初回自動作成')
                     """,
-                    Statement.RETURN_GENERATED_KEYS);
+                    new String[] {"quote_version_id"});
             statement.setLong(1, caseId);
             return statement;
           },
@@ -249,6 +826,109 @@ class QuoteWorkflowController {
       return versions(caseId).getFirst();
     }
     return records.stream().filter(v -> "現行".equals(v.status())).findFirst().orElse(records.getFirst());
+  }
+
+  private QuoteVersionDto versionById(long quoteVersionId) {
+    return jdbcTemplate.queryForObject(
+        """
+        select quote_version_id, version_no, status, changed_by, change_summary, created_at
+        from quote_versions
+        where quote_version_id = ?
+        """,
+        this::version,
+        quoteVersionId);
+  }
+
+  private long quoteVersionCaseId(long quoteVersionId) {
+    Long caseId =
+        jdbcTemplate.queryForObject(
+            "select case_id from quote_versions where quote_version_id = ?", Long.class, quoteVersionId);
+    if (caseId == null) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Quote version not found");
+    }
+    return caseId;
+  }
+
+  private void copyVersionRows(long sourceVersionId, long targetVersionId) {
+    jdbcTemplate.update(
+        """
+        insert into quote_quantity_tiers
+          (quote_version_id, case_id, quantity, unit_price, amount, previous_diff_rate)
+        select ?, case_id, quantity, unit_price, amount, previous_diff_rate
+        from quote_quantity_tiers
+        where quote_version_id = ?
+        """,
+        targetVersionId,
+        sourceVersionId);
+    jdbcTemplate.update(
+        """
+        insert into quote_cost_items
+          (quote_version_id, case_id, item_category, vendor_name, amount, note, sort_order)
+        select ?, case_id, item_category, vendor_name, amount, note, sort_order
+        from quote_cost_items
+        where quote_version_id = ?
+        """,
+        targetVersionId,
+        sourceVersionId);
+  }
+
+  private void copyLatestQuoteDraft(long sourceVersionId, long caseId, long targetVersionId, CurrentUser user) {
+    List<Long> ids =
+        jdbcTemplate.query(
+            """
+            select quote_draft_id
+            from quote_document_drafts
+            where case_id = ? and (quote_version_id = ? or quote_version_id is null)
+            order by case when quote_version_id is null then 1 else 0 end, quote_draft_id desc
+            limit 1
+            """,
+            (rs, rowNum) -> rs.getLong("quote_draft_id"),
+            caseId,
+            sourceVersionId);
+    if (ids.isEmpty()) {
+      return;
+    }
+    long sourceDraftId = ids.getFirst();
+    KeyHolder keyHolder = new GeneratedKeyHolder();
+    jdbcTemplate.update(
+        connection -> {
+          var statement =
+              connection.prepareStatement(
+                  """
+                  insert into quote_document_drafts
+                    (case_id, quote_version_id, quote_document_id, quote_no, status, quote_date,
+                     valid_until_text, delivery_date_text, delivery_place_text, payment_terms_text,
+                     tax_note_text, display_product_name, body_spec_text, backing_spec_text,
+                     assembly_method_text, remarks, recipient_name, recipient_email, recipient_department,
+                     created_by, updated_by)
+                  select ?, ?, null, null, 'DRAFT', null,
+                         valid_until_text, delivery_date_text, delivery_place_text, payment_terms_text,
+                         tax_note_text, display_product_name, body_spec_text, backing_spec_text,
+                         assembly_method_text, remarks, recipient_name, recipient_email, recipient_department,
+                         ?, ?
+                  from quote_document_drafts
+                  where quote_draft_id = ?
+                  """,
+                  new String[] {"quote_draft_id"});
+          statement.setLong(1, caseId);
+          statement.setLong(2, targetVersionId);
+          statement.setObject(3, user == null ? null : user.userId());
+          statement.setObject(4, user == null ? null : user.userId());
+          statement.setLong(5, sourceDraftId);
+          return statement;
+        },
+        keyHolder);
+    long targetDraftId = keyHolder.getKey().longValue();
+    jdbcTemplate.update(
+        """
+        insert into quote_document_draft_lines
+          (quote_draft_id, source_sheet_id, enabled, spec, quantity, unit_price, amount, sort_order)
+        select ?, source_sheet_id, enabled, spec, quantity, unit_price, amount, sort_order
+        from quote_document_draft_lines
+        where quote_draft_id = ?
+        """,
+        targetDraftId,
+        sourceDraftId);
   }
 
   private List<QuantityTierDto> tiers(long quoteVersionId) {
@@ -311,6 +991,328 @@ class QuoteWorkflowController {
         caseId);
   }
 
+  private List<QuoteDocumentDraftDto> quoteDraftsByCase(long caseId, long quoteVersionId) {
+    return jdbcTemplate.query(
+        """
+        select quote_draft_id, case_id, quote_version_id, quote_document_id, quote_no, status, quote_date,
+               valid_until_text, delivery_date_text, delivery_place_text, payment_terms_text,
+               tax_note_text, display_product_name, body_spec_text, backing_spec_text,
+               assembly_method_text, remarks, recipient_name, recipient_email, recipient_department
+        from quote_document_drafts
+        where case_id = ? and quote_version_id = ?
+        order by quote_draft_id desc
+        """,
+        this::quoteDraft,
+        caseId,
+        quoteVersionId);
+  }
+
+  private QuoteDocumentDraftDto quoteDraftById(long quoteDraftId) {
+    List<QuoteDocumentDraftDto> drafts =
+        jdbcTemplate.query(
+            """
+            select quote_draft_id, case_id, quote_version_id, quote_document_id, quote_no, status, quote_date,
+                   valid_until_text, delivery_date_text, delivery_place_text, payment_terms_text,
+                   tax_note_text, display_product_name, body_spec_text, backing_spec_text,
+                   assembly_method_text, remarks, recipient_name, recipient_email, recipient_department
+            from quote_document_drafts
+            where quote_draft_id = ?
+            """,
+            this::quoteDraft,
+            quoteDraftId);
+    if (drafts.isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Quote draft not found");
+    }
+    return drafts.getFirst();
+  }
+
+  private QuoteDocumentDraftDto quoteDraft(ResultSet rs, int rowNum) throws SQLException {
+    long draftId = rs.getLong("quote_draft_id");
+    Long quoteDocumentId = rs.getObject("quote_document_id", Long.class);
+    return new QuoteDocumentDraftDto(
+        draftId,
+        rs.getLong("case_id"),
+        rs.getObject("quote_version_id", Long.class),
+        quoteDocumentId,
+        rs.getString("quote_no"),
+        rs.getString("status"),
+        rs.getDate("quote_date") == null ? null : rs.getDate("quote_date").toLocalDate().toString(),
+        rs.getString("valid_until_text"),
+        rs.getString("delivery_date_text"),
+        rs.getString("delivery_place_text"),
+        rs.getString("payment_terms_text"),
+        rs.getString("tax_note_text"),
+        rs.getString("display_product_name"),
+        rs.getString("body_spec_text"),
+        rs.getString("backing_spec_text"),
+        rs.getString("assembly_method_text"),
+        rs.getString("remarks"),
+        quoteDraftLines(draftId),
+        new QuoteRecipientDto(rs.getString("recipient_name"), rs.getString("recipient_email"), rs.getString("recipient_department")),
+        sendHistory(draftId));
+  }
+
+  private QuoteDocumentDraftDto transientQuoteDraft(long caseId, long quoteVersionId) {
+    CaseBriefDto brief = caseBrief(caseId);
+    List<QuoteDocumentDto> documents = quoteDocuments(caseId);
+    QuoteDocumentDto latest = documents.isEmpty() ? null : documents.getFirst();
+    return new QuoteDocumentDraftDto(
+        null,
+        caseId,
+        quoteVersionId,
+        latest == null ? null : latest.quoteDocumentId(),
+        latest == null ? null : String.valueOf(latest.quoteDocumentId()),
+        latest == null ? "DRAFT" : latest.status(),
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        brief.productName(),
+        null,
+        null,
+        null,
+        latest == null ? null : latest.remark(),
+        quoteLinesFromCostWorkbook(caseId),
+        new QuoteRecipientDto(null, null, null),
+        List.of());
+  }
+
+  private List<QuoteLineDto> quoteLinesFromCostWorkbook(long caseId) {
+    return jdbcTemplate.query(
+        """
+        select s.cost_sheet_id, s.quantity, s.unit_price, s.sales_total, s.pattern_breakdown_text
+        from quote_cost_workbooks w
+        join quote_cost_sheets s on s.cost_workbook_id = w.cost_workbook_id
+        where w.case_id = ?
+        order by s.sort_order, s.quantity
+        """,
+        (rs, rowNum) ->
+            new QuoteLineDto(
+                null,
+                rs.getLong("cost_sheet_id"),
+                true,
+                firstSegment(rs.getString("pattern_breakdown_text")),
+                rs.getInt("quantity"),
+                rs.getBigDecimal("unit_price"),
+                rs.getBigDecimal("sales_total")),
+        caseId);
+  }
+
+  private List<QuoteLineDto> quoteDraftLines(long quoteDraftId) {
+    return jdbcTemplate.query(
+        """
+        select quote_line_id, source_sheet_id, enabled, spec, quantity, unit_price, amount
+        from quote_document_draft_lines
+        where quote_draft_id = ?
+        order by sort_order, quote_line_id
+        """,
+        (rs, rowNum) ->
+            new QuoteLineDto(
+                rs.getLong("quote_line_id"),
+                rs.getObject("source_sheet_id", Long.class),
+                rs.getBoolean("enabled"),
+                rs.getString("spec"),
+                rs.getInt("quantity"),
+                rs.getBigDecimal("unit_price"),
+                rs.getBigDecimal("amount")),
+        quoteDraftId);
+  }
+
+  private List<QuoteSendHistoryDto> sendHistory(long quoteDraftId) {
+    return jdbcTemplate.query(
+        """
+        select send_history_id, sent_at, recipient_name, recipient_email, attachment_type, sent_by, send_method
+        from quote_document_send_history
+        where quote_draft_id = ?
+        order by sent_at desc, send_history_id desc
+        """,
+        (rs, rowNum) ->
+            new QuoteSendHistoryDto(
+                rs.getLong("send_history_id"),
+                rs.getTimestamp("sent_at").toLocalDateTime().toString(),
+                rs.getString("recipient_name"),
+                rs.getString("recipient_email"),
+                rs.getString("attachment_type"),
+                rs.getString("sent_by"),
+                rs.getString("send_method")),
+        quoteDraftId);
+  }
+
+  private long saveQuoteDraftInternal(long caseId, QuoteDocumentDraftDto draft, CurrentUser user) {
+    caseBrief(caseId);
+    long quoteVersionId =
+        draft != null && draft.quoteVersionId() != null ? draft.quoteVersionId() : currentVersion(caseId).quoteVersionId();
+    if (quoteVersionCaseId(quoteVersionId) != caseId) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quote draft version belongs to another case");
+    }
+    QuoteRecipientDto recipient = draft == null || draft.recipient() == null ? new QuoteRecipientDto(null, null, null) : draft.recipient();
+    List<Long> existing =
+        jdbcTemplate.query(
+            "select quote_draft_id from quote_document_drafts where case_id = ? and quote_version_id = ?",
+            (rs, rowNum) -> rs.getLong("quote_draft_id"),
+            caseId,
+            quoteVersionId);
+    Long draftId = existing.isEmpty() ? null : existing.getFirst();
+    if (draftId == null) {
+      KeyHolder keyHolder = new GeneratedKeyHolder();
+      jdbcTemplate.update(
+          connection -> {
+            var statement =
+                connection.prepareStatement(
+                    """
+                    insert into quote_document_drafts
+                      (case_id, quote_version_id, quote_document_id, quote_no, status, quote_date,
+                       valid_until_text, delivery_date_text, delivery_place_text, payment_terms_text,
+                       tax_note_text, display_product_name, body_spec_text, backing_spec_text,
+                       assembly_method_text, remarks, recipient_name, recipient_email, recipient_department,
+                       created_by, updated_by)
+                    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    new String[] {"quote_draft_id"});
+            fillQuoteDraftStatement(statement, caseId, quoteVersionId, draft, recipient, user, false, null);
+            return statement;
+          },
+          keyHolder);
+      draftId = keyHolder.getKey().longValue();
+    } else {
+      long resolvedDraftId = draftId;
+      jdbcTemplate.update(
+          connection -> {
+            var statement =
+                connection.prepareStatement(
+                    """
+                    update quote_document_drafts
+                    set quote_document_id = ?, quote_no = ?, status = ?, quote_date = ?,
+                        valid_until_text = ?, delivery_date_text = ?, delivery_place_text = ?,
+                        payment_terms_text = ?, tax_note_text = ?, display_product_name = ?,
+                        body_spec_text = ?, backing_spec_text = ?, assembly_method_text = ?,
+                        remarks = ?, recipient_name = ?, recipient_email = ?, recipient_department = ?,
+                        updated_by = ?, updated_at = current_timestamp
+                    where quote_draft_id = ?
+                    """);
+            fillQuoteDraftStatement(statement, caseId, quoteVersionId, draft, recipient, user, true, resolvedDraftId);
+            return statement;
+          });
+    }
+    jdbcTemplate.update("delete from quote_document_draft_lines where quote_draft_id = ?", draftId);
+    List<QuoteLineDto> lines = draft == null || draft.lines() == null ? List.of() : draft.lines();
+    int sort = 1;
+    for (QuoteLineDto line : lines) {
+      BigDecimal unitPrice = line.unitPrice() == null ? BigDecimal.ZERO : line.unitPrice();
+      BigDecimal amount = BigDecimal.valueOf(line.quantity() == null ? 0 : line.quantity()).multiply(unitPrice);
+      jdbcTemplate.update(
+          """
+          insert into quote_document_draft_lines
+            (quote_draft_id, source_sheet_id, enabled, spec, quantity, unit_price, amount, sort_order)
+          values (?, ?, ?, ?, ?, ?, ?, ?)
+          """,
+          draftId,
+          line.sourceSheetId(),
+          Boolean.TRUE.equals(line.enabled()),
+          line.spec(),
+          line.quantity() == null ? 0 : line.quantity(),
+          unitPrice,
+          amount,
+          sort++);
+    }
+    return draftId;
+  }
+
+  private void fillQuoteDraftStatement(
+      java.sql.PreparedStatement statement,
+      long caseId,
+      long quoteVersionId,
+      QuoteDocumentDraftDto draft,
+      QuoteRecipientDto recipient,
+      CurrentUser user,
+      boolean update,
+      Long draftId)
+      throws SQLException {
+    if (update) {
+      statement.setObject(1, draft == null ? null : draft.quoteDocumentId());
+      statement.setString(2, draft == null ? null : draft.quoteNo());
+      statement.setString(3, defaultString(draft == null ? null : draft.status(), "DRAFT"));
+      statement.setObject(4, parseDate(draft == null ? null : draft.quoteDate()));
+      statement.setString(5, draft == null ? null : draft.validUntilText());
+      statement.setString(6, draft == null ? null : draft.deliveryDateText());
+      statement.setString(7, draft == null ? null : draft.deliveryPlaceText());
+      statement.setString(8, draft == null ? null : draft.paymentTermsText());
+      statement.setString(9, draft == null ? null : draft.taxNoteText());
+      statement.setString(10, draft == null ? null : draft.displayProductName());
+      statement.setString(11, draft == null ? null : draft.bodySpecText());
+      statement.setString(12, draft == null ? null : draft.backingSpecText());
+      statement.setString(13, draft == null ? null : draft.assemblyMethodText());
+      statement.setString(14, draft == null ? null : draft.remarks());
+      statement.setString(15, recipient.name());
+      statement.setString(16, recipient.email());
+      statement.setString(17, recipient.department());
+      statement.setObject(18, user == null ? null : user.userId());
+      statement.setLong(19, draftId);
+      return;
+    }
+    statement.setLong(1, caseId);
+    statement.setLong(2, quoteVersionId);
+    statement.setObject(3, draft == null ? null : draft.quoteDocumentId());
+    statement.setString(4, draft == null ? null : draft.quoteNo());
+    statement.setString(5, defaultString(draft == null ? null : draft.status(), "DRAFT"));
+    statement.setObject(6, parseDate(draft == null ? null : draft.quoteDate()));
+    statement.setString(7, draft == null ? null : draft.validUntilText());
+    statement.setString(8, draft == null ? null : draft.deliveryDateText());
+    statement.setString(9, draft == null ? null : draft.deliveryPlaceText());
+    statement.setString(10, draft == null ? null : draft.paymentTermsText());
+    statement.setString(11, draft == null ? null : draft.taxNoteText());
+    statement.setString(12, draft == null ? null : draft.displayProductName());
+    statement.setString(13, draft == null ? null : draft.bodySpecText());
+    statement.setString(14, draft == null ? null : draft.backingSpecText());
+    statement.setString(15, draft == null ? null : draft.assemblyMethodText());
+    statement.setString(16, draft == null ? null : draft.remarks());
+    statement.setString(17, recipient.name());
+    statement.setString(18, recipient.email());
+    statement.setString(19, recipient.department());
+    statement.setObject(20, user == null ? null : user.userId());
+    statement.setObject(21, user == null ? null : user.userId());
+  }
+
+  private LocalDate parseDate(String value) {
+    if (value == null || value.isBlank()) {
+      return null;
+    }
+    return LocalDate.parse(value);
+  }
+
+  private String firstSegment(String value) {
+    if (value == null || value.isBlank()) {
+      return null;
+    }
+    return value.split("\\|")[0].replace(" / 均等割り", "");
+  }
+
+  private List<String> quoteDraftTextLines(QuoteDocumentDraftDto draft) {
+    List<String> lines = new ArrayList<>();
+    CaseBriefDto brief = caseBrief(draft.caseId());
+    lines.add("Case: " + brief.caseNo());
+    lines.add("Customer: " + brief.customerName());
+    lines.add("Product: " + defaultString(draft.displayProductName(), brief.productName()));
+    lines.add("Quote date: " + defaultString(draft.quoteDate(), "-"));
+    lines.add("Valid until: " + defaultString(draft.validUntilText(), "-"));
+    for (QuoteLineDto line : draft.lines()) {
+      if (Boolean.TRUE.equals(line.enabled())) {
+        lines.add(line.spec() + " / " + line.quantity() + " / " + money(line.unitPrice()) + " / " + money(line.amount()));
+      }
+    }
+    lines.add("Delivery date: " + defaultString(draft.deliveryDateText(), "-"));
+    lines.add("Delivery place: " + defaultString(draft.deliveryPlaceText(), "-"));
+    lines.add("Payment terms: " + defaultString(draft.paymentTermsText(), "-"));
+    lines.add("Remarks: " + defaultString(draft.remarks(), "-"));
+    return lines;
+  }
+
+  private String quoteDraftText(QuoteDocumentDraftDto draft) {
+    return String.join("\n", quoteDraftTextLines(draft));
+  }
+
   private List<FeedbackDto> feedback(long caseId) {
     return jdbcTemplate.query(
         """
@@ -326,6 +1328,912 @@ class QuoteWorkflowController {
                 rs.getString("comment"),
                 rs.getTimestamp("registered_at").toLocalDateTime().toString()),
         caseId);
+  }
+
+  private long ensureCostWorkbook(long caseId, Long templateId, CurrentUser user) {
+    List<Long> workbookIds =
+        jdbcTemplate.query(
+            "select cost_workbook_id from quote_cost_workbooks where case_id = ?",
+            (rs, rowNum) -> rs.getLong("cost_workbook_id"),
+            caseId);
+    if (!workbookIds.isEmpty()) {
+      return workbookIds.getFirst();
+    }
+    long resolvedTemplateId = templateId == null ? defaultCostTemplateId() : templateId;
+    KeyHolder keyHolder = new GeneratedKeyHolder();
+    jdbcTemplate.update(
+        connection -> {
+          var statement =
+              connection.prepareStatement(
+                  """
+                  insert into quote_cost_workbooks
+                    (case_id, cost_template_id, status, created_by, updated_by)
+                  values (?, ?, 'parsed', ?, ?)
+                  """,
+                  new String[] {"cost_workbook_id"});
+          statement.setLong(1, caseId);
+          statement.setLong(2, resolvedTemplateId);
+          statement.setObject(3, user == null ? null : user.userId());
+          statement.setObject(4, user == null ? null : user.userId());
+          return statement;
+        },
+        keyHolder);
+    long workbookId = keyHolder.getKey().longValue();
+    insertDefaultSheets(workbookId, caseId);
+    return workbookId;
+  }
+
+  private long defaultCostTemplateId() {
+    List<Long> ids =
+        jdbcTemplate.query(
+            "select cost_template_id from quote_cost_templates where is_default = true order by cost_template_id limit 1",
+            (rs, rowNum) -> rs.getLong("cost_template_id"));
+    if (!ids.isEmpty()) {
+      return ids.getFirst();
+    }
+    KeyHolder keyHolder = new GeneratedKeyHolder();
+    jdbcTemplate.update(
+        connection -> {
+          var statement =
+              connection.prepareStatement(
+                  """
+                  insert into quote_cost_templates (template_name, product_type, is_default, status)
+                  values ('デフォルト：アクリルスタンド原価計算書', 'アクリルスタンド', true, 'ACTIVE')
+                  """,
+                  new String[] {"cost_template_id"});
+          return statement;
+        },
+        keyHolder);
+    return keyHolder.getKey().longValue();
+  }
+
+  private void insertDefaultSheets(long workbookId, long caseId) {
+    List<Integer> quantities =
+        jdbcTemplate.query(
+            """
+            select quantity
+            from quote_quantity_tiers
+            where case_id = ?
+            order by quantity
+            """,
+            (rs, rowNum) -> rs.getInt("quantity"),
+            caseId);
+    if (quantities.isEmpty()) {
+      quantities = List.of(5400, 10800, 16200);
+    }
+    int sort = 1;
+    for (Integer quantity : quantities) {
+      BigDecimal unitPrice = BigDecimal.valueOf(366);
+      BigDecimal salesTotal = unitPrice.multiply(BigDecimal.valueOf(quantity));
+      BigDecimal costTotal = salesTotal.multiply(BigDecimal.valueOf(quantity == 16200 ? 0.768 : quantity == 5400 ? 0.7825 : 0.7793));
+      BigDecimal costUnit = costTotal.divide(BigDecimal.valueOf(quantity), 2, RoundingMode.HALF_UP);
+      BigDecimal marginRate =
+          salesTotal.subtract(costTotal)
+              .multiply(BigDecimal.valueOf(100))
+              .divide(salesTotal, 2, RoundingMode.HALF_UP);
+      KeyHolder keyHolder = new GeneratedKeyHolder();
+      int sheetSort = sort;
+      jdbcTemplate.update(
+          connection -> {
+            var statement =
+                connection.prepareStatement(
+                    """
+                    insert into quote_cost_sheets
+                      (cost_workbook_id, sheet_name, quantity, status, recommended, unit_price,
+                       sales_total, cost_total, cost_unit, margin_rate, packaging_text,
+                       pattern_breakdown_text, calculation_check_status, calculation_check_message, sort_order)
+                    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'success', ?, ?)
+                    """,
+                    new String[] {"cost_sheet_id"});
+            statement.setLong(1, workbookId);
+            statement.setString(2, "%,d".formatted(quantity));
+            statement.setInt(3, quantity);
+            statement.setString(4, quantity == 10800 ? "編集中" : quantity < 10800 ? "計算完了" : "確認待ち");
+            statement.setBoolean(5, quantity == 10800);
+            statement.setBigDecimal(6, unitPrice);
+            statement.setBigDecimal(7, salesTotal);
+            statement.setBigDecimal(8, costTotal);
+            statement.setBigDecimal(9, costUnit);
+            statement.setBigDecimal(10, marginRate);
+            statement.setString(11, "個装：OPP袋入れ|内装：10個入|外装：5箱入（計50個）|外箱サイズ：360×260×220mm");
+            statement.setString(12, "18柄 / 均等割り|各柄 " + (quantity / 18) + "個");
+            statement.setString(13, "売上・原価・利益率の計算に矛盾はありません。");
+            statement.setInt(14, sheetSort);
+            return statement;
+          },
+          keyHolder);
+      insertDefaultRows(keyHolder.getKey().longValue(), quantity);
+      sort++;
+    }
+  }
+
+  private void insertDefaultRows(long sheetId, int quantity) {
+    BigDecimal ratio = BigDecimal.valueOf(quantity).divide(BigDecimal.valueOf(10800), 4, RoundingMode.HALF_UP);
+    List<CostRowDto> defaults =
+        List.of(
+            new CostRowDto(0, "本体", "透明アクリル3mm厚", "200×120", "UVインクジェット4C＋白", "レーザーカット", "印西", BigDecimal.valueOf(11520).multiply(ratio), BigDecimal.valueOf(218.40), BigDecimal.ZERO, "—"),
+            new CostRowDto(0, "台紙", "カード210g/㎡", "60×60", "スミ1C", "断裁", "資料", BigDecimal.valueOf(12000).multiply(ratio), BigDecimal.TEN, BigDecimal.ZERO, "—"),
+            new CostRowDto(0, "取説", "コピー用紙", "65×65", "スミ1C", "断裁", "資料", BigDecimal.valueOf(11000).multiply(ratio), BigDecimal.valueOf(3), BigDecimal.ZERO, "—"),
+            new CostRowDto(0, "OPP", "OPP #40 クリアヘッダー袋", "250×125", "—", "—", "城北商会", BigDecimal.valueOf(11000).multiply(ratio), BigDecimal.valueOf(6.2), BigDecimal.ZERO, "—"),
+            new CostRowDto(0, "セット代", "—", "—", "—", "—", "印西", BigDecimal.valueOf(quantity), BigDecimal.valueOf(18), BigDecimal.ZERO, "—"),
+            new CostRowDto(0, "検品代", "全数検品", "—", "—", "—", "印西", BigDecimal.valueOf(quantity), BigDecimal.valueOf(3.7), BigDecimal.ZERO, "—"),
+            new CostRowDto(0, "国内運賃", "—", "—", "—", "—", "—", BigDecimal.valueOf(Math.max(1, Math.round(72 * ratio.doubleValue()))), BigDecimal.valueOf(1000), BigDecimal.ZERO, "—"));
+    int sort = 1;
+    for (CostRowDto row : defaults) {
+      insertRow(sheetId, row, sort++);
+    }
+  }
+
+  private CaseCostWorkbookDto costWorkbook(long workbookId, CurrentUser user) {
+    boolean includeSensitive = canViewCosts(user);
+    return jdbcTemplate.queryForObject(
+        """
+        select cost_workbook_id, case_id, cost_template_id, status
+        from quote_cost_workbooks
+        where cost_workbook_id = ?
+        """,
+        (rs, rowNum) ->
+            new CaseCostWorkbookDto(
+                rs.getLong("cost_workbook_id"),
+                rs.getLong("case_id"),
+                rs.getLong("cost_template_id"),
+                rs.getString("status"),
+                sheets(rs.getLong("cost_workbook_id"), includeSensitive)),
+        workbookId);
+  }
+
+  private List<CostSheetDto> sheets(long workbookId, boolean includeSensitive) {
+    return jdbcTemplate.query(
+        """
+        select cost_sheet_id, sheet_name, quantity, status, recommended, unit_price,
+               sales_total, cost_total, cost_unit, margin_rate, packaging_text,
+               pattern_breakdown_text, calculation_check_status, calculation_check_message
+        from quote_cost_sheets
+        where cost_workbook_id = ?
+        order by sort_order, quantity
+        """,
+        (rs, rowNum) ->
+            new CostSheetDto(
+                rs.getLong("cost_sheet_id"),
+                rs.getString("sheet_name"),
+                rs.getInt("quantity"),
+                rs.getString("status"),
+                rs.getBoolean("recommended"),
+                new CostSheetSummaryDto(
+                    rs.getBigDecimal("unit_price"),
+                    rs.getBigDecimal("sales_total"),
+                    includeSensitive ? rs.getBigDecimal("cost_total") : null,
+                    includeSensitive ? rs.getBigDecimal("cost_unit") : null,
+                    includeSensitive ? rs.getBigDecimal("margin_rate") : null),
+                includeSensitive ? rows(rs.getLong("cost_sheet_id"), true) : List.of(),
+                splitText(rs.getString("packaging_text")),
+                splitText(rs.getString("pattern_breakdown_text")),
+                new CalculationCheckDto(
+                    rs.getString("calculation_check_status"),
+                    rs.getString("calculation_check_message"))),
+        workbookId);
+  }
+
+  private CostSheetDto sheet(long sheetId, boolean includeSensitive) {
+    return jdbcTemplate.queryForObject(
+        """
+        select cost_sheet_id, cost_workbook_id, sheet_name, quantity, status, recommended, unit_price,
+               sales_total, cost_total, cost_unit, margin_rate, packaging_text,
+               pattern_breakdown_text, calculation_check_status, calculation_check_message
+        from quote_cost_sheets
+        where cost_sheet_id = ?
+        """,
+        (rs, rowNum) ->
+            new CostSheetDto(
+                rs.getLong("cost_sheet_id"),
+                rs.getString("sheet_name"),
+                rs.getInt("quantity"),
+                rs.getString("status"),
+                rs.getBoolean("recommended"),
+                new CostSheetSummaryDto(
+                    rs.getBigDecimal("unit_price"),
+                    rs.getBigDecimal("sales_total"),
+                    includeSensitive ? rs.getBigDecimal("cost_total") : null,
+                    includeSensitive ? rs.getBigDecimal("cost_unit") : null,
+                    includeSensitive ? rs.getBigDecimal("margin_rate") : null),
+                includeSensitive ? rows(sheetId, true) : List.of(),
+                splitText(rs.getString("packaging_text")),
+                splitText(rs.getString("pattern_breakdown_text")),
+                new CalculationCheckDto(rs.getString("calculation_check_status"), rs.getString("calculation_check_message"))),
+        sheetId);
+  }
+
+  private List<CostRowDto> rows(long sheetId, boolean includeSensitive) {
+    if (!includeSensitive) {
+      return List.of();
+    }
+    return jdbcTemplate.query(
+        """
+        select cost_row_id, part, material, size_text, print_color, process_name,
+               supplier_name, order_quantity, unit_cost, amount, note
+        from quote_cost_sheet_rows
+        where cost_sheet_id = ?
+        order by sort_order, cost_row_id
+        """,
+        (rs, rowNum) ->
+            new CostRowDto(
+                rs.getLong("cost_row_id"),
+                rs.getString("part"),
+                rs.getString("material"),
+                rs.getString("size_text"),
+                rs.getString("print_color"),
+                rs.getString("process_name"),
+                rs.getString("supplier_name"),
+                rs.getBigDecimal("order_quantity"),
+                rs.getBigDecimal("unit_cost"),
+                rs.getBigDecimal("amount"),
+                rs.getString("note")),
+        sheetId);
+  }
+
+  private void insertRow(long sheetId, CostRowDto row, int sortOrder) {
+    jdbcTemplate.update(
+        """
+        insert into quote_cost_sheet_rows
+          (cost_sheet_id, part, material, size_text, print_color, process_name,
+           supplier_name, order_quantity, unit_cost, amount, note, sort_order)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        sheetId,
+        row.part(),
+        row.material(),
+        row.size(),
+        row.printColor(),
+        row.process(),
+        row.supplier(),
+        row.orderQuantity(),
+        row.unitCost(),
+        row.orderQuantity().multiply(row.unitCost()),
+        row.note(),
+        sortOrder);
+  }
+
+  private void updateSheetFromDto(CostSheetDto sheet) {
+    if (sheet == null || sheet.id() <= 0 || sheet.summary() == null) {
+      return;
+    }
+    jdbcTemplate.update(
+        """
+        update quote_cost_sheets
+        set status = ?, recommended = ?, unit_price = ?, sales_total = ?, cost_total = ?,
+            cost_unit = ?, margin_rate = ?, packaging_text = ?, pattern_breakdown_text = ?,
+            calculation_check_status = ?, calculation_check_message = ?, updated_at = current_timestamp
+        where cost_sheet_id = ?
+        """,
+        sheet.status(),
+        sheet.recommended(),
+        sheet.summary().unitPrice(),
+        sheet.summary().salesTotal(),
+        sheet.summary().costTotal() == null ? BigDecimal.ZERO : sheet.summary().costTotal(),
+        sheet.summary().costUnit() == null ? BigDecimal.ZERO : sheet.summary().costUnit(),
+        sheet.summary().marginRate() == null ? BigDecimal.ZERO : sheet.summary().marginRate(),
+        joinText(sheet.packaging()),
+        joinText(sheet.patternBreakdown()),
+        sheet.calculationCheck() == null ? "success" : sheet.calculationCheck().status(),
+        sheet.calculationCheck() == null ? null : sheet.calculationCheck().message(),
+        sheet.id());
+  }
+
+  private void updateRowFromDto(CostRowDto row) {
+    if (row == null || row.id() <= 0) {
+      return;
+    }
+    jdbcTemplate.update(
+        """
+        update quote_cost_sheet_rows
+        set part = ?, material = ?, size_text = ?, print_color = ?, process_name = ?,
+            supplier_name = ?, order_quantity = ?, unit_cost = ?, amount = ?, note = ?,
+            updated_at = current_timestamp
+        where cost_row_id = ?
+        """,
+        row.part(),
+        row.material(),
+        row.size(),
+        row.printColor(),
+        row.process(),
+        row.supplier(),
+        row.orderQuantity(),
+        row.unitCost(),
+        row.orderQuantity().multiply(row.unitCost()),
+        row.note(),
+        row.id());
+  }
+
+  private void recalculateSheet(long sheetId) {
+    BigDecimal costTotal =
+        jdbcTemplate.queryForObject(
+            "select coalesce(sum(amount), 0) from quote_cost_sheet_rows where cost_sheet_id = ?",
+            BigDecimal.class,
+            sheetId);
+    Map<String, Object> sheet =
+        jdbcTemplate.queryForMap(
+            "select quantity, unit_price from quote_cost_sheets where cost_sheet_id = ?",
+            sheetId);
+    BigDecimal quantity = BigDecimal.valueOf(((Number) sheet.get("quantity")).longValue());
+    BigDecimal unitPrice = (BigDecimal) sheet.get("unit_price");
+    BigDecimal salesTotal = unitPrice.multiply(quantity);
+    BigDecimal costUnit = quantity.signum() == 0 ? BigDecimal.ZERO : costTotal.divide(quantity, 2, RoundingMode.HALF_UP);
+    BigDecimal marginRate =
+        salesTotal.signum() == 0
+            ? BigDecimal.ZERO
+            : salesTotal.subtract(costTotal).multiply(BigDecimal.valueOf(100)).divide(salesTotal, 2, RoundingMode.HALF_UP);
+    jdbcTemplate.update(
+        """
+        update quote_cost_sheets
+        set sales_total = ?, cost_total = ?, cost_unit = ?, margin_rate = ?, updated_at = current_timestamp
+        where cost_sheet_id = ?
+        """,
+        salesTotal,
+        costTotal,
+        costUnit,
+        marginRate,
+        sheetId);
+  }
+
+  private Long workbookIdBySheet(long sheetId) {
+    return jdbcTemplate.queryForObject(
+        "select cost_workbook_id from quote_cost_sheets where cost_sheet_id = ?",
+        Long.class,
+        sheetId);
+  }
+
+  private GridTemplateDto gridTemplate(ResultSet rs, int rowNum) throws SQLException {
+    return new GridTemplateDto(
+        rs.getLong("template_version_id"),
+        rs.getString("template_name"),
+        rs.getString("product_type"),
+        rs.getString("version_no"),
+        rs.getString("status"),
+        rs.getString("visibility"),
+        rs.getObject("owner_user_id", Long.class),
+        rs.getObject("parent_template_version_id", Long.class),
+        rs.getTimestamp("created_at").toLocalDateTime().toString(),
+        rs.getTimestamp("updated_at").toLocalDateTime().toString());
+  }
+
+  private GridTemplateDto gridTemplateById(long templateVersionId) {
+    return jdbcTemplate.queryForObject(
+        """
+        select template_version_id, template_name, product_type, version_no, status, visibility,
+               owner_user_id, parent_template_version_id, created_at, updated_at
+        from quote_cost_grid_template_versions
+        where template_version_id = ?
+        """,
+        this::gridTemplate,
+        templateVersionId);
+  }
+
+  private Long gridWorkbookIdByVersion(long caseId, long quoteVersionId) {
+    List<Long> ids =
+        jdbcTemplate.query(
+            """
+            select grid_workbook_id
+            from quote_cost_grid_workbooks
+            where case_id = ? and quote_version_id = ?
+            """,
+            (rs, rowNum) -> rs.getLong("grid_workbook_id"),
+            caseId,
+            quoteVersionId);
+    return ids.isEmpty() ? null : ids.getFirst();
+  }
+
+  private GridWorkbookHeader gridWorkbookHeader(long workbookId) {
+    return jdbcTemplate.queryForObject(
+        """
+        select grid_workbook_id, case_id, quote_version_id, template_version_id, status, readonly_flag
+        from quote_cost_grid_workbooks
+        where grid_workbook_id = ?
+        """,
+        (rs, rowNum) ->
+            new GridWorkbookHeader(
+                rs.getLong("grid_workbook_id"),
+                rs.getLong("case_id"),
+                rs.getLong("quote_version_id"),
+                rs.getLong("template_version_id"),
+                rs.getString("status"),
+                rs.getBoolean("readonly_flag")),
+        workbookId);
+  }
+
+  private GridWorkbookDto gridWorkbook(long workbookId) {
+    GridWorkbookHeader header = gridWorkbookHeader(workbookId);
+    return new GridWorkbookDto(
+        header.id(),
+        header.caseId(),
+        header.quoteVersionId(),
+        header.templateVersionId(),
+        header.status(),
+        header.readonly(),
+        gridWorkbookSheets(workbookId));
+  }
+
+  private List<GridSheetDto> gridWorkbookSheets(long workbookId) {
+    return jdbcTemplate.query(
+        """
+        select workbook_sheet_id, sheet_name, sheet_role
+        from quote_cost_grid_workbook_sheets
+        where grid_workbook_id = ?
+        order by sort_order, workbook_sheet_id
+        """,
+        (rs, rowNum) -> {
+          long sheetId = rs.getLong("workbook_sheet_id");
+          return new GridSheetDto(
+              sheetId,
+              rs.getString("sheet_name"),
+              rs.getString("sheet_role"),
+              gridWorkbookRows(sheetId),
+              gridWorkbookColumns(sheetId),
+              gridWorkbookCells(sheetId));
+        },
+        workbookId);
+  }
+
+  private List<GridRowDto> gridWorkbookRows(long workbookSheetId) {
+    return jdbcTemplate.query(
+        """
+        select row_key, row_no, label
+        from quote_cost_grid_workbook_rows
+        where workbook_sheet_id = ?
+        order by sort_order, row_no
+        """,
+        (rs, rowNum) ->
+            new GridRowDto(rs.getString("row_key"), rs.getInt("row_no"), rs.getString("label")),
+        workbookSheetId);
+  }
+
+  private List<GridColumnDto> gridWorkbookColumns(long workbookSheetId) {
+    return jdbcTemplate.query(
+        """
+        select column_key, column_ref, label, value_type
+        from quote_cost_grid_workbook_columns
+        where workbook_sheet_id = ?
+        order by sort_order, column_ref
+        """,
+        (rs, rowNum) ->
+            new GridColumnDto(
+                rs.getString("column_key"),
+                rs.getString("column_ref"),
+                rs.getString("label"),
+                rs.getString("value_type")),
+        workbookSheetId);
+  }
+
+  private List<GridCellDto> gridWorkbookCells(long workbookSheetId) {
+    return jdbcTemplate.query(
+        """
+        select workbook_cell_id, row_key, column_key, cell_ref, cell_role, value_type,
+               raw_value, formula_text, calculated_value, error_message, editable, sensitive,
+               overridden
+        from quote_cost_grid_workbook_cells
+        where workbook_sheet_id = ?
+        order by sort_order, cell_ref
+        """,
+        (rs, rowNum) ->
+            new GridCellDto(
+                rs.getLong("workbook_cell_id"),
+                rs.getString("row_key"),
+                rs.getString("column_key"),
+                rs.getString("cell_ref"),
+                rs.getString("cell_role"),
+                rs.getString("value_type"),
+                rs.getString("raw_value"),
+                rs.getString("formula_text"),
+                rs.getString("calculated_value"),
+                rs.getString("error_message"),
+                rs.getBoolean("editable"),
+                rs.getBoolean("sensitive"),
+                rs.getBoolean("overridden")),
+        workbookSheetId);
+  }
+
+  private long createGridWorkbookFromTemplate(
+      long caseId, long quoteVersionId, long templateVersionId, boolean readonly, CurrentUser user) {
+    KeyHolder keyHolder = new GeneratedKeyHolder();
+    jdbcTemplate.update(
+        connection -> {
+          var statement =
+              connection.prepareStatement(
+                  """
+                  insert into quote_cost_grid_workbooks
+                    (case_id, quote_version_id, template_version_id, status, readonly_flag, created_by, updated_by)
+                  values (?, ?, ?, ?, ?, ?, ?)
+                  """,
+                  new String[] {"grid_workbook_id"});
+          statement.setLong(1, caseId);
+          statement.setLong(2, quoteVersionId);
+          statement.setLong(3, templateVersionId);
+          statement.setString(4, readonly ? "HISTORY" : "EDITING");
+          statement.setBoolean(5, readonly);
+          statement.setObject(6, user == null ? null : user.userId());
+          statement.setObject(7, user == null ? null : user.userId());
+          return statement;
+        },
+        keyHolder);
+    long workbookId = keyHolder.getKey().longValue();
+    copyTemplateSheetsToWorkbook(templateVersionId, workbookId);
+    return workbookId;
+  }
+
+  private void copyTemplateSheetsToWorkbook(long templateVersionId, long workbookId) {
+    List<Map<String, Object>> sheets =
+        jdbcTemplate.queryForList(
+            """
+            select template_sheet_id, sheet_name, sheet_role, sort_order
+            from quote_cost_grid_template_sheets
+            where template_version_id = ?
+            order by sort_order, template_sheet_id
+            """,
+            templateVersionId);
+    for (Map<String, Object> sheet : sheets) {
+      long templateSheetId = ((Number) sheet.get("template_sheet_id")).longValue();
+      KeyHolder sheetKey = new GeneratedKeyHolder();
+      jdbcTemplate.update(
+          connection -> {
+            var statement =
+                connection.prepareStatement(
+                    """
+                    insert into quote_cost_grid_workbook_sheets
+                      (grid_workbook_id, sheet_name, sheet_role, sort_order)
+                    values (?, ?, ?, ?)
+                    """,
+                    new String[] {"workbook_sheet_id"});
+            statement.setLong(1, workbookId);
+            statement.setString(2, String.valueOf(sheet.get("sheet_name")));
+            statement.setString(3, String.valueOf(sheet.get("sheet_role")));
+            statement.setInt(4, ((Number) sheet.get("sort_order")).intValue());
+            return statement;
+          },
+          sheetKey);
+      long workbookSheetId = sheetKey.getKey().longValue();
+      copyTemplateRows(templateSheetId, workbookSheetId);
+      copyTemplateColumns(templateSheetId, workbookSheetId);
+      copyTemplateCells(templateSheetId, workbookSheetId);
+    }
+  }
+
+  private void copyTemplateRows(long templateSheetId, long workbookSheetId) {
+    jdbcTemplate.update(
+        """
+        insert into quote_cost_grid_workbook_rows
+          (workbook_sheet_id, row_key, row_no, label, sort_order)
+        select ?, row_key, row_no, label, sort_order
+        from quote_cost_grid_template_rows
+        where template_sheet_id = ?
+        """,
+        workbookSheetId,
+        templateSheetId);
+  }
+
+  private void copyTemplateColumns(long templateSheetId, long workbookSheetId) {
+    jdbcTemplate.update(
+        """
+        insert into quote_cost_grid_workbook_columns
+          (workbook_sheet_id, column_key, column_ref, label, value_type, sort_order)
+        select ?, column_key, column_ref, label, value_type, sort_order
+        from quote_cost_grid_template_columns
+        where template_sheet_id = ?
+        """,
+        workbookSheetId,
+        templateSheetId);
+  }
+
+  private void copyTemplateCells(long templateSheetId, long workbookSheetId) {
+    jdbcTemplate.update(
+        """
+        insert into quote_cost_grid_workbook_cells
+          (workbook_sheet_id, row_key, column_key, cell_ref, cell_role, value_type, raw_value,
+           formula_text, editable, sensitive, sort_order)
+        select ?, row_key, column_key, cell_ref, cell_role, value_type, default_value,
+               formula_text, editable, sensitive, sort_order
+        from quote_cost_grid_template_cells
+        where template_sheet_id = ?
+        """,
+        workbookSheetId,
+        templateSheetId);
+  }
+
+  private void updateGridCell(long workbookId, GridCellUpdateInput cell) {
+    if (cell == null || cell.sheetName() == null || cell.cellRef() == null) {
+      return;
+    }
+    String formula = cell.formulaText() == null || cell.formulaText().isBlank() ? null : cell.formulaText();
+    jdbcTemplate.update(
+        """
+        update quote_cost_grid_workbook_cells
+        set raw_value = ?, formula_text = ?, cell_role = ?, overridden = true
+        where workbook_sheet_id in (
+          select workbook_sheet_id
+          from quote_cost_grid_workbook_sheets
+          where grid_workbook_id = ? and sheet_name = ?
+        )
+          and upper(cell_ref) = upper(?)
+        """,
+        cell.rawValue(),
+        formula,
+        formula == null ? "input" : "formula",
+        workbookId,
+        cell.sheetName(),
+        cell.cellRef());
+  }
+
+  private void recalculateGridWorkbook(long workbookId) {
+    List<GridFormulaEvaluator.CellInput> inputs =
+        jdbcTemplate.query(
+            """
+            select s.sheet_name, c.cell_ref, c.raw_value, c.formula_text
+            from quote_cost_grid_workbook_cells c
+            join quote_cost_grid_workbook_sheets s on s.workbook_sheet_id = c.workbook_sheet_id
+            where s.grid_workbook_id = ?
+            order by s.sort_order, c.sort_order
+            """,
+            (rs, rowNum) ->
+                new GridFormulaEvaluator.CellInput(
+                    rs.getString("sheet_name"),
+                    rs.getString("cell_ref"),
+                    rs.getString("raw_value"),
+                    rs.getString("formula_text")),
+            workbookId);
+    Map<GridFormulaEvaluator.CellKey, GridFormulaEvaluator.CellResult> results =
+        new GridFormulaEvaluator().evaluate(inputs);
+    for (Map.Entry<GridFormulaEvaluator.CellKey, GridFormulaEvaluator.CellResult> entry : results.entrySet()) {
+      jdbcTemplate.update(
+          """
+          update quote_cost_grid_workbook_cells
+          set calculated_value = ?, error_message = ?
+          where workbook_sheet_id in (
+            select workbook_sheet_id
+            from quote_cost_grid_workbook_sheets
+            where grid_workbook_id = ? and sheet_name = ?
+          )
+            and upper(cell_ref) = upper(?)
+          """,
+          entry.getValue().calculatedValue(),
+          entry.getValue().errorMessage(),
+          workbookId,
+          entry.getKey().sheetName(),
+          entry.getKey().cellRef());
+    }
+  }
+
+  private void markCaseGridWorkbooksReadonly(long caseId) {
+    jdbcTemplate.update(
+        """
+        update quote_cost_grid_workbooks
+        set readonly_flag = true, status = 'HISTORY', updated_at = current_timestamp
+        where case_id = ?
+        """,
+        caseId);
+  }
+
+  private void copyLatestGridWorkbook(long sourceVersionId, long caseId, long newVersionId, CurrentUser user) {
+    List<Long> ids =
+        jdbcTemplate.query(
+            "select grid_workbook_id from quote_cost_grid_workbooks where quote_version_id = ? order by grid_workbook_id desc limit 1",
+            (rs, rowNum) -> rs.getLong("grid_workbook_id"),
+            sourceVersionId);
+    if (ids.isEmpty()) {
+      return;
+    }
+    long sourceWorkbookId = ids.getFirst();
+    GridWorkbookHeader source = gridWorkbookHeader(sourceWorkbookId);
+    long targetWorkbookId = createGridWorkbookFromTemplate(caseId, newVersionId, source.templateVersionId(), false, user);
+    copyGridWorkbookValues(sourceWorkbookId, targetWorkbookId);
+    recalculateGridWorkbook(targetWorkbookId);
+  }
+
+  private void copyGridWorkbookValues(long sourceWorkbookId, long targetWorkbookId) {
+    List<Map<String, Object>> sourceCells =
+        jdbcTemplate.queryForList(
+            """
+            select s.sheet_name, c.cell_ref, c.raw_value, c.formula_text, c.cell_role, c.overridden
+            from quote_cost_grid_workbook_cells c
+            join quote_cost_grid_workbook_sheets s on s.workbook_sheet_id = c.workbook_sheet_id
+            where s.grid_workbook_id = ?
+            """,
+            sourceWorkbookId);
+    for (Map<String, Object> cell : sourceCells) {
+      jdbcTemplate.update(
+          """
+          update quote_cost_grid_workbook_cells
+          set raw_value = ?, formula_text = ?, cell_role = ?, overridden = ?
+          where workbook_sheet_id in (
+            select workbook_sheet_id
+            from quote_cost_grid_workbook_sheets
+            where grid_workbook_id = ? and sheet_name = ?
+          )
+            and cell_ref = ?
+          """,
+          cell.get("raw_value"),
+          cell.get("formula_text"),
+          cell.get("cell_role"),
+          cell.get("overridden"),
+          targetWorkbookId,
+          cell.get("sheet_name"),
+          cell.get("cell_ref"));
+    }
+  }
+
+  private long copyGridWorkbookToTemplate(long workbookId, SaveGridTemplateInput input, CurrentUser user) {
+    GridWorkbookHeader workbook = gridWorkbookHeader(workbookId);
+    String name =
+        defaultString(input == null ? null : input.templateName(), "原価計算テンプレート " + workbookId);
+    KeyHolder keyHolder = new GeneratedKeyHolder();
+    jdbcTemplate.update(
+        connection -> {
+          var statement =
+              connection.prepareStatement(
+                  """
+                  insert into quote_cost_grid_template_versions
+                    (template_name, product_type, version_no, status, visibility, parent_template_version_id, owner_user_id)
+                  values (?, ?, 'draft', 'DRAFT', 'PRIVATE', ?, ?)
+                  """,
+                  new String[] {"template_version_id"});
+          statement.setString(1, name);
+          statement.setString(2, input == null ? null : input.productType());
+          statement.setLong(3, workbook.templateVersionId());
+          statement.setObject(4, user == null ? null : user.userId());
+          return statement;
+        },
+        keyHolder);
+    long templateVersionId = keyHolder.getKey().longValue();
+    copyWorkbookSheetsToTemplate(workbookId, templateVersionId);
+    return templateVersionId;
+  }
+
+  private void copyWorkbookSheetsToTemplate(long workbookId, long templateVersionId) {
+    List<Map<String, Object>> sheets =
+        jdbcTemplate.queryForList(
+            """
+            select workbook_sheet_id, sheet_name, sheet_role, sort_order
+            from quote_cost_grid_workbook_sheets
+            where grid_workbook_id = ?
+            order by sort_order, workbook_sheet_id
+            """,
+            workbookId);
+    for (Map<String, Object> sheet : sheets) {
+      long sourceSheetId = ((Number) sheet.get("workbook_sheet_id")).longValue();
+      KeyHolder sheetKey = new GeneratedKeyHolder();
+      jdbcTemplate.update(
+          connection -> {
+            var statement =
+                connection.prepareStatement(
+                    """
+                    insert into quote_cost_grid_template_sheets
+                      (template_version_id, sheet_name, sheet_role, sort_order)
+                    values (?, ?, ?, ?)
+                    """,
+                    new String[] {"template_sheet_id"});
+            statement.setLong(1, templateVersionId);
+            statement.setString(2, String.valueOf(sheet.get("sheet_name")));
+            statement.setString(3, String.valueOf(sheet.get("sheet_role")));
+            statement.setInt(4, ((Number) sheet.get("sort_order")).intValue());
+            return statement;
+          },
+          sheetKey);
+      long targetSheetId = sheetKey.getKey().longValue();
+      jdbcTemplate.update(
+          """
+          insert into quote_cost_grid_template_rows
+            (template_sheet_id, row_key, row_no, label, sort_order)
+          select ?, row_key, row_no, label, sort_order
+          from quote_cost_grid_workbook_rows
+          where workbook_sheet_id = ?
+          """,
+          targetSheetId,
+          sourceSheetId);
+      jdbcTemplate.update(
+          """
+          insert into quote_cost_grid_template_columns
+            (template_sheet_id, column_key, column_ref, label, value_type, sort_order)
+          select ?, column_key, column_ref, label, value_type, sort_order
+          from quote_cost_grid_workbook_columns
+          where workbook_sheet_id = ?
+          """,
+          targetSheetId,
+          sourceSheetId);
+      jdbcTemplate.update(
+          """
+          insert into quote_cost_grid_template_cells
+            (template_sheet_id, row_key, column_key, cell_ref, cell_role, value_type, default_value,
+             formula_text, editable, sensitive, sort_order)
+          select ?, row_key, column_key, cell_ref, cell_role, value_type, raw_value,
+                 formula_text, editable, sensitive, sort_order
+          from quote_cost_grid_workbook_cells
+          where workbook_sheet_id = ?
+          """,
+          targetSheetId,
+          sourceSheetId);
+    }
+  }
+
+  private String firstQuantitySheetName(long workbookId) {
+    List<String> names =
+        jdbcTemplate.query(
+            """
+            select sheet_name
+            from quote_cost_grid_workbook_sheets
+            where grid_workbook_id = ? and sheet_role = 'cost_quantity'
+            order by sort_order
+            limit 1
+            """,
+            (rs, rowNum) -> rs.getString("sheet_name"),
+            workbookId);
+    if (names.isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Quantity sheet not found");
+    }
+    return names.getFirst();
+  }
+
+  private BigDecimal readGridNumber(long workbookId, String sheetName, String cellRef) {
+    String value =
+        jdbcTemplate.queryForObject(
+            """
+            select c.calculated_value
+            from quote_cost_grid_workbook_cells c
+            join quote_cost_grid_workbook_sheets s on s.workbook_sheet_id = c.workbook_sheet_id
+            where s.grid_workbook_id = ? and s.sheet_name = ? and upper(c.cell_ref) = upper(?)
+            """,
+            String.class,
+            workbookId,
+            sheetName,
+            cellRef);
+    return parseDecimal(value);
+  }
+
+  private BigDecimal parseDecimal(String value) {
+    if (value == null || value.isBlank()) {
+      return BigDecimal.ZERO;
+    }
+    return new BigDecimal(value.replace(",", "").replace("¥", "").replace("￥", ""));
+  }
+
+  private Long recommendedSheetId(long workbookId) {
+    List<Long> ids =
+        jdbcTemplate.query(
+            """
+            select cost_sheet_id
+            from quote_cost_sheets
+            where cost_workbook_id = ?
+            order by recommended desc, quantity
+            limit 1
+            """,
+            (rs, rowNum) -> rs.getLong("cost_sheet_id"),
+            workbookId);
+    if (ids.isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Cost sheet not found");
+    }
+    return ids.getFirst();
+  }
+
+  private String costRowColumn(String field) {
+    return switch (field) {
+      case "part" -> "part";
+      case "material" -> "material";
+      case "size" -> "size_text";
+      case "printColor" -> "print_color";
+      case "process" -> "process_name";
+      case "supplier" -> "supplier_name";
+      case "orderQuantity" -> "order_quantity";
+      case "unitCost" -> "unit_cost";
+      case "note" -> "note";
+      default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported cost row field");
+    };
+  }
+
+  private List<String> splitText(String value) {
+    if (value == null || value.isBlank()) {
+      return List.of();
+    }
+    return List.of(value.split("\\|"));
+  }
+
+  private String joinText(List<String> values) {
+    return values == null ? null : String.join("|", values);
   }
 
   private QuoteDocumentPdfData quoteDocumentPdfData(long quoteDocumentId) {
@@ -400,6 +2308,30 @@ class QuoteWorkflowController {
       long fileSize,
       CurrentUser user,
       String remark) {
+    return insertBusinessFile(
+        bizType,
+        bizId,
+        caseId,
+        fileType,
+        fileName,
+        fileSize,
+        "application/pdf",
+        "generated",
+        user,
+        remark);
+  }
+
+  private BusinessFileDto insertBusinessFile(
+      String bizType,
+      String bizId,
+      long caseId,
+      String fileType,
+      String fileName,
+      long fileSize,
+      String mimeType,
+      String storageProvider,
+      CurrentUser user,
+      String remark) {
     KeyHolder keyHolder = new GeneratedKeyHolder();
     jdbcTemplate.update(
         connection -> {
@@ -411,7 +2343,7 @@ class QuoteWorkflowController {
                      mime_type, storage_provider, storage_key, uploaded_by, remark)
                   values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                   """,
-                  Statement.RETURN_GENERATED_KEYS);
+                  new String[] {"id"});
           statement.setString(1, bizType);
           statement.setString(2, bizId);
           statement.setLong(3, caseId);
@@ -419,8 +2351,8 @@ class QuoteWorkflowController {
           statement.setString(5, fileName);
           statement.setString(6, null);
           statement.setLong(7, fileSize);
-          statement.setString(8, "application/pdf");
-          statement.setString(9, "generated");
+          statement.setString(8, mimeType);
+          statement.setString(9, storageProvider);
           statement.setString(10, null);
           statement.setObject(11, user == null ? null : user.userId());
           statement.setString(12, remark);
@@ -590,6 +2522,74 @@ class QuoteWorkflowController {
       String changeSummary,
       String createdAt) {}
 
+  record GridTemplateDto(
+      long templateVersionId,
+      String templateName,
+      String productType,
+      String versionNo,
+      String status,
+      String visibility,
+      Long ownerUserId,
+      Long parentTemplateVersionId,
+      String createdAt,
+      String updatedAt) {}
+
+  record GridWorkbookHeader(
+      long id,
+      long caseId,
+      long quoteVersionId,
+      long templateVersionId,
+      String status,
+      boolean readonly) {}
+
+  record GridWorkbookDto(
+      long id,
+      long caseId,
+      long quoteVersionId,
+      long templateVersionId,
+      String status,
+      boolean readonly,
+      List<GridSheetDto> sheets) {}
+
+  record GridSheetDto(
+      long id,
+      String sheetName,
+      String sheetRole,
+      List<GridRowDto> rows,
+      List<GridColumnDto> columns,
+      List<GridCellDto> cells) {}
+
+  record GridRowDto(String rowKey, int rowNo, String label) {}
+
+  record GridColumnDto(String columnKey, String columnRef, String label, String valueType) {}
+
+  record GridCellDto(
+      long id,
+      String rowKey,
+      String columnKey,
+      String cellRef,
+      String cellRole,
+      String valueType,
+      String rawValue,
+      String formulaText,
+      String calculatedValue,
+      String errorMessage,
+      boolean editable,
+      boolean sensitive,
+      boolean overridden) {}
+
+  record CreateQuoteVersionInput(Long sourceVersionId, String versionNo, String changeSummary) {}
+
+  record CreateGridWorkbookInput(Long templateVersionId) {}
+
+  record UpdateGridCellsInput(List<GridCellUpdateInput> cells) {}
+
+  record GridCellUpdateInput(String sheetName, String cellRef, String rawValue, String formulaText) {}
+
+  record SaveGridTemplateInput(String templateName, String productType) {}
+
+  record GenerateGridQuoteDocumentInput(String sheetName) {}
+
   record QuantityTierDto(
       long quantityTierId, int quantity, BigDecimal unitPrice, BigDecimal amount, String previousDiffRate) {}
 
@@ -607,9 +2607,111 @@ class QuoteWorkflowController {
       String confirmationToken,
       String remark) {}
 
+  record QuoteDocumentDraftDto(
+      Long id,
+      long caseId,
+      Long quoteVersionId,
+      Long quoteDocumentId,
+      String quoteNo,
+      String status,
+      String quoteDate,
+      String validUntilText,
+      String deliveryDateText,
+      String deliveryPlaceText,
+      String paymentTermsText,
+      String taxNoteText,
+      String displayProductName,
+      String bodySpecText,
+      String backingSpecText,
+      String assemblyMethodText,
+      String remarks,
+      List<QuoteLineDto> lines,
+      QuoteRecipientDto recipient,
+      List<QuoteSendHistoryDto> sendHistory) {}
+
+  record QuoteLineDto(
+      Long id,
+      Long sourceSheetId,
+      Boolean enabled,
+      String spec,
+      Integer quantity,
+      BigDecimal unitPrice,
+      BigDecimal amount) {}
+
+  record QuoteRecipientDto(String name, String email, String department) {}
+
+  record QuoteSendHistoryDto(
+      Long id,
+      String sentAt,
+      String recipientName,
+      String recipientEmail,
+      String attachmentType,
+      String sentBy,
+      String sendMethod) {}
+
+  record SendQuoteInput(String attachmentType, String recipientName, String recipientEmail) {}
+
   record FeedbackDto(long feedbackId, String decision, String comment, String registeredAt) {}
 
   record QuoteFeedbackInput(Long caseId, Long quoteDocumentId, String decision, String comment) {}
+
+  record CostTemplateDto(
+      long id,
+      String name,
+      String productType,
+      boolean isDefault,
+      String status) {}
+
+  record CaseCostWorkbookDto(
+      long id,
+      long caseId,
+      long templateId,
+      String status,
+      List<CostSheetDto> sheets) {}
+
+  record CostSheetDto(
+      long id,
+      String sheetName,
+      int quantity,
+      String status,
+      boolean recommended,
+      CostSheetSummaryDto summary,
+      List<CostRowDto> rows,
+      List<String> packaging,
+      List<String> patternBreakdown,
+      CalculationCheckDto calculationCheck) {}
+
+  record CostSheetSummaryDto(
+      BigDecimal unitPrice,
+      BigDecimal salesTotal,
+      BigDecimal costTotal,
+      BigDecimal costUnit,
+      BigDecimal marginRate) {}
+
+  record CostRowDto(
+      long id,
+      String part,
+      String material,
+      String size,
+      String printColor,
+      String process,
+      String supplier,
+      BigDecimal orderQuantity,
+      BigDecimal unitCost,
+      BigDecimal amount,
+      String note) {}
+
+  record CalculationCheckDto(String status, String message) {}
+
+  record ParseCostWorkbookInput(Long templateId) {}
+
+  record ExportCostWorkbookInput(Long sheetId) {}
+
+  record CopyCostSheetInput(Long sourceSheetId) {}
+
+  record UpdateCostCellInput(String field, Object value) {}
+
+  record GenerateQuoteDocumentInput(Long caseId, Long sheetId) {}
 
   record QuoteDocumentPdfData(
       long quoteDocumentId,

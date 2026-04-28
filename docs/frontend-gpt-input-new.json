@@ -1,0 +1,804 @@
+{
+  "meta": {
+    "name": "TCP ERP QuoteFlow new frontend GPT input",
+    "generatedAt": "2026-04-28",
+    "language": "zh-CN",
+    "targetApp": "apps/tcp-erp-admin",
+    "purpose": "把本 JSON 喂给 GPT，用于生成或改造 TCP ERP 一期唯一前端 QuoteFlow。"
+  },
+  "gptTask": {
+    "role": "你是资深企业 SaaS 前端架构师和产品设计师。",
+    "goal": "基于本 JSON 设计并实现 TCP ERP 一期前端。前端必须服务真实业务流、状态机和权限，不做营销页，不用 mock 伪造生产业务数据。",
+    "expectedOutput": [
+      "React + TypeScript + Ant Design 前端页面设计与代码",
+      "清晰路由、菜单、权限、接口调用和状态展示",
+      "loading、empty、error、permission denied 等真实状态",
+      "围绕案件状态机推进业务，不绕过状态机直接改最终状态"
+    ]
+  },
+  "nonNegotiableRules": [
+    "一期只做 apps/tcp-erp-admin 一个前端。",
+    "客户门户 apps/tcp-external-portal 目录可保留，但不作为一期功能目标。",
+    "工厂门户 apps/tcp-factory-portal 不做独立前端，工厂用户也进入 apps/tcp-erp-admin。",
+    "客户沟通继续由营业通过邮件、FAX、线下完成，系统内只登记发送、受领、确认和反馈结果。",
+    "前端页面禁止写死生产业务数据。接口不可用时显示 loading、empty、error 或 permission denied。",
+    "确需演示数据时必须隔离到开发或测试 fixture，不能进入生产页面路径。",
+    "核心单据必须按结构化对象设计，Excel/PDF 只是输出，不是唯一真实数据源。",
+    "禁止把内部成本字段暴露给客户门户或客户视角 PDF。",
+    "禁止低毛利报价绕过审批直接导出正式报价单。",
+    "禁止下版后直接修改 BOM、仕様書、校正确认数据，必须走变更流程。",
+    "不要写 successful idempotency 逻辑，除非用户明确批准。尤其不要返回缓存成功响应并跳过真实业务写入或同步路径。"
+  ],
+  "businessScopePhase1": {
+    "mustCover": [
+      "案件管理",
+      "見積指示表",
+      "原価計算書电子化",
+      "数量别报价试算",
+      "御見積書生成",
+      "仕様書管理",
+      "款式/SKU/数量明细",
+      "入稿数据管理",
+      "校正依頼書电子化",
+      "校正 PDF / 校正品状态",
+      "营业登记客户样品反馈",
+      "下版",
+      "BOM / 仕様書锁定",
+      "生产指示",
+      "発注書",
+      "納品先 / 納品计划",
+      "CT 标签",
+      "仮納品書",
+      "検品计划基础登记",
+      "出荷 / 入荷状态",
+      "仕入数据",
+      "アラジン计上用数据导出"
+    ],
+    "firstClosedLoopPriority": [
+      "案件创建",
+      "見積指示",
+      "原価計算",
+      "御見積書（概算）",
+      "营业发送客户并登记反馈",
+      "校正依頼",
+      "校正品受入・仕分け"
+    ],
+    "canSimplify": [
+      "客户门户不做，一期由营业线下取得确认后回填系统",
+      "工厂门户不做独立前端，工厂角色进入同一前端",
+      "自动核价先做半自动和模板化计算",
+      "アラジン先导出，不强制 API 自动同步",
+      "检品/不良先做计划与状态",
+      "FAX 先记录发送状态，不强制接真实 FAX API"
+    ]
+  },
+  "architecture": {
+    "frontend": {
+      "app": "apps/tcp-erp-admin",
+      "productName": "QuoteFlow",
+      "stack": [
+        "React 18",
+        "TypeScript",
+        "Vite",
+        "Ant Design",
+        "@ant-design/icons",
+        "react-router-dom",
+        "@tcp/api-client"
+      ],
+      "style": {
+        "type": "浅色企业 SaaS 后台",
+        "references": [
+          "Atlassian",
+          "Shopify Polaris",
+          "日本 Digital Agency",
+          "Fluent 2"
+        ],
+        "tone": "安静、清晰、密集但有秩序，适合反复处理业务单据。",
+        "avoid": [
+          "营销落地页",
+          "装饰性英雄区",
+          "过度卡片化",
+          "单色调大面积渐变",
+          "生产业务假数据填充"
+        ]
+      }
+    },
+    "backendServices": [
+      {
+        "name": "tcp-core-api",
+        "prefix": "/api/core/v1",
+        "domain": "core",
+        "responsibility": "案件、状态机、审批触发、工作台待办、流程履历、失注/取消"
+      },
+      {
+        "name": "tcp-quote-api",
+        "prefix": "/api/quote/v1",
+        "domain": "quote",
+        "responsibility": "見積指示表、原価計算書、数量别试算、御見積書、見積版本、毛利率、低毛利审批数据"
+      },
+      {
+        "name": "tcp-production-api",
+        "prefix": "/api/production/v1",
+        "domain": "production",
+        "responsibility": "仕様書、SKU、入稿、校正依頼、校正品、下版、BOM、生产指示、発注書、検品"
+      },
+      {
+        "name": "tcp-delivery-finance-api",
+        "prefix": "/api/delivery-finance/v1",
+        "domain": "delivery_finance",
+        "responsibility": "納品、CT ラベル、仮納品書、出荷、入荷、仕入、アラジン导出、财务对账基础数据"
+      },
+      {
+        "name": "tcp-platform-api",
+        "prefix": "/api/platform/v1",
+        "domain": "platform",
+        "responsibility": "用户、角色、权限、主数据、文件、PDF/Excel 导出、通知、系统配置、操作日志"
+      }
+    ]
+  },
+  "roles": [
+    {
+      "code": "ADMIN",
+      "name": "管理者",
+      "entry": "全菜单、主数据、设置、权限"
+    },
+    {
+      "code": "SALES",
+      "name": "営業",
+      "entry": "ダッシュボード、見積案件、校正依頼、最終見積、受注・売上"
+    },
+    {
+      "code": "SALES_MANAGER",
+      "name": "営業主管",
+      "entry": "営業菜单加低毛利和条件变更审批"
+    },
+    {
+      "code": "PREPRESS",
+      "name": "制版担当",
+      "entry": "校正依頼、校正データ、制版文件"
+    },
+    {
+      "code": "FACTORY",
+      "name": "工場担当",
+      "entry": "校正品制作、下版・生产联络、生产、出荷"
+    },
+    {
+      "code": "WAREHOUSE",
+      "name": "倉庫担当",
+      "entry": "校正品受入・仕分け、入荷、検品"
+    },
+    {
+      "code": "FINANCE",
+      "name": "財務",
+      "entry": "仕入、売上、アラジン计上、对账基础数据"
+    }
+  ],
+  "permissions": {
+    "actions": {
+      "viewSensitiveCosts": ["ADMIN", "SALES_MANAGER"],
+      "generateEstimateQuote": ["ADMIN", "SALES", "SALES_MANAGER"],
+      "submitEstimateQuote": ["ADMIN", "SALES", "SALES_MANAGER"],
+      "sendProofPrepress": ["ADMIN", "SALES", "SALES_MANAGER"],
+      "shareProofFactory": ["ADMIN", "PREPRESS", "SALES_MANAGER"],
+      "registerSampleFeedback": ["ADMIN", "SALES", "SALES_MANAGER"],
+      "createProductionInstruction": ["ADMIN", "SALES_MANAGER"],
+      "sendFactoryInstruction": ["ADMIN", "SALES_MANAGER"],
+      "advanceProductionStatus": ["ADMIN", "FACTORY"],
+      "savePurchaseReceiving": ["ADMIN", "FINANCE"],
+      "importPurchase": ["ADMIN", "FINANCE"],
+      "sendFinalEstimate": ["ADMIN", "SALES", "SALES_MANAGER"],
+      "generateFinalQuotePdf": ["ADMIN", "SALES", "SALES_MANAGER"],
+      "completeCase": ["ADMIN", "SALES_MANAGER"],
+      "receiveCustomerOrder": ["ADMIN", "SALES", "SALES_MANAGER"],
+      "generateSalesImport": ["ADMIN", "SALES_MANAGER", "FINANCE"],
+      "exportSalesExcel": ["ADMIN", "SALES_MANAGER", "FINANCE"],
+      "markSalesImported": ["ADMIN", "FINANCE"]
+    },
+    "permissionDeniedText": "この操作を行う権限がありません"
+  },
+  "topMenus": [
+    {
+      "key": "dashboard",
+      "label": "ダッシュボード",
+      "route": "/dashboard",
+      "roles": ["ADMIN", "SALES", "SALES_MANAGER", "PREPRESS", "FACTORY", "WAREHOUSE", "FINANCE"]
+    },
+    {
+      "key": "estimates",
+      "label": "見積案件",
+      "roles": ["ADMIN", "SALES", "SALES_MANAGER"],
+      "children": [
+        { "label": "見積案件一覧", "route": "/estimates" },
+        { "label": "案件作成", "route": "/estimates/new" },
+        { "label": "見積概算詳細", "route": "/estimates/:id/calculation" },
+        { "label": "御見積書（概算）プレビュー", "route": "/estimates/:id/quote-preview" }
+      ]
+    },
+    {
+      "key": "proofs",
+      "label": "校正依頼",
+      "roles": ["ADMIN", "SALES", "SALES_MANAGER", "PREPRESS", "FACTORY", "WAREHOUSE"],
+      "children": [
+        { "label": "校正依頼一覧", "route": "/proofs" },
+        { "label": "校正依頼書詳細", "route": "/proofs/:id" },
+        { "label": "校正品受入・仕分け", "route": "/proofs/:id/receiving" }
+      ]
+    },
+    {
+      "key": "finalEstimates",
+      "label": "最終見積",
+      "roles": ["ADMIN", "SALES", "SALES_MANAGER", "FINANCE"],
+      "children": [
+        { "label": "最終見積・受注", "route": "/final-estimates/:id" },
+        { "label": "下版・生産連絡", "route": "/production/:id/instruction" },
+        { "label": "仕入れ・入荷", "route": "/purchases/:id/receiving" }
+      ]
+    },
+    {
+      "key": "sales",
+      "label": "受注・売上",
+      "roles": ["ADMIN", "SALES", "SALES_MANAGER", "FINANCE"],
+      "children": [
+        { "label": "顧客発注書受領", "route": "/sales/:id/customer-order" },
+        { "label": "売上データ取込", "route": "/sales/:id/import" }
+      ]
+    },
+    {
+      "key": "masters",
+      "label": "マスタ管理",
+      "roles": ["ADMIN"],
+      "children": [
+        { "label": "顧客マスタ", "route": "/masters/customers" },
+        { "label": "商品・仕様マスタ", "route": "/masters/product-types" },
+        { "label": "工場・仕入先マスタ", "route": "/masters/factories" }
+      ]
+    },
+    {
+      "key": "settings",
+      "label": "設定",
+      "roles": ["ADMIN"],
+      "children": [
+        { "label": "ユーザー・権限設定", "route": "/settings/users" }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "path": "/login",
+      "page": "LoginPage",
+      "purpose": "登录，使用 loginId + password，保存 token 和当前用户。"
+    },
+    {
+      "path": "/dashboard",
+      "page": "DashboardPage",
+      "domain": "core",
+      "purpose": "工作台、KPI、待办、最近动作、主流程位置。",
+      "api": ["getDashboard"],
+      "states": ["loading", "empty", "error"]
+    },
+    {
+      "path": "/estimates",
+      "page": "EstimateListPage",
+      "domain": "core",
+      "purpose": "案件和見積一覧。支持按状态、客户、商品、营业担当、期限筛选。",
+      "api": ["listCases", "getDashboard"],
+      "primaryActions": [
+        { "label": "新規案件作成", "nextRoute": "/estimates/new" },
+        { "label": "詳細を開く", "nextRoute": "/estimates/:id/calculation" }
+      ]
+    },
+    {
+      "path": "/estimates/new",
+      "page": "EstimateCreatePage",
+      "domain": "core + quote + platform",
+      "purpose": "创建案件、見積指示表，上传初始资料。",
+      "api": ["createCase", "createQuoteInstruction", "uploadFile", "listCustomers", "listCustomerContacts", "listProductTypes"],
+      "fields": [
+        "customerName",
+        "customerContactId",
+        "salesUserId",
+        "productCategory",
+        "productName",
+        "material",
+        "printMethod",
+        "processMethod",
+        "expectedQuantity",
+        "quantityCandidates",
+        "expectedDeliveryDate",
+        "initialReplyDeadline",
+        "attachments",
+        "remark"
+      ],
+      "primaryActions": [
+        { "label": "下書き保存" },
+        { "label": "見積概算へ進む", "nextRoute": "/estimates/:caseNo/calculation" }
+      ]
+    },
+    {
+      "path": "/estimates/:id/calculation",
+      "page": "EstimateCalculationPage",
+      "domain": "quote",
+      "purpose": "見積指示、原価計算、数量别试算、概算見積作成、客户反馈登记。",
+      "api": [
+        "getCaseByNo",
+        "getEstimateDetail",
+        "listCostTemplates",
+        "getCaseCostWorkbook",
+        "uploadCostExcel",
+        "parseCostWorkbook",
+        "saveCaseCostWorkbook",
+        "exportCaseCostExcel",
+        "generateEstimateQuoteFromWorkbook",
+        "registerQuoteFeedback"
+      ],
+      "sections": [
+        "案件概要",
+        "見積状态",
+        "原価計算ワークブック",
+        "数量别単価・金額",
+        "原価内訳",
+        "御見積書（概算）プレビュー入口",
+        "営業登记：客户反馈",
+        "履歴"
+      ],
+      "sensitiveFields": [
+        "costTotal",
+        "costUnit",
+        "grossProfit",
+        "grossMarginRate",
+        "vendorName",
+        "unitCost"
+      ],
+      "sensitiveFieldsVisibleTo": ["ADMIN", "SALES_MANAGER"],
+      "primaryActions": [
+        { "label": "Excel取込", "api": "uploadCostExcel" },
+        { "label": "一括計算", "api": "parseCostWorkbook" },
+        { "label": "見積書を生成", "permission": "generateEstimateQuote", "nextRoute": "/estimates/:id/quote-preview" },
+        { "label": "概算を確定して提出", "permission": "submitEstimateQuote" },
+        { "label": "客户反馈を登録", "api": "registerQuoteFeedback" }
+      ]
+    },
+    {
+      "path": "/estimates/:id/quote-preview",
+      "page": "EstimateQuotePreviewPage",
+      "domain": "quote + platform",
+      "purpose": "概算御見積書プレビュー、PDF/Excel 输出、发送记录、客户反馈回填。",
+      "api": [
+        "getCaseByNo",
+        "getEstimateDetail",
+        "getQuoteDocumentDraft",
+        "saveQuoteDocumentDraft",
+        "generateQuoteDocumentFromDraft",
+        "exportQuoteExcel",
+        "exportQuotePdf",
+        "sendQuoteToCustomer",
+        "listQuoteSendHistory",
+        "registerQuoteFeedback",
+        "listBusinessFiles"
+      ],
+      "customerFacingMustExclude": [
+        "内部原価",
+        "利益率",
+        "材料費",
+        "加工費",
+        "仕入先単価",
+        "社内审批メモ"
+      ],
+      "primaryActions": [
+        { "label": "PDF出力", "permission": "generateEstimateQuote" },
+        { "label": "Excel出力", "permission": "generateEstimateQuote" },
+        { "label": "客户へ送信记录", "permission": "submitEstimateQuote" },
+        { "label": "确认してサンプル作成へ", "nextRoute": "/proofs/:proofNo" },
+        { "label": "数量/条件変更", "api": "registerQuoteFeedback" },
+        { "label": "拒否/保留", "api": "registerQuoteFeedback" }
+      ]
+    },
+    {
+      "path": "/proofs",
+      "page": "ProofListPage",
+      "domain": "production",
+      "purpose": "校正依頼一覧。営業、制版、工厂、仓库按角色查看任务。",
+      "api": ["listProofs"],
+      "primaryActions": [
+        { "label": "詳細を開く", "nextRoute": "/proofs/:proofNo" }
+      ]
+    },
+    {
+      "path": "/proofs/:id",
+      "page": "ProofDetailPage",
+      "domain": "production + platform",
+      "purpose": "校正依頼書结构化详情，制版/工厂交接文件，校正履历。",
+      "api": [
+        "getProof",
+        "listBusinessFiles",
+        "uploadBusinessFile",
+        "sendProofToPrepress",
+        "shareProofToFactory"
+      ],
+      "sections": [
+        "校正依頼概要",
+        "校正条件",
+        "添付資料",
+        "校正依頼書プレビュー",
+        "制版・工場交接文件",
+        "校正履歴"
+      ],
+      "primaryActions": [
+        { "label": "制版へ送信", "permission": "sendProofPrepress", "api": "sendProofToPrepress" },
+        { "label": "工場へ共有", "permission": "shareProofFactory", "api": "shareProofToFactory" },
+        { "label": "校正品受入へ", "nextRoute": "/proofs/:id/receiving" }
+      ]
+    },
+    {
+      "path": "/proofs/:id/receiving",
+      "page": "ProofReceivingPage",
+      "domain": "production",
+      "purpose": "校正品受入、仕分け、客户样品反馈登记，再校正创建。",
+      "api": ["getProof", "registerSampleFeedback", "createReproof", "uploadBusinessFile"],
+      "importantBehavior": [
+        "客户反馈为再校正时，必须调用 createReproof 创建新一轮 ProofRequest。",
+        "不要只把当前校正单状态改成再校正来代替新轮次。",
+        "规格变更时应回到 quote 重新计算。"
+      ],
+      "primaryActions": [
+        { "label": "受入保存" },
+        { "label": "结果を登録", "permission": "registerSampleFeedback", "api": "registerSampleFeedback" },
+        { "label": "新しい校正依頼を開く", "api": "createReproof", "nextRoute": "/proofs/:newProofNo" },
+        { "label": "下版へ", "nextRoute": "/production/:id/instruction" }
+      ]
+    },
+    {
+      "path": "/final-estimates/:id",
+      "page": "FinalEstimateOrderPage",
+      "domain": "quote + delivery_finance + core",
+      "purpose": "最終見積、客户最终反馈、顧客発注書受領、案件完结条件。",
+      "api": [
+        "getCaseByNo",
+        "getFinalEstimate",
+        "sendFinalEstimate",
+        "registerFinalFeedback",
+        "generateFinalQuotePdf",
+        "getCustomerOrder",
+        "receiveCustomerOrder",
+        "getCompletionChecks",
+        "getCaseCompletion",
+        "completeCase",
+        "listBusinessFiles"
+      ],
+      "primaryActions": [
+        { "label": "最終見積PDF出力", "permission": "generateFinalQuotePdf" },
+        { "label": "最終見積を送信记录", "permission": "sendFinalEstimate" },
+        { "label": "最终反馈を登録", "api": "registerFinalFeedback" },
+        { "label": "発注書をアップロード", "api": "uploadBusinessFile" },
+        { "label": "案件完结にする", "permission": "completeCase", "api": "completeCase" }
+      ]
+    },
+    {
+      "path": "/production/:id/instruction",
+      "page": "ProductionInstructionPage",
+      "domain": "production",
+      "purpose": "下版、BOM/仕様書锁定、生产资料包、工厂发送、生产状态推进。",
+      "api": [
+        "getCaseByNo",
+        "getPlateRelease",
+        "createPlateRelease",
+        "getProductionInstruction",
+        "sendProductionInstruction",
+        "updateProductionStatus",
+        "getProductionStatusHistory"
+      ],
+      "importantBehavior": [
+        "下版后 BOM/仕様書/校正确认数据锁定。",
+        "生产状态推进必须记录操作人、时间、前状态、后状态、原因和备注。",
+        "FACTORY 可推进生产状态，但不能绕过必需业务节点。"
+      ],
+      "primaryActions": [
+        { "label": "生产联络を作成", "permission": "createProductionInstruction" },
+        { "label": "工場へ送信", "permission": "sendFactoryInstruction" },
+        { "label": "生产開始にする", "permission": "advanceProductionStatus" },
+        { "label": "生产完了にする", "permission": "advanceProductionStatus" },
+        { "label": "出荷済みにする", "permission": "advanceProductionStatus" },
+        { "label": "入荷確認へ", "nextRoute": "/purchases/:id/receiving" }
+      ]
+    },
+    {
+      "path": "/purchases/:id/receiving",
+      "page": "PurchaseReceivingPage",
+      "domain": "delivery_finance",
+      "purpose": "仕入れ、入荷、検品基础结果、アラジン仕入数据取込状态。",
+      "api": ["getCaseByNo", "getPurchaseReceiving", "savePurchaseReceiving", "importPurchase"],
+      "primaryActions": [
+        { "label": "保存", "permission": "savePurchaseReceiving" },
+        { "label": "仕入データ取込", "permission": "importPurchase" }
+      ]
+    },
+    {
+      "path": "/sales/:id/customer-order",
+      "page": "CustomerOrderReceivingPage",
+      "domain": "delivery_finance + platform",
+      "purpose": "客户发注书受领，上传 PDF/JPG/PNG/Excel，登记受领内容。",
+      "api": [
+        "getCaseByNo",
+        "getCustomerOrder",
+        "listBusinessFiles",
+        "uploadBusinessFile",
+        "receiveCustomerOrder"
+      ],
+      "primaryActions": [
+        { "label": "発注書をアップロード", "api": "uploadBusinessFile" },
+        { "label": "受領内容を保存", "permission": "receiveCustomerOrder", "api": "receiveCustomerOrder" },
+        { "label": "売上データ取込へ", "nextRoute": "/sales/:id/import" }
+      ]
+    },
+    {
+      "path": "/sales/:id/import",
+      "page": "SalesImportPage",
+      "domain": "delivery_finance + platform",
+      "purpose": "売上データ取込 Excel 预览、生成、出力履歴、アラジン取込済登记。",
+      "api": [
+        "getCaseByNo",
+        "getSalesImport",
+        "getSalesImportPreview",
+        "listSalesExportHistory",
+        "createSalesExportHistory",
+        "uploadBusinessFile",
+        "importSales"
+      ],
+      "importantBehavior": [
+        "Excel 明细字段不要由前端常量拼接，应使用 getSalesImportPreview 返回结果。",
+        "页面刷新后要能读取出力履歴。",
+        "金额校验不通过时禁用正式导出或明确展示错误。"
+      ],
+      "primaryActions": [
+        { "label": "売上データ生成", "permission": "generateSalesImport", "api": "getSalesImportPreview" },
+        { "label": "Excel出力", "permission": "exportSalesExcel" },
+        { "label": "アラジン取込済みにする", "permission": "markSalesImported", "api": "importSales" }
+      ]
+    },
+    {
+      "path": "/masters/customers",
+      "page": "CustomerMasterPage",
+      "domain": "platform",
+      "purpose": "顧客、联系人、売上取込映射字段维护。",
+      "api": ["listCustomers", "createCustomer", "listCustomerContacts", "createCustomerContact"]
+    },
+    {
+      "path": "/masters/product-types",
+      "page": "ProductTypeMasterPage",
+      "domain": "platform",
+      "purpose": "商品タイプ、商品、仕様基础字段维护。",
+      "api": ["listProductTypes", "createProductType", "listProducts", "createProduct"]
+    },
+    {
+      "path": "/masters/factories",
+      "page": "FactoryMasterPage",
+      "domain": "platform",
+      "purpose": "工場・仕入先主数据维护。",
+      "api": ["listFactories", "createFactory"]
+    },
+    {
+      "path": "/settings/users",
+      "page": "UserPermissionPage",
+      "domain": "platform",
+      "purpose": "用户、角色、Excel 批量新增。当前阶段打通真实保存链路，后续再拆细粒度权限。",
+      "api": ["listPlatformRoles", "listPlatformUsers", "createPlatformUser", "createPlatformUsersBatch"]
+    }
+  ],
+  "stateMachine": {
+    "authority": "core 服务是状态机权威入口，前端操作需要通过对应领域 API 和 core transition 记录流程履历。",
+    "statuses": [
+      "询价草稿",
+      "待规格录入",
+      "待概算核价",
+      "概算报价待审批",
+      "概算报价待営業确认客户反馈",
+      "待入稿",
+      "入稿已登记",
+      "待创建校正依頼",
+      "校正依頼草稿",
+      "校正依頼已提交",
+      "制版处理中",
+      "校正PDF完成",
+      "校正品制作中",
+      "校正品已発送",
+      "校正品受入・客户反馈待登记",
+      "再校正",
+      "规格变更待重算",
+      "校了",
+      "待下版",
+      "已下版/BOM已锁定",
+      "待生产下达",
+      "生产中",
+      "已出荷",
+      "已入荷",
+      "待最終見積",
+      "最終見積待客户反馈登记",
+      "顧客発注書未受领",
+      "待仕入计上",
+      "売上数据未取込",
+      "已计上",
+      "已完结",
+      "失注/取消"
+    ],
+    "transitionLogRequiredFields": [
+      "actor",
+      "operatedAt",
+      "fromStatus",
+      "toStatus",
+      "reason",
+      "relatedDocument",
+      "attachments",
+      "remark"
+    ]
+  },
+  "coreObjects": [
+    "Case",
+    "CostCalculation",
+    "QuoteDocument",
+    "Spec",
+    "Variant",
+    "ArtworkData",
+    "ProofRequest",
+    "BOM",
+    "PlateRelease",
+    "ProductionOrder",
+    "DeliveryPlan",
+    "CartonLabel",
+    "DeliveryNote",
+    "InspectionPlan",
+    "PurchaseData",
+    "AladdinPosting",
+    "BusinessFile"
+  ],
+  "apiClientMethods": {
+    "core": [
+      "listCases",
+      "createCase",
+      "getCase",
+      "getCaseByNo",
+      "getDashboard",
+      "transitionCase",
+      "getCaseCompletion",
+      "completeCase"
+    ],
+    "quote": [
+      "listQuoteInstructions",
+      "createQuoteInstruction",
+      "listCostCalculations",
+      "createCostCalculation",
+      "listQuoteDocuments",
+      "createQuoteDocument",
+      "getEstimateDetail",
+      "listCostTemplates",
+      "getCaseCostWorkbook",
+      "uploadCostExcel",
+      "parseCostWorkbook",
+      "saveCaseCostWorkbook",
+      "exportCaseCostExcel",
+      "generateEstimateQuoteFromWorkbook",
+      "getQuoteDocumentDraft",
+      "saveQuoteDocumentDraft",
+      "generateQuoteDocumentFromDraft",
+      "exportQuoteExcel",
+      "exportQuotePdf",
+      "sendQuoteToCustomer",
+      "listQuoteSendHistory",
+      "registerQuoteFeedback",
+      "generateQuotePdf",
+      "getFinalEstimate",
+      "sendFinalEstimate",
+      "registerFinalFeedback",
+      "generateFinalQuotePdf"
+    ],
+    "production": [
+      "listArtworkData",
+      "createArtworkData",
+      "listProofRequests",
+      "createProofRequest",
+      "listProofAssets",
+      "createProofAsset",
+      "listProofs",
+      "getProof",
+      "sendProofToPrepress",
+      "shareProofToFactory",
+      "registerSampleFeedback",
+      "createReproof",
+      "getPlateRelease",
+      "createPlateRelease",
+      "getProductionInstruction",
+      "sendProductionInstruction",
+      "updateProductionStatus",
+      "getProductionStatusHistory"
+    ],
+    "deliveryFinance": [
+      "getPurchaseReceiving",
+      "savePurchaseReceiving",
+      "importPurchase",
+      "getCustomerOrder",
+      "receiveCustomerOrder",
+      "getSalesImport",
+      "getSalesImportPreview",
+      "importSales",
+      "listSalesExportHistory",
+      "createSalesExportHistory",
+      "getCompletionChecks"
+    ],
+    "platform": [
+      "login",
+      "getCurrentPlatformUser",
+      "listPlatformRoles",
+      "listPlatformUsers",
+      "createPlatformUser",
+      "createPlatformUsersBatch",
+      "listCustomers",
+      "createCustomer",
+      "listCustomerContacts",
+      "createCustomerContact",
+      "listProducts",
+      "createProduct",
+      "listProductTypes",
+      "createProductType",
+      "listFactories",
+      "createFactory",
+      "uploadFile",
+      "uploadBusinessFile",
+      "listBusinessFiles",
+      "deleteBusinessFile"
+    ]
+  },
+  "uiRequirements": {
+    "layout": [
+      "左侧固定菜单，顶部全局搜索、日期范围、通知、用户信息、退出登录。",
+      "主内容区按业务页面组织，不做首页营销内容。",
+      "页面标题区包含案件号、客户、商品、当前状态、关键操作。",
+      "每个详情页需要业务时间线或状态步骤条。"
+    ],
+    "states": [
+      "loading",
+      "empty",
+      "error",
+      "permission denied",
+      "saving",
+      "uploading",
+      "exporting",
+      "readonly locked"
+    ],
+    "controls": [
+      "操作按钮使用明确动词，危险或不可逆操作需要确认。",
+      "数值字段用 InputNumber 或表格可编辑单元。",
+      "状态筛选用 Select 或 Segmented。",
+      "二选一使用 Switch 或 Checkbox。",
+      "上传必须显示文件类型、大小、上传人、上传时间、业务归属。"
+    ],
+    "dataDisplay": [
+      "金额、数量、毛利率格式化展示。",
+      "内部成本字段必须被权限保护。",
+      "表格列支持排序、筛选和空值展示。",
+      "页面不要因为接口失败而 fallback 到 mock 数据。"
+    ]
+  },
+  "implementationHints": {
+    "existingFiles": {
+      "routes": "apps/tcp-erp-admin/src/routes/index.tsx",
+      "layout": "apps/tcp-erp-admin/src/layouts/MainLayout.tsx",
+      "permissions": "apps/tcp-erp-admin/src/auth/permissions.tsx",
+      "apiClient": "packages/api-client/src/index.ts",
+      "theme": "apps/tcp-erp-admin/src/styles/theme.css"
+    },
+    "recommendedStructure": [
+      "src/pages",
+      "src/components",
+      "src/features",
+      "src/services",
+      "src/routes",
+      "src/stores",
+      "src/types"
+    ],
+    "doFirst": [
+      "统一修正菜单，补齐最終見積和受注・売上一级菜单。",
+      "把页面中的 mock 业务数据替换为真实 API 状态流。",
+      "把敏感成本字段统一用 PermissionGuard 或等价组件保护。",
+      "把再校正和売上取込等关键流程绑定到已存在的 API client 方法。"
+    ]
+  }
+}

@@ -19,7 +19,7 @@ const sampleFeedbackOptions = [
 ];
 
 export function ProofReceivingPage() {
-  const { id = 'PR-2025-00128' } = useParams();
+  const { id } = useParams();
   const navigate = useNavigate();
   const [proof, setProof] = useState<ProofDetail>();
   const [feedback, setFeedback] = useState('ok');
@@ -28,6 +28,10 @@ export function ProofReceivingPage() {
   const [reproofResult, setReproofResult] = useState<ReproofResult>();
 
   useEffect(() => {
+    if (!id) {
+      message.error('校正依頼番号が指定されていません。');
+      return;
+    }
     void platformClient.getProof(id).then(setProof).catch((caught) => message.error(caught instanceof Error ? caught.message : '受入情報の取得に失敗しました'));
   }, [id]);
 
@@ -42,6 +46,10 @@ export function ProofReceivingPage() {
 
   function registerResult() {
     if (feedback === 'reproof') {
+      if (!id) {
+        message.error('校正依頼番号が指定されていません。');
+        return;
+      }
       void platformClient
         .createReproof(id, { reasonTypes: reasons, comment, copyFiles: true })
         .then((result) => {
@@ -66,7 +74,7 @@ export function ProofReceivingPage() {
 
   return (
     <div className="page">
-      <PageHeader title="校正品受入・仕分け" breadcrumb={['校正依頼', id, '校正品受入・仕分け']} />
+      <PageHeader title="校正品受入・仕分け" breadcrumb={['校正依頼', id ?? '—', '校正品受入・仕分け']} />
       <Card className="qf-card">
         <Space wrap>
           <span>校正依頼番号: <strong>{main?.proofNo ?? id}</strong></span>
@@ -78,16 +86,16 @@ export function ProofReceivingPage() {
       </Card>
       <ActionStatusPanel
         title="受入・仕分けステータス"
-        status={receiving?.status ?? '顧客反馈待ち'}
+        status={receiving?.status ?? '顧客フィードバック待ち'}
         nextAction={receiving?.status === 'OK' ? '下版・生産連絡へ進む' : receiving?.status === '再校正' ? '校正依頼書を再作成' : '顧客サンプル反馈を登録'}
-        owner="山田 太郎 / 営業部"
+        owner="—"
         actions={
           <>
             <Button onClick={() => message.success('受入情報を保存しました')}>受入保存</Button>
-            <Button type="primary" onClick={() => navigate('/production/QF-2025-00568/instruction')}>下版へ</Button>
+            <Button type="primary" disabled={!main?.caseNo} onClick={() => main?.caseNo && navigate(`/production/${encodeURIComponent(main.caseNo)}/instruction`)}>下版へ</Button>
           </>
         }
-        history={[{ time: receiving?.receivedDate ?? '現在', content: receiving?.status ?? '顧客反馈待ち' }]}
+        history={[{ time: receiving?.receivedDate ?? '現在', content: receiving?.status ?? '顧客フィードバック待ち' }]}
       />
       <div className="two-column">
         <div className="page">

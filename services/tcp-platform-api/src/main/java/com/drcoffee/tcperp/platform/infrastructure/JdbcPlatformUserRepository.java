@@ -31,9 +31,6 @@ public class JdbcPlatformUserRepository {
             when 'SALES_MANAGER' then 3
             when 'PREPRESS' then 4
             when 'FACTORY' then 5
-            when 'WAREHOUSE' then 6
-            when 'ACCOUNTING' then 7
-            when 'FINANCE' then 8
             else 99
           end
         """,
@@ -46,6 +43,7 @@ public class JdbcPlatformUserRepository {
         select u.user_id, u.user_no, u.login_id, u.display_name, u.role_code,
                coalesce(r.role_name, u.role_code) as role_name,
                coalesce(r.effective_role_code, 'ADMIN') as effective_role_code,
+               u.sales_group, u.manager_user_id,
                u.email, u.department, u.status, u.created_at, u.updated_at
         from platform_users u
         left join platform_roles r on r.role_code = u.role_code
@@ -61,6 +59,7 @@ public class JdbcPlatformUserRepository {
             select u.user_id, u.user_no, u.login_id, u.display_name, u.role_code,
                    coalesce(r.role_name, u.role_code) as role_name,
                    coalesce(r.effective_role_code, 'ADMIN') as effective_role_code,
+                   u.sales_group, u.manager_user_id,
                    u.email, u.department, u.status, u.created_at, u.updated_at
             from platform_users u
             left join platform_roles r on r.role_code = u.role_code
@@ -85,6 +84,8 @@ public class JdbcPlatformUserRepository {
       String loginId,
       String displayName,
       String roleCode,
+      String salesGroup,
+      Long managerUserId,
       String email,
       String department,
       String status,
@@ -92,13 +93,16 @@ public class JdbcPlatformUserRepository {
     jdbcTemplate.update(
         """
         insert into platform_users
-          (user_no, login_id, display_name, role_code, email, department, status, password_hash)
-        values (?, ?, ?, ?, ?, ?, ?, ?)
+          (user_no, login_id, display_name, role_code, sales_group, manager_user_id,
+           email, department, status, password_hash)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         userNo,
         loginId,
         displayName,
         roleCode,
+        salesGroup,
+        managerUserId,
         email,
         department,
         status,
@@ -132,11 +136,18 @@ public class JdbcPlatformUserRepository {
         rs.getString("role_code"),
         rs.getString("role_name"),
         rs.getString("effective_role_code"),
+        rs.getString("sales_group"),
+        nullableLong(rs, "manager_user_id"),
         rs.getString("email"),
         rs.getString("department"),
         rs.getString("status"),
         instant(rs, "created_at"),
         instant(rs, "updated_at"));
+  }
+
+  private static Long nullableLong(ResultSet rs, String column) throws SQLException {
+    long value = rs.getLong(column);
+    return rs.wasNull() ? null : value;
   }
 
   private static Instant instant(ResultSet rs, String column) throws SQLException {
