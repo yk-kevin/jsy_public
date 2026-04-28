@@ -1,6 +1,6 @@
 import { ArrowRightOutlined, FileSearchOutlined, PlusOutlined } from '@ant-design/icons';
 import type { DashboardData } from '@tcp/api-client';
-import { Button, Card, Space, Tag, Timeline, message } from 'antd';
+import { Button, Card, Empty, Space, Timeline, message } from 'antd';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BusinessFlowOverview } from '../../components/BusinessFlowOverview';
@@ -29,9 +29,7 @@ export function DashboardPage() {
       />
 
       <div className="kpi-grid">
-        {(dashboard?.kpis ?? ['進行中案件', '概算待ち', '校正中', '最終見積待ち', '顧客発注書未受領', '売上データ未取込'].map((title) => ({ title, value: 0 }))).map((item) => (
-          <KpiCard key={item.title} title={item.title} value={item.value} suffix="件" />
-        ))}
+        {(dashboard?.kpis ?? []).map((item) => <KpiCard key={item.title} title={item.title} value={item.value} suffix="件" />)}
       </div>
 
       <BusinessFlowOverview />
@@ -45,28 +43,24 @@ export function DashboardPage() {
                   <FileSearchOutlined />
                   <div>
                     <strong>{item.no} {item.title}</strong>
-                    <span>{item.ownerRole ?? '営業部'} / {item.status}</span>
+                    <span>{item.ownerRole ?? '—'} / {item.status}</span>
                   </div>
-                  <Button type="link" icon={<ArrowRightOutlined />} onClick={() => navigate('/estimates/QF-2025-00568/calculation')}>開く</Button>
+                  <Button type="link" icon={<ArrowRightOutlined />} onClick={() => navigate(`/estimates/${encodeURIComponent(item.no)}/calculation`)}>開く</Button>
                 </div>
               ))}
+              {!dashboard?.todos?.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="対応事項はありません" /> : null}
             </div>
           </SectionCard>
           <SectionCard title="最近のアクティビティ">
-            <Timeline items={(dashboard?.activities ?? []).map((item) => ({ content: `${item.occurredAt} ${item.actor} - ${item.action}` }))} />
+            {dashboard?.activities?.length ? <Timeline items={dashboard.activities.map((item) => ({ content: `${item.occurredAt} ${item.actor} - ${item.action}` }))} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="アクティビティはありません" />}
           </SectionCard>
         </div>
         <div className="page">
           <Card className="qf-card" title="納期注意">
-            <Space orientation="vertical">
-              <Tag color="orange">QF-2025-00568 回答期限 2025/05/30</Tag>
-              <Tag color="blue">PR-2025-00128 希望納期 2025/06/02</Tag>
-            </Space>
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="納期注意はありません" />
           </Card>
           <Card className="qf-card" title="未処理アラート">
-            <ul className="compact-list">
-              {['低毛利承認 2件', '工場共有待ち 4件', '売上取込失敗 1件'].map((item) => <li key={item}>{item}</li>)}
-            </ul>
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="未処理アラートはありません" />
           </Card>
           <Card className="qf-card" title="クイックアクション">
             <Space wrap>

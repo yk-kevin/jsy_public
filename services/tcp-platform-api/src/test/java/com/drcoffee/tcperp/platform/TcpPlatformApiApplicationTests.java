@@ -1,9 +1,9 @@
 package com.drcoffee.tcperp.platform;
 
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
@@ -56,6 +55,8 @@ class TcpPlatformApiApplicationTests {
           login_id varchar(120) not null unique,
           display_name varchar(120) not null,
           role_code varchar(64) not null,
+          sales_group varchar(40),
+          manager_user_id bigint,
           email varchar(200),
           department varchar(120),
           status varchar(40) not null default 'ACTIVE',
@@ -70,6 +71,8 @@ class TcpPlatformApiApplicationTests {
         values
           ('ADMIN', 'Admin', 'Phase one full access', 'ADMIN'),
           ('SALES', 'Sales', 'Phase one mapped to admin access', 'ADMIN'),
+          ('SALES_MANAGER', 'Sales manager', 'Phase one mapped to admin access', 'ADMIN'),
+          ('PREPRESS', 'Prepress', 'Phase one mapped to admin access', 'ADMIN'),
           ('FACTORY', 'Factory', 'Phase one mapped to admin access', 'ADMIN')
         """);
     jdbcTemplate.update(
@@ -91,7 +94,7 @@ class TcpPlatformApiApplicationTests {
   @Test
   void rolesExposePhaseOneAdminEffectivePermission() throws Exception {
     mockMvc
-        .perform(get("/api/platform/v1/roles").header(HttpHeaders.AUTHORIZATION, bearer("ADMIN")))
+        .perform(get("/api/platform/v1/roles").header("Authorization", bearerToken()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].roleCode").value("ADMIN"))
         .andExpect(jsonPath("$[1].roleCode").value("SALES"))
@@ -116,7 +119,7 @@ class TcpPlatformApiApplicationTests {
     mockMvc
         .perform(
             post("/api/platform/v1/users")
-                .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
+                .header("Authorization", bearerToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
@@ -135,7 +138,7 @@ class TcpPlatformApiApplicationTests {
         .andExpect(jsonPath("$.roleName").value("Sales"));
 
     mockMvc
-        .perform(get("/api/platform/v1/users").header(HttpHeaders.AUTHORIZATION, bearer("ADMIN")))
+        .perform(get("/api/platform/v1/users").header("Authorization", bearerToken()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].loginId").value("sales01"));
   }
@@ -145,7 +148,7 @@ class TcpPlatformApiApplicationTests {
     mockMvc
         .perform(
             post("/api/platform/v1/users/batch")
-                .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
+                .header("Authorization", bearerToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
@@ -173,8 +176,9 @@ class TcpPlatformApiApplicationTests {
         .andExpect(jsonPath("$.users[1].effectiveRoleCode").value("ADMIN"));
   }
 
-  private String bearer(String roleCode) {
+  private String bearerToken() {
     return "Bearer "
-        + jwtService.issue(new CurrentUser(1L, "admin", "Admin User", roleCode, roleCode));
+        + jwtService.issue(
+            new CurrentUser(1L, "admin", "Admin User", "ADMIN", "ADMIN", "OEM", null));
   }
 }

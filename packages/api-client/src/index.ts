@@ -21,13 +21,18 @@ export type ApiClientOptions = {
 };
 
 export type CreateCaseInput = {
+  caseNo: string;
   customerId?: number;
   customerName: string;
+  customerContactId?: number;
   salesUserId?: number;
   productName: string;
   productCategory?: string;
   expectedQuantity?: number;
   expectedDeliveryDate?: string;
+  expectedDeliveryStartDate?: string;
+  expectedDeliveryEndDate?: string;
+  salesGroup?: string;
 };
 
 export type CreateQuoteInstructionInput = {
@@ -92,6 +97,7 @@ export type CreateProofRequestInput = {
   managementNo?: string;
   requestDate?: string;
   requestedBy?: number;
+  assigneeUserId?: number;
   assigneeName?: string;
   productName: string;
   partSizesText?: string;
@@ -140,6 +146,8 @@ export type PlatformUser = {
   roleCode: string;
   roleName: string;
   effectiveRoleCode: string;
+  salesGroup?: string;
+  managerUserId?: number;
   email?: string;
   department?: string;
   status: string;
@@ -152,6 +160,8 @@ export type CreatePlatformUserInput = {
   loginId: string;
   displayName: string;
   roleCode: string;
+  salesGroup?: string;
+  managerUserId?: number;
   email?: string;
   department?: string;
   status?: string;
@@ -180,6 +190,8 @@ export type PlatformCustomer = {
   customerNo: string;
   customerName: string;
   contactName?: string;
+  contactDepartment?: string;
+  postalCode?: string;
   email?: string;
   phone?: string;
   address?: string;
@@ -193,6 +205,25 @@ export type PlatformCustomer = {
   salesPersonCode?: string;
   status: string;
   remark?: string;
+};
+
+export type PlatformCustomerContact = {
+  contactId: number;
+  customerId: number;
+  customerName: string;
+  contactName: string;
+  department?: string;
+  positionName?: string;
+  email?: string;
+  phone?: string;
+  remark?: string;
+  status: string;
+};
+
+export type PlatformProductType = {
+  productTypeId: number;
+  productTypeName: string;
+  status: string;
 };
 
 export type PlatformProduct = {
@@ -218,6 +249,7 @@ export type PlatformFactory = {
   factoryName: string;
   factoryType: string;
   contactName?: string;
+  postalCode?: string;
   phone?: string;
   email?: string;
   address?: string;
@@ -274,8 +306,220 @@ export type EstimateDetail = {
   currentVersion: { quoteVersionId: number; versionNo: string; status: string; changedBy?: string; changeSummary?: string; createdAt?: string };
   quantityTiers: Array<{ quantityTierId: number; quantity: number; unitPrice: number; amount: number; previousDiffRate?: string }>;
   costItems: Array<{ costItemId: number; itemCategory: string; vendorName?: string; amount: number; note?: string }>;
-  quoteDocuments: Array<{ quoteDocumentId: number; caseId: number; customerName: string; productName: string; quantity?: number; unitPrice?: number; totalAmount: number; status: string; confirmationToken: string; remark?: string }>;
+  quoteDocuments: Array<{ quoteDocumentId: number; caseId: number; quoteVersionId?: number; customerName: string; productName: string; quantity?: number; unitPrice?: number; totalAmount: number; status: string; confirmationToken: string; remark?: string }>;
   feedback: Array<{ feedbackId: number; decision: string; comment?: string; registeredAt?: string }>;
+};
+
+export type CostTemplate = {
+  id: number;
+  name: string;
+  productType?: string;
+  isDefault: boolean;
+  status: string;
+};
+
+export type CaseCostWorkbook = {
+  id: number;
+  caseId: number;
+  templateId: number;
+  status: string;
+  sheets: CostSheet[];
+};
+
+export type CostSheet = {
+  id: number;
+  sheetName: string;
+  quantity: number;
+  status: string;
+  recommended: boolean;
+  summary: CostSheetSummary;
+  rows: CostRow[];
+  packaging: string[];
+  patternBreakdown: string[];
+  calculationCheck: { status: string; message: string };
+};
+
+export type CostSheetSummary = {
+  unitPrice: number;
+  salesTotal: number;
+  costTotal?: number;
+  costUnit?: number;
+  marginRate?: number;
+};
+
+export type CostRow = {
+  id: number;
+  part: string;
+  material?: string;
+  size?: string;
+  printColor?: string;
+  process?: string;
+  supplier?: string;
+  orderQuantity: number;
+  unitCost: number;
+  amount: number;
+  note?: string;
+};
+
+export type GridTemplate = {
+  templateVersionId: number;
+  templateName: string;
+  productType?: string;
+  versionNo: string;
+  status: string;
+  visibility: string;
+  ownerUserId?: number;
+  parentTemplateVersionId?: number;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type GridTemplateDetail = {
+  template: GridTemplate;
+  sheets: GridTemplateSheet[];
+};
+
+export type GridTemplateSheet = {
+  id: number;
+  sheetName: string;
+  sheetRole: string;
+  rows: GridTemplateRow[];
+  columns: GridTemplateColumn[];
+  cells: GridTemplateCell[];
+};
+
+export type GridTemplateRow = {
+  id: number;
+  rowKey: string;
+  rowNo: number;
+  label: string;
+};
+
+export type GridTemplateColumn = {
+  id: number;
+  columnKey: string;
+  columnRef: string;
+  label: string;
+  valueType: string;
+};
+
+export type GridTemplateCell = {
+  id: number;
+  rowKey: string;
+  columnKey: string;
+  cellRef: string;
+  cellRole: string;
+  valueType: string;
+  defaultValue?: string;
+  formulaText?: string;
+  editable: boolean;
+  sensitive: boolean;
+};
+
+export type QuoteVersion = {
+  quoteVersionId: number;
+  versionNo: string;
+  status: string;
+  changedBy?: string;
+  changeSummary?: string;
+  createdAt?: string;
+};
+
+export type GridWorkbook = {
+  id: number;
+  caseId: number;
+  quoteVersionId: number;
+  templateVersionId: number;
+  status: string;
+  readonly: boolean;
+  sheets: GridSheet[];
+};
+
+export type GridSheet = {
+  id: number;
+  sheetName: string;
+  sheetRole: string;
+  rows: GridRow[];
+  columns: GridColumn[];
+  cells: GridCell[];
+};
+
+export type GridRow = {
+  rowKey: string;
+  rowNo: number;
+  label: string;
+};
+
+export type GridColumn = {
+  columnKey: string;
+  columnRef: string;
+  label: string;
+  valueType: string;
+};
+
+export type GridCell = {
+  id: number;
+  rowKey: string;
+  columnKey: string;
+  cellRef: string;
+  cellRole: string;
+  valueType: string;
+  rawValue?: string;
+  formulaText?: string;
+  calculatedValue?: string;
+  errorMessage?: string;
+  editable: boolean;
+  sensitive: boolean;
+  overridden: boolean;
+};
+
+export type QuoteRecipient = {
+  name?: string;
+  email?: string;
+  department?: string;
+};
+
+export type QuoteLine = {
+  id?: number;
+  sourceSheetId?: number;
+  enabled: boolean;
+  spec?: string;
+  quantity: number;
+  unitPrice: number;
+  amount: number;
+};
+
+export type QuoteSendHistory = {
+  id: number;
+  sentAt: string;
+  recipientName?: string;
+  recipientEmail?: string;
+  attachmentType: string;
+  sentBy?: string;
+  sendMethod?: string;
+};
+
+export type QuoteDocumentDraft = {
+  id?: number;
+  caseId: number;
+  quoteVersionId?: number;
+  quoteDocumentId?: number;
+  quoteNo?: string;
+  status: string;
+  quoteDate?: string;
+  validUntilText?: string;
+  deliveryDateText?: string;
+  deliveryPlaceText?: string;
+  paymentTermsText?: string;
+  taxNoteText?: string;
+  displayProductName?: string;
+  bodySpecText?: string;
+  backingSpecText?: string;
+  assemblyMethodText?: string;
+  remarks?: string;
+  lines: QuoteLine[];
+  recipient: QuoteRecipient;
+  sendHistory?: QuoteSendHistory[];
 };
 
 export type ProofListItem = {
@@ -551,12 +795,38 @@ export class TcpApiClient {
     });
   }
 
+  async listCustomerContacts(customerId?: number): Promise<PlatformCustomerContact[]> {
+    return customerId
+      ? this.request(`/api/platform/v1/masters/customers/${customerId}/contacts`)
+      : this.request('/api/platform/v1/masters/customer-contacts');
+  }
+
+  async createCustomerContact(input: Partial<PlatformCustomerContact> & { customerId: number; contactName: string }): Promise<PlatformCustomerContact> {
+    return this.request('/api/platform/v1/masters/customer-contacts', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
   async listProducts(): Promise<PlatformProduct[]> {
     return this.request('/api/platform/v1/masters/products');
   }
 
   async createProduct(input: Partial<PlatformProduct>): Promise<PlatformProduct> {
     return this.request('/api/platform/v1/masters/products', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async listProductTypes(): Promise<PlatformProductType[]> {
+    return this.request('/api/platform/v1/masters/product-types');
+  }
+
+  async createProductType(input: Partial<PlatformProductType> & { productTypeName: string }): Promise<PlatformProductType> {
+    return this.request('/api/platform/v1/masters/product-types', {
       method: 'POST',
       headers: jsonHeaders,
       body: JSON.stringify(input)
@@ -617,6 +887,182 @@ export class TcpApiClient {
 
   async getEstimateDetail(caseId: number): Promise<EstimateDetail> {
     return this.request(`/api/quote/v1/cases/${caseId}/estimate-detail`);
+  }
+
+  async listCostTemplates(): Promise<CostTemplate[]> {
+    return this.request('/api/quote/v1/cost-templates');
+  }
+
+  async listCostGridTemplates(): Promise<GridTemplate[]> {
+    return this.request('/api/quote/v1/cost-grid-templates');
+  }
+
+  async getCostGridTemplate(templateVersionId: number): Promise<GridTemplateDetail> {
+    return this.request(`/api/quote/v1/cost-grid-templates/${templateVersionId}`);
+  }
+
+  async listQuoteVersions(caseId: number): Promise<QuoteVersion[]> {
+    return this.request(`/api/quote/v1/cases/${caseId}/quote-versions`);
+  }
+
+  async createQuoteVersion(caseId: number, input: { sourceVersionId?: number; versionNo?: string; changeSummary?: string } = {}): Promise<QuoteVersion> {
+    return this.request(`/api/quote/v1/cases/${caseId}/quote-versions`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async getGridWorkbookByVersion(caseId: number, quoteVersionId: number): Promise<GridWorkbook> {
+    return this.request(`/api/quote/v1/cases/${caseId}/quote-versions/${quoteVersionId}/grid-workbook`);
+  }
+
+  async createGridWorkbook(caseId: number, quoteVersionId: number, input: { templateVersionId?: number }): Promise<GridWorkbook> {
+    return this.request(`/api/quote/v1/cases/${caseId}/quote-versions/${quoteVersionId}/grid-workbook`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async getGridWorkbook(workbookId: number): Promise<GridWorkbook> {
+    return this.request(`/api/quote/v1/grid-workbooks/${workbookId}`);
+  }
+
+  async updateGridWorkbookCells(workbookId: number, cells: Array<{ sheetName: string; cellRef: string; rawValue?: string; formulaText?: string }>): Promise<GridWorkbook> {
+    return this.request(`/api/quote/v1/grid-workbooks/${workbookId}/cells`, {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify({ cells })
+    });
+  }
+
+  async saveGridWorkbookAsTemplate(workbookId: number, input: { templateName: string; productType?: string }): Promise<GridTemplate> {
+    return this.request(`/api/quote/v1/grid-workbooks/${workbookId}/save-as-template`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async publishCostGridTemplate(templateVersionId: number): Promise<GridTemplate> {
+    return this.request(`/api/quote/v1/cost-grid-templates/${templateVersionId}/publish`, { method: 'POST' });
+  }
+
+  async generateQuoteDocumentFromGridWorkbook(workbookId: number, input: { sheetName?: string }): Promise<EstimateDetail['quoteDocuments'][number]> {
+    return this.request(`/api/quote/v1/grid-workbooks/${workbookId}/quote-document`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async getCaseCostWorkbook(caseId: number): Promise<CaseCostWorkbook> {
+    return this.request(`/api/quote/v1/cases/${caseId}/cost-workbook`);
+  }
+
+  async uploadCostExcel(caseId: number, file: File, templateId?: number): Promise<CaseCostWorkbook> {
+    const formData = new FormData();
+    formData.append('file', file);
+    if (templateId !== undefined) {
+      formData.append('templateId', String(templateId));
+    }
+    return this.request(`/api/quote/v1/cases/${caseId}/cost-workbook/excel`, {
+      method: 'POST',
+      body: formData
+    });
+  }
+
+  async parseCostWorkbook(caseId: number, templateId?: number): Promise<CaseCostWorkbook> {
+    return this.request(`/api/quote/v1/cases/${caseId}/cost-workbook/parse`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ templateId })
+    });
+  }
+
+  async saveCaseCostWorkbook(workbook: CaseCostWorkbook): Promise<CaseCostWorkbook> {
+    return this.request(`/api/quote/v1/cost-workbooks/${workbook.id}`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify(workbook)
+    });
+  }
+
+  async saveAsCostTemplate(workbookId: number): Promise<CostTemplate> {
+    return this.request(`/api/quote/v1/cost-workbooks/${workbookId}/templates`, { method: 'POST' });
+  }
+
+  async exportCaseCostExcel(workbookId: number, sheetId?: number): Promise<BusinessFile> {
+    return this.request(`/api/quote/v1/cost-workbooks/${workbookId}/export`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ sheetId })
+    });
+  }
+
+  async copyCostSheet(sheetId: number, sourceSheetId: number): Promise<CaseCostWorkbook> {
+    return this.request(`/api/quote/v1/cost-sheets/${sheetId}/copy`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ sourceSheetId })
+    });
+  }
+
+  async updateCostSheetCell(sheetId: number, rowId: number, input: { field: keyof CostRow; value: string | number }): Promise<CaseCostWorkbook> {
+    return this.request(`/api/quote/v1/cost-sheets/${sheetId}/rows/${rowId}`, {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async generateEstimateQuoteFromWorkbook(workbookId: number, input: { caseId: number; sheetId?: number }): Promise<EstimateDetail['quoteDocuments'][number]> {
+    return this.request(`/api/quote/v1/cost-workbooks/${workbookId}/quote-document`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async getQuoteDocumentDraft(caseId: number): Promise<QuoteDocumentDraft> {
+    return this.request(`/api/quote/v1/cases/${caseId}/quote-draft`);
+  }
+
+  async saveQuoteDocumentDraft(caseId: number, draft: QuoteDocumentDraft): Promise<QuoteDocumentDraft> {
+    return this.request(`/api/quote/v1/cases/${caseId}/quote-draft`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify(draft)
+    });
+  }
+
+  async generateQuoteDocumentFromDraft(caseId: number, draft: QuoteDocumentDraft): Promise<QuoteDocumentDraft> {
+    return this.request(`/api/quote/v1/cases/${caseId}/quote-draft/generate`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(draft)
+    });
+  }
+
+  async exportQuoteExcel(quoteDraftId: number): Promise<BusinessFile> {
+    return this.request(`/api/quote/v1/quote-drafts/${quoteDraftId}/excel`, { method: 'POST' });
+  }
+
+  async exportQuotePdf(quoteDraftId: number): Promise<BusinessFile> {
+    return this.request(`/api/quote/v1/quote-drafts/${quoteDraftId}/pdf`, { method: 'POST' });
+  }
+
+  async sendQuoteToCustomer(quoteDraftId: number, input: { attachmentType: string; recipientName?: string; recipientEmail: string }): Promise<QuoteSendHistory> {
+    return this.request(`/api/quote/v1/quote-drafts/${quoteDraftId}/send`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async listQuoteSendHistory(quoteDraftId: number): Promise<QuoteSendHistory[]> {
+    return this.request(`/api/quote/v1/quote-drafts/${quoteDraftId}/send-history`);
   }
 
   async registerQuoteFeedback(input: { caseId: number; quoteDocumentId?: number; decision: string; comment?: string }): Promise<EstimateDetail> {

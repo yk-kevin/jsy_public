@@ -4,9 +4,11 @@ import type { ReactNode } from 'react';
 import type { PlatformUser } from '@tcp/api-client';
 import { loadSession } from '../services/platformClient';
 
-export type RoleCode = 'ADMIN' | 'SALES' | 'SALES_MANAGER' | 'PREPRESS' | 'FACTORY' | 'WAREHOUSE' | 'ACCOUNTING' | 'FINANCE';
+export type RoleCode = 'ADMIN' | 'SALES' | 'SALES_MANAGER' | 'PREPRESS' | 'FACTORY';
 export type Permission =
   | 'viewSensitiveCosts'
+  | 'viewCostGridTemplates'
+  | 'publishCostGridTemplates'
   | 'generateEstimateQuote'
   | 'submitEstimateQuote'
   | 'sendProofPrepress'
@@ -27,6 +29,8 @@ export type Permission =
 
 const PERMISSIONS: Record<Permission, RoleCode[]> = {
   viewSensitiveCosts: ['ADMIN', 'SALES_MANAGER'],
+  viewCostGridTemplates: ['ADMIN', 'SALES', 'SALES_MANAGER'],
+  publishCostGridTemplates: ['ADMIN', 'SALES_MANAGER'],
   generateEstimateQuote: ['ADMIN', 'SALES', 'SALES_MANAGER'],
   submitEstimateQuote: ['ADMIN', 'SALES', 'SALES_MANAGER'],
   sendProofPrepress: ['ADMIN', 'SALES', 'SALES_MANAGER'],
@@ -35,26 +39,23 @@ const PERMISSIONS: Record<Permission, RoleCode[]> = {
   createProductionInstruction: ['ADMIN', 'SALES_MANAGER'],
   sendFactoryInstruction: ['ADMIN', 'SALES_MANAGER'],
   advanceProductionStatus: ['ADMIN', 'FACTORY'],
-  savePurchaseReceiving: ['ADMIN', 'WAREHOUSE'],
-  importPurchase: ['ADMIN', 'WAREHOUSE'],
+  savePurchaseReceiving: ['ADMIN'],
+  importPurchase: ['ADMIN'],
   sendFinalEstimate: ['ADMIN', 'SALES', 'SALES_MANAGER'],
   generateFinalQuotePdf: ['ADMIN', 'SALES', 'SALES_MANAGER'],
-  completeCase: ['ADMIN', 'SALES_MANAGER', 'ACCOUNTING', 'FINANCE'],
+  completeCase: ['ADMIN', 'SALES_MANAGER'],
   receiveCustomerOrder: ['ADMIN', 'SALES', 'SALES_MANAGER'],
-  generateSalesImport: ['ADMIN', 'ACCOUNTING', 'FINANCE', 'SALES_MANAGER'],
-  exportSalesExcel: ['ADMIN', 'ACCOUNTING', 'FINANCE', 'SALES_MANAGER'],
-  markSalesImported: ['ADMIN', 'ACCOUNTING', 'FINANCE']
+  generateSalesImport: ['ADMIN', 'SALES_MANAGER'],
+  exportSalesExcel: ['ADMIN', 'SALES_MANAGER'],
+  markSalesImported: ['ADMIN']
 };
 
 const MENU_PATHS: Record<RoleCode, string[]> = {
   ADMIN: ['*'],
-  SALES: ['/dashboard', '/estimates', '/estimates/new', '/estimates/QF-2025-00568/calculation', '/proofs', '/proofs/PR-2025-00128', '/proofs/PR-2025-00128/receiving', '/final-estimates/QF-2025-00568', '/sales/QF-2025-00568/customer-order', '/sales/QF-2025-00568/import'],
+  SALES: ['/dashboard', '/estimates', '/estimates/new', '/proofs', '/masters/cost-grid-templates'],
   SALES_MANAGER: ['*'],
-  PREPRESS: ['/dashboard', '/proofs', '/proofs/PR-2025-00128', '/proofs/PR-2025-00128/receiving'],
-  FACTORY: ['/dashboard', '/production/QF-2025-00568/instruction'],
-  WAREHOUSE: ['/dashboard', '/purchases/QF-2025-00568/receiving'],
-  ACCOUNTING: ['/dashboard', '/final-estimates/QF-2025-00568', '/sales/QF-2025-00568/customer-order', '/sales/QF-2025-00568/import'],
-  FINANCE: ['/dashboard', '/final-estimates/QF-2025-00568', '/sales/QF-2025-00568/customer-order', '/sales/QF-2025-00568/import']
+  PREPRESS: ['/dashboard', '/proofs'],
+  FACTORY: ['/dashboard', '/proofs']
 };
 
 export const NO_PERMISSION_TEXT = 'この操作を行う権限がありません';
@@ -69,7 +70,7 @@ export function currentUser() {
 
 export function hasRole(user: PlatformUser | undefined, roles: RoleCode[]) {
   const role = roleOf(user);
-  return roles.includes(role) || (role === 'FINANCE' && roles.includes('ACCOUNTING'));
+  return roles.includes(role);
 }
 
 export function can(permission: Permission, user = currentUser()) {

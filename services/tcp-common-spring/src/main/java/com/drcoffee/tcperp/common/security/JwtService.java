@@ -39,6 +39,8 @@ public class JwtService {
       payload.put("displayName", user.displayName());
       payload.put("roleCode", user.roleCode());
       payload.put("effectiveRoleCode", user.effectiveRoleCode());
+      payload.put("salesGroup", user.salesGroup());
+      payload.put("managerUserId", user.managerUserId());
       payload.put("iat", Instant.now().getEpochSecond());
       payload.put("exp", Instant.now().plusSeconds(ttlSeconds).getEpochSecond());
       String unsigned =
@@ -72,7 +74,9 @@ public class JwtService {
           string(payload.get("sub")),
           string(payload.get("displayName")),
           string(payload.get("roleCode")),
-          string(payload.get("effectiveRoleCode")));
+          string(payload.get("effectiveRoleCode")),
+          string(payload.get("salesGroup")),
+          nullableLong(payload.get("managerUserId")));
     } catch (RuntimeException caught) {
       throw caught;
     } catch (Exception caught) {
@@ -112,5 +116,13 @@ public class JwtService {
 
   private static String string(Object value) {
     return value == null ? "" : String.valueOf(value);
+  }
+
+  private static Long nullableLong(Object value) {
+    if (value == null) {
+      return null;
+    }
+    String text = String.valueOf(value);
+    return text.isBlank() || "null".equals(text) ? null : Long.parseLong(text);
   }
 }

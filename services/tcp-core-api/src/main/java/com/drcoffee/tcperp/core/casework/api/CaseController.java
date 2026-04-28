@@ -1,5 +1,6 @@
 package com.drcoffee.tcperp.core.casework.api;
 
+import com.drcoffee.tcperp.common.security.CurrentUser;
 import com.drcoffee.tcperp.core.casework.application.CaseService;
 import com.drcoffee.tcperp.core.casework.domain.CaseRecord;
 import jakarta.validation.Valid;
@@ -29,8 +30,8 @@ class CaseController {
   }
 
   @GetMapping
-  List<CaseRecord> list() {
-    return caseService.list();
+  List<CaseRecord> list(CurrentUser user) {
+    return caseService.list(user);
   }
 
   @GetMapping("/{caseId}")

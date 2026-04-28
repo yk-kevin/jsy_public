@@ -3,8 +3,14 @@ package com.drcoffee.tcperp.quote;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -12,11 +18,12 @@ import com.drcoffee.tcperp.common.security.CurrentUser;
 import com.drcoffee.tcperp.common.security.JwtService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -32,6 +39,7 @@ import org.springframework.test.web.servlet.MvcResult;
 class TcpQuoteApiApplicationTests {
   @Autowired MockMvc mockMvc;
   @Autowired JwtService jwtService;
+  @Autowired JdbcTemplate jdbcTemplate;
   private final ObjectMapper objectMapper = new ObjectMapper();
 
   @Test
@@ -46,7 +54,7 @@ class TcpQuoteApiApplicationTests {
         mockMvc
             .perform(
                 post("/api/quote/v1/instructions")
-                    .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
+                    .header("Authorization", bearerToken())
                     .contentType("application/json")
                     .content(
                         """
@@ -72,7 +80,7 @@ class TcpQuoteApiApplicationTests {
         mockMvc
             .perform(
                 post("/api/quote/v1/cost-calculations")
-                    .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
+                    .header("Authorization", bearerToken())
                     .contentType("application/json")
                     .content(
                         """
@@ -99,7 +107,7 @@ class TcpQuoteApiApplicationTests {
         mockMvc
             .perform(
                 post("/api/quote/v1/quote-documents")
-                    .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
+                    .header("Authorization", bearerToken())
                     .contentType("application/json")
                     .content(
                         """
@@ -124,22 +132,30 @@ class TcpQuoteApiApplicationTests {
     String token = documentBody.get("confirmationToken").asText();
 
     mockMvc
-        .perform(get("/api/quote/v1/cases/{caseId}/instructions", 1001).header(HttpHeaders.AUTHORIZATION, bearer("ADMIN")))
+        .perform(
+            get("/api/quote/v1/cases/{caseId}/instructions", 1001)
+                .header("Authorization", bearerToken()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].quoteInstructionId", is((int) instructionId)));
 
     mockMvc
-        .perform(get("/api/quote/v1/cases/{caseId}/cost-calculations", 1001).header(HttpHeaders.AUTHORIZATION, bearer("ADMIN")))
+        .perform(
+            get("/api/quote/v1/cases/{caseId}/cost-calculations", 1001)
+                .header("Authorization", bearerToken()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].costCalculationId", is((int) calculationId)));
 
     mockMvc
-        .perform(get("/api/quote/v1/cases/{caseId}/quote-documents", 1001).header(HttpHeaders.AUTHORIZATION, bearer("ADMIN")))
+        .perform(
+            get("/api/quote/v1/cases/{caseId}/quote-documents", 1001)
+                .header("Authorization", bearerToken()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].confirmationToken", is(token)));
 
     mockMvc
-        .perform(get("/api/quote/v1/customer-confirmations/{token}", token).header(HttpHeaders.AUTHORIZATION, bearer("ADMIN")))
+        .perform(
+            get("/api/quote/v1/customer-confirmations/{token}", token)
+                .header("Authorization", bearerToken()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.decision", is("PENDING")))
         .andExpect(jsonPath("$.productName", is("Acrylic stand")));
@@ -147,7 +163,7 @@ class TcpQuoteApiApplicationTests {
     mockMvc
         .perform(
             post("/api/quote/v1/customer-confirmations/{token}/responses", token)
-                .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
+                .header("Authorization", bearerToken())
                 .contentType("application/json")
                 .content(
                     """
@@ -167,7 +183,7 @@ class TcpQuoteApiApplicationTests {
         mockMvc
             .perform(
                 post("/api/quote/v1/instructions")
-                    .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
+                    .header("Authorization", bearerToken())
                     .contentType("application/json")
                     .content(
                         """
@@ -192,7 +208,7 @@ class TcpQuoteApiApplicationTests {
         mockMvc
             .perform(
                 post("/api/quote/v1/cost-calculations")
-                    .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
+                    .header("Authorization", bearerToken())
                     .contentType("application/json")
                     .content(
                         """
@@ -233,7 +249,7 @@ class TcpQuoteApiApplicationTests {
     mockMvc
         .perform(
             post("/api/quote/v1/quote-documents")
-                .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
+                .header("Authorization", bearerToken())
                 .contentType("application/json")
                 .content(quoteDocumentBody))
         .andExpect(status().isBadRequest())
@@ -242,7 +258,7 @@ class TcpQuoteApiApplicationTests {
     mockMvc
         .perform(
             post("/api/quote/v1/quote-documents")
-                .header(HttpHeaders.AUTHORIZATION, bearer("ADMIN"))
+                .header("Authorization", bearerToken())
                 .contentType("application/json")
                 .content(
                     quoteDocumentBody.replace(
@@ -252,8 +268,560 @@ class TcpQuoteApiApplicationTests {
         .andExpect(jsonPath("$.status", is("PENDING_CUSTOMER_CONFIRMATION")));
   }
 
-  private String bearer(String roleCode) {
+  @Test
+  void createsGridWorkbookAndRecalculatesCells() throws Exception {
+    long caseId = 3001;
+    insertCase(caseId, "QF-TEST-GRID-3001");
+
+    JsonNode templates =
+        readJson(
+            mockMvc
+                .perform(get("/api/quote/v1/cost-grid-templates").header("Authorization", bearerToken()))
+                .andExpect(status().isOk())
+                .andReturn());
+    JsonNode acrylicTemplate = findByLong(templates, "templateVersionId", 1L);
+    assertEquals("アクリルスタンド原価計算", acrylicTemplate.get("templateName").asText());
+    assertEquals("PUBLISHED", acrylicTemplate.get("status").asText());
+    assertEquals("PUBLIC", acrylicTemplate.get("visibility").asText());
+
+    long firstVersionId = currentQuoteVersionId(caseId);
+    JsonNode workbook = createGridWorkbook(caseId, firstVersionId);
+    long workbookId = workbook.get("id").asLong();
+
+    assertEquals(caseId, workbook.get("caseId").asLong());
+    assertEquals(firstVersionId, workbook.get("quoteVersionId").asLong());
+    assertTrue(hasSheet(workbook, "16200"));
+    assertTrue(hasSheet(workbook, "10800"));
+    assertTrue(hasSheet(workbook, "5400"));
+    assertTrue(hasSheet(workbook, "本体(※8面に変更)"));
+    assertTrue(hasSheet(workbook, "御見積書"));
+    assertCellValue(workbook, "16200", "L10", "16200");
+    assertCellHasValueWithoutError(workbook, "16200", "Y1");
+    assertCellHasValueWithoutError(workbook, "16200", "AJ43");
+    assertCellHasValueWithoutError(workbook, "16200", "AA43");
+    assertCellHasValueWithoutError(workbook, "16200", "AH1");
+
+    mockMvc
+        .perform(
+            post("/api/quote/v1/cases/{caseId}/quote-versions/{versionId}/grid-workbook", caseId, firstVersionId)
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content("{\"templateVersionId\":1}"))
+        .andExpect(status().isConflict());
+
+    JsonNode recalculated =
+        patchCells(
+            workbookId,
+            """
+            {
+              "cells": [
+                { "sheetName": "16200", "cellRef": "L8", "rawValue": "20" },
+                { "sheetName": "16200", "cellRef": "L9", "rawValue": "800" },
+                { "sheetName": "16200", "cellRef": "L1", "rawValue": "360" },
+                { "sheetName": "16200", "cellRef": "AF13", "rawValue": "230" }
+              ]
+            }
+            """);
+    assertCellValue(recalculated, "16200", "L10", "16000");
+    assertCellValue(recalculated, "16200", "Y1", "5760000");
+    assertCellValue(recalculated, "16200", "AC13", "16400");
+    assertCellValue(recalculated, "16200", "AH13", "3772000");
+    assertCellValue(recalculated, "16200", "AJ43", "4541680");
+    assertCellValue(recalculated, "16200", "AA43", "283.855");
+    assertCellValue(recalculated, "16200", "AH1", "0.2115138888888889");
+
+    JsonNode unsupportedFunction =
+        patchCells(
+            workbookId,
+            """
+            { "cells": [{ "sheetName": "16200", "cellRef": "AF13", "formulaText": "=UNKNOWN(1)" }] }
+            """);
+    assertCellErrorContains(unsupportedFunction, "16200", "AF13", "Unsupported function");
+
+    JsonNode divisionByZero =
+        patchCells(
+            workbookId,
+            """
+            { "cells": [{ "sheetName": "16200", "cellRef": "AF13", "formulaText": "=1/0" }] }
+            """);
+    assertCellErrorContains(divisionByZero, "16200", "AF13", "Division by zero");
+
+    JsonNode restored =
+        patchCells(
+            workbookId,
+            """
+            { "cells": [{ "sheetName": "16200", "cellRef": "AF13", "rawValue": "230", "formulaText": null }] }
+            """);
+    assertCellValue(restored, "16200", "AF13", "230");
+    assertCellValue(restored, "16200", "AH13", "3772000");
+  }
+
+  @Test
+  void copiesGridWorkbookAndQuoteDraftAcrossQuoteRounds() throws Exception {
+    long caseId = 3002;
+    insertCase(caseId, "QF-TEST-ROUND-3002");
+    long firstVersionId = currentQuoteVersionId(caseId);
+    JsonNode firstWorkbook = createGridWorkbook(caseId, firstVersionId);
+    long firstWorkbookId = firstWorkbook.get("id").asLong();
+
+    JsonNode changedFirstWorkbook =
+        patchCells(
+            firstWorkbookId,
+            """
+            {
+              "cells": [
+                { "sheetName": "16200", "cellRef": "L8", "rawValue": "20" },
+                { "sheetName": "16200", "cellRef": "L9", "rawValue": "800" },
+                { "sheetName": "16200", "cellRef": "L1", "rawValue": "360" },
+                { "sheetName": "16200", "cellRef": "AF13", "rawValue": "230" }
+              ]
+            }
+            """);
+    assertCellValue(changedFirstWorkbook, "16200", "Y1", "5760000");
+
+    String firstDraft =
+        """
+        {
+          "caseId": %d,
+          "quoteVersionId": %d,
+          "status": "DRAFT",
+          "displayProductName": "Copied grid product",
+          "bodySpecText": "Round one body spec",
+          "remarks": "round one draft",
+          "recipient": { "name": "Buyer", "email": "buyer@example.com", "department": "Sales" },
+          "lines": [
+            { "enabled": true, "spec": "16200 sheet", "quantity": 16200, "unitPrice": 355 }
+          ]
+        }
+        """
+            .formatted(caseId, firstVersionId);
+    mockMvc
+        .perform(
+            put("/api/quote/v1/cases/{caseId}/quote-draft", caseId)
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(firstDraft))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.quoteVersionId", is((int) firstVersionId)));
+
+    mockMvc
+        .perform(
+            post("/api/quote/v1/cases/{caseId}/quote-draft/generate", caseId)
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(firstDraft))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.quoteDocumentId", not(nullValue())))
+        .andExpect(jsonPath("$.quoteNo", not(nullValue())));
+
+    JsonNode secondVersion =
+        readJson(
+            mockMvc
+                .perform(
+                    post("/api/quote/v1/cases/{caseId}/quote-versions", caseId)
+                        .header("Authorization", bearerToken())
+                        .contentType("application/json")
+                        .content(
+                            """
+                            { "sourceVersionId": %d, "changeSummary": "条件変更" }
+                            """
+                                .formatted(firstVersionId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("現行")))
+                .andReturn());
+    long secondVersionId = secondVersion.get("quoteVersionId").asLong();
+
+    JsonNode versions = quoteVersions(caseId);
+    assertEquals("現行", findByLong(versions, "quoteVersionId", secondVersionId).get("status").asText());
+    assertEquals("履歴", findByLong(versions, "quoteVersionId", firstVersionId).get("status").asText());
+
+    JsonNode readonlyFirst = gridWorkbookByVersion(caseId, firstVersionId);
+    assertTrue(readonlyFirst.get("readonly").asBoolean());
+
+    JsonNode copiedSecond = gridWorkbookByVersion(caseId, secondVersionId);
+    long secondWorkbookId = copiedSecond.get("id").asLong();
+    assertFalse(copiedSecond.get("readonly").asBoolean());
+    assertCellValue(copiedSecond, "16200", "L8", "20");
+    assertCellValue(copiedSecond, "16200", "L9", "800");
+    assertCellValue(copiedSecond, "16200", "L1", "360");
+    assertCellValue(copiedSecond, "16200", "AF13", "230");
+    assertCellValue(copiedSecond, "16200", "Y1", "5760000");
+
+    JsonNode updatedSecond =
+        patchCells(
+            secondWorkbookId,
+            """
+            { "cells": [{ "sheetName": "16200", "cellRef": "L1", "rawValue": "400" }] }
+            """);
+    assertCellValue(updatedSecond, "16200", "Y1", "6400000");
+
+    JsonNode unchangedFirst = gridWorkbookByVersion(caseId, firstVersionId);
+    assertCellValue(unchangedFirst, "16200", "Y1", "5760000");
+
+    mockMvc
+        .perform(
+            patch("/api/quote/v1/grid-workbooks/{workbookId}/cells", firstWorkbookId)
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    { "cells": [{ "sheetName": "16200", "cellRef": "L1", "rawValue": "410" }] }
+                    """))
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            result -> assertEquals("History quote round is read only", result.getResponse().getErrorMessage()));
+
+    JsonNode currentDraft =
+        readJson(
+            mockMvc
+                .perform(get("/api/quote/v1/cases/{caseId}/quote-draft", caseId).header("Authorization", bearerToken()))
+                .andExpect(status().isOk())
+                .andReturn());
+    assertEquals(secondVersionId, currentDraft.get("quoteVersionId").asLong());
+    assertEquals("Copied grid product", currentDraft.get("displayProductName").asText());
+    assertTrue(currentDraft.get("quoteDocumentId").isNull());
+    assertTrue(currentDraft.get("quoteNo").isNull());
+  }
+
+  @Test
+  void generatesGridQuoteDocumentAndPublishesSavedTemplate() throws Exception {
+    long caseId = 3003;
+    insertCase(caseId, "QF-TEST-TEMPLATE-3003");
+    long firstVersionId = currentQuoteVersionId(caseId);
+    JsonNode firstWorkbook = createGridWorkbook(caseId, firstVersionId);
+    long firstWorkbookId = firstWorkbook.get("id").asLong();
+    patchCells(
+        firstWorkbookId,
+        """
+        {
+          "cells": [
+            { "sheetName": "16200", "cellRef": "L8", "rawValue": "20" },
+            { "sheetName": "16200", "cellRef": "L9", "rawValue": "800" },
+            { "sheetName": "16200", "cellRef": "L1", "rawValue": "360" }
+          ]
+        }
+        """);
+
+    JsonNode secondVersion =
+        readJson(
+            mockMvc
+                .perform(
+                    post("/api/quote/v1/cases/{caseId}/quote-versions", caseId)
+                        .header("Authorization", bearerToken())
+                        .contentType("application/json")
+                        .content("{\"sourceVersionId\":%d,\"changeSummary\":\"条件変更\"}".formatted(firstVersionId)))
+                .andExpect(status().isOk())
+                .andReturn());
+    long secondVersionId = secondVersion.get("quoteVersionId").asLong();
+    JsonNode secondWorkbook = gridWorkbookByVersion(caseId, secondVersionId);
+    long secondWorkbookId = secondWorkbook.get("id").asLong();
+
+    JsonNode document =
+        readJson(
+            mockMvc
+                .perform(
+                    post("/api/quote/v1/grid-workbooks/{workbookId}/quote-document", secondWorkbookId)
+                        .header("Authorization", bearerToken())
+                        .contentType("application/json")
+                        .content("{\"sheetName\":\"16200\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.caseId", is((int) caseId)))
+                .andExpect(jsonPath("$.quantity", is(16000)))
+                .andExpect(jsonPath("$.unitPrice", is(360.0)))
+                .andExpect(jsonPath("$.totalAmount", is(5760000.0)))
+                .andReturn());
+    Long storedVersionId =
+        jdbcTemplate.queryForObject(
+            "select quote_version_id from quote_documents where quote_document_id = ?",
+            Long.class,
+            document.get("quoteDocumentId").asLong());
+    assertEquals(secondVersionId, storedVersionId.longValue());
+
+    JsonNode draftTemplate =
+        readJson(
+            mockMvc
+                .perform(
+                    post("/api/quote/v1/grid-workbooks/{workbookId}/save-as-template", secondWorkbookId)
+                        .header("Authorization", salesBearerToken())
+                        .contentType("application/json")
+                        .content(
+                            """
+                            {
+                              "templateName": "個人テンプレートテスト",
+                              "productType": "アクリルスタンド"
+                            }
+                            """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.templateName", is("個人テンプレートテスト")))
+                .andExpect(jsonPath("$.status", is("DRAFT")))
+                .andExpect(jsonPath("$.visibility", is("PRIVATE")))
+                .andExpect(jsonPath("$.parentTemplateVersionId", is(1)))
+                .andReturn());
+    long draftTemplateId = draftTemplate.get("templateVersionId").asLong();
+    String otherSalesToken = bearerTokenFor(3L, "test-sales-2", "Other Sales", "SALES", "SALES");
+
+    assertTrue(templateListContains(salesBearerToken(), draftTemplateId));
+    assertTrue(templateListContains(bearerToken(), draftTemplateId));
+    assertFalse(templateListContains(otherSalesToken, draftTemplateId));
+
+    JsonNode draftDetail =
+        readJson(
+            mockMvc
+                .perform(
+                    get("/api/quote/v1/cost-grid-templates/{templateVersionId}", draftTemplateId)
+                        .header("Authorization", salesBearerToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.template.status", is("DRAFT")))
+                .andReturn());
+    assertTemplateCellFormula(draftDetail, "16200", "Y1", "=L10*L1+R1");
+
+    mockMvc
+        .perform(
+            get("/api/quote/v1/cost-grid-templates/{templateVersionId}", draftTemplateId)
+                .header("Authorization", otherSalesToken))
+        .andExpect(status().isForbidden());
+
+    mockMvc
+        .perform(
+            post("/api/quote/v1/cost-grid-templates/{templateVersionId}/publish", draftTemplateId)
+                .header("Authorization", salesBearerToken()))
+        .andExpect(status().isForbidden());
+
+    mockMvc
+        .perform(
+            post("/api/quote/v1/grid-workbooks/{workbookId}/save-as-template", firstWorkbookId)
+                .header("Authorization", salesBearerToken())
+                .contentType("application/json")
+                .content("{\"templateName\":\"Readonly template\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            result -> assertEquals("History quote round is read only", result.getResponse().getErrorMessage()));
+
+    mockMvc
+        .perform(
+            post("/api/quote/v1/cost-grid-templates/{templateVersionId}/publish", draftTemplateId)
+                .header("Authorization", managerBearerToken()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status", is("PUBLISHED")))
+        .andExpect(jsonPath("$.visibility", is("PUBLIC")));
+
+    mockMvc
+        .perform(
+            post("/api/quote/v1/cost-grid-templates/{templateVersionId}/publish", draftTemplateId)
+                .header("Authorization", bearerToken()))
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            result -> assertEquals("Only draft templates can be published", result.getResponse().getErrorMessage()));
+
+    assertTrue(templateListContains(salesBearerToken(), draftTemplateId));
+    assertTrue(templateListContains(otherSalesToken, draftTemplateId));
+    mockMvc
+        .perform(
+            get("/api/quote/v1/cost-grid-templates/{templateVersionId}", draftTemplateId)
+                .header("Authorization", otherSalesToken))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.template.status", is("PUBLISHED")));
+
+    JsonNode adminDraft =
+        readJson(
+            mockMvc
+                .perform(
+                    post("/api/quote/v1/grid-workbooks/{workbookId}/save-as-template", secondWorkbookId)
+                        .header("Authorization", bearerToken())
+                        .contentType("application/json")
+                        .content("{\"templateName\":\"Admin draft template\",\"productType\":\"Acrylic\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("DRAFT")))
+                .andReturn());
+    mockMvc
+        .perform(
+            post("/api/quote/v1/cost-grid-templates/{templateVersionId}/publish", adminDraft.get("templateVersionId").asLong())
+                .header("Authorization", bearerToken()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status", is("PUBLISHED")))
+        .andExpect(jsonPath("$.visibility", is("PUBLIC")));
+  }
+
+  private void insertCase(long caseId, String caseNo) {
+    jdbcTemplate.update(
+        """
+        insert into core_cases
+          (case_id, case_no, customer_id, customer_name, sales_user_id, status, product_name,
+           product_category, expected_quantity, expected_delivery_date)
+        values (?, ?, 1, 'Grid Test Customer', 1, 'ROUGH_QUOTE_PENDING_COSTING',
+                'アクリルスタンド', 'アクリルスタンド', 16200, DATE '2026-05-20')
+        """,
+        caseId,
+        caseNo);
+  }
+
+  private JsonNode readJson(MvcResult result) throws Exception {
+    return objectMapper.readTree(result.getResponse().getContentAsString());
+  }
+
+  private JsonNode quoteVersions(long caseId) throws Exception {
+    return readJson(
+        mockMvc
+            .perform(get("/api/quote/v1/cases/{caseId}/quote-versions", caseId).header("Authorization", bearerToken()))
+            .andExpect(status().isOk())
+            .andReturn());
+  }
+
+  private long currentQuoteVersionId(long caseId) throws Exception {
+    JsonNode versions = quoteVersions(caseId);
+    assertFalse(versions.isEmpty());
+    JsonNode current = findByText(versions, "status", "現行");
+    assertEquals("V1.0", current.get("versionNo").asText());
+    return current.get("quoteVersionId").asLong();
+  }
+
+  private JsonNode createGridWorkbook(long caseId, long quoteVersionId) throws Exception {
+    return readJson(
+        mockMvc
+            .perform(
+                post("/api/quote/v1/cases/{caseId}/quote-versions/{versionId}/grid-workbook", caseId, quoteVersionId)
+                    .header("Authorization", bearerToken())
+                    .contentType("application/json")
+                    .content("{\"templateVersionId\":1}"))
+            .andExpect(status().isOk())
+            .andReturn());
+  }
+
+  private JsonNode gridWorkbookByVersion(long caseId, long quoteVersionId) throws Exception {
+    return readJson(
+        mockMvc
+            .perform(
+                get("/api/quote/v1/cases/{caseId}/quote-versions/{versionId}/grid-workbook", caseId, quoteVersionId)
+                    .header("Authorization", bearerToken()))
+            .andExpect(status().isOk())
+            .andReturn());
+  }
+
+  private JsonNode patchCells(long workbookId, String body) throws Exception {
+    return readJson(
+        mockMvc
+            .perform(
+                patch("/api/quote/v1/grid-workbooks/{workbookId}/cells", workbookId)
+                    .header("Authorization", bearerToken())
+                    .contentType("application/json")
+                    .content(body))
+            .andExpect(status().isOk())
+            .andReturn());
+  }
+
+  private boolean templateListContains(String token, long templateVersionId) throws Exception {
+    JsonNode templates =
+        readJson(
+            mockMvc
+                .perform(get("/api/quote/v1/cost-grid-templates").header("Authorization", token))
+                .andExpect(status().isOk())
+                .andReturn());
+    for (JsonNode template : templates) {
+      if (template.get("templateVersionId").asLong() == templateVersionId) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private JsonNode findByLong(JsonNode array, String field, long value) {
+    for (JsonNode item : array) {
+      if (item.has(field) && item.get(field).asLong() == value) {
+        return item;
+      }
+    }
+    throw new AssertionError("Missing item where " + field + " = " + value + ": " + array);
+  }
+
+  private JsonNode findByText(JsonNode array, String field, String value) {
+    for (JsonNode item : array) {
+      if (item.has(field) && value.equals(item.get(field).asText())) {
+        return item;
+      }
+    }
+    throw new AssertionError("Missing item where " + field + " = " + value + ": " + array);
+  }
+
+  private boolean hasSheet(JsonNode workbook, String sheetName) {
+    for (JsonNode sheet : workbook.get("sheets")) {
+      if (sheetName.equals(sheet.get("sheetName").asText())) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private JsonNode cell(JsonNode workbook, String sheetName, String cellRef) {
+    for (JsonNode sheet : workbook.get("sheets")) {
+      if (!sheetName.equals(sheet.get("sheetName").asText())) {
+        continue;
+      }
+      for (JsonNode cell : sheet.get("cells")) {
+        if (cellRef.equals(cell.get("cellRef").asText())) {
+          return cell;
+        }
+      }
+    }
+    throw new AssertionError("Missing cell " + sheetName + "!" + cellRef);
+  }
+
+  private JsonNode templateCell(JsonNode detail, String sheetName, String cellRef) {
+    for (JsonNode sheet : detail.get("sheets")) {
+      if (!sheetName.equals(sheet.get("sheetName").asText())) {
+        continue;
+      }
+      for (JsonNode cell : sheet.get("cells")) {
+        if (cellRef.equals(cell.get("cellRef").asText())) {
+          return cell;
+        }
+      }
+    }
+    throw new AssertionError("Missing template cell " + sheetName + "!" + cellRef);
+  }
+
+  private void assertCellValue(JsonNode workbook, String sheetName, String cellRef, String expectedValue) {
+    JsonNode cell = cell(workbook, sheetName, cellRef);
+    assertEquals(expectedValue, cell.get("calculatedValue").asText());
+    assertNoCellError(cell);
+  }
+
+  private void assertCellHasValueWithoutError(JsonNode workbook, String sheetName, String cellRef) {
+    JsonNode cell = cell(workbook, sheetName, cellRef);
+    assertNotNull(cell.get("calculatedValue"));
+    assertFalse(cell.get("calculatedValue").asText().isBlank());
+    assertNoCellError(cell);
+  }
+
+  private void assertCellErrorContains(JsonNode workbook, String sheetName, String cellRef, String expectedError) {
+    JsonNode error = cell(workbook, sheetName, cellRef).get("errorMessage");
+    assertNotNull(error);
+    assertTrue(error.asText().contains(expectedError), error.asText());
+  }
+
+  private void assertTemplateCellFormula(JsonNode detail, String sheetName, String cellRef, String expectedFormula) {
+    assertEquals(expectedFormula, templateCell(detail, sheetName, cellRef).get("formulaText").asText());
+  }
+
+  private void assertNoCellError(JsonNode cell) {
+    JsonNode error = cell.get("errorMessage");
+    assertTrue(error == null || error.isNull() || error.asText().isBlank(), cell.toString());
+  }
+
+  private String bearerToken() {
+    return bearerTokenFor(1L, "test-admin", "Test Admin", "ADMIN", "ADMIN");
+  }
+
+  private String salesBearerToken() {
+    return bearerTokenFor(2L, "test-sales", "Test Sales", "SALES", "SALES");
+  }
+
+  private String managerBearerToken() {
+    return bearerTokenFor(4L, "test-manager", "Test Manager", "SALES_MANAGER", "SALES_MANAGER");
+  }
+
+  private String bearerTokenFor(long userId, String userNo, String displayName, String roleCode, String roleName) {
     return "Bearer "
-        + jwtService.issue(new CurrentUser(1L, "admin", "Admin User", roleCode, roleCode));
+        + jwtService.issue(
+            new CurrentUser(userId, userNo, displayName, roleCode, roleName, "OEM", null));
   }
 }

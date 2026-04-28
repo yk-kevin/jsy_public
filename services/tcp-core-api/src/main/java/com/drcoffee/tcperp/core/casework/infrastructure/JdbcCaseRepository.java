@@ -1,6 +1,7 @@
 package com.drcoffee.tcperp.core.casework.infrastructure;
 
 import com.drcoffee.tcperp.common.domain.CaseStatus;
+import com.drcoffee.tcperp.common.security.CurrentUser;
 import com.drcoffee.tcperp.core.casework.domain.CaseRecord;
 import com.drcoffee.tcperp.core.casework.domain.CaseStatusHistory;
 import java.sql.Date;
@@ -22,56 +23,85 @@ public class JdbcCaseRepository {
   }
 
   public CaseRecord create(
+      String caseNo,
       Long customerId,
       String customerName,
+      Long customerContactId,
       Long salesUserId,
       String productName,
       String productCategory,
       Integer expectedQuantity,
-      LocalDate expectedDeliveryDate) {
+      LocalDate expectedDeliveryDate,
+      LocalDate expectedDeliveryStartDate,
+      LocalDate expectedDeliveryEndDate,
+      String salesGroup) {
     long id =
         jdbcTemplate.queryForObject(
             "select coalesce(max(case_id), 1000) + 1 from core_cases", Long.class);
-    String caseNo = "CASE-%06d".formatted(id);
     CaseStatus status = CaseStatus.INQUIRY_DRAFT;
     jdbcTemplate.update(
         """
         insert into core_cases
-          (case_id, case_no, customer_id, customer_name, sales_user_id, status,
-           product_name, product_category, expected_quantity, expected_delivery_date)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (case_id, case_no, customer_id, customer_name, customer_contact_id, sales_user_id, status,
+           product_name, product_category, expected_quantity, expected_delivery_date,
+           expected_delivery_start_date, expected_delivery_end_date, sales_group)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         id,
         caseNo,
         customerId,
         customerName,
+        customerContactId,
         salesUserId,
         status.name(),
         productName,
         productCategory,
         expectedQuantity,
-        expectedDeliveryDate == null ? null : Date.valueOf(expectedDeliveryDate));
+        expectedDeliveryDate == null ? null : Date.valueOf(expectedDeliveryDate),
+        expectedDeliveryStartDate == null ? null : Date.valueOf(expectedDeliveryStartDate),
+        expectedDeliveryEndDate == null ? null : Date.valueOf(expectedDeliveryEndDate),
+        salesGroup);
     return get(id);
   }
 
-  public List<CaseRecord> list() {
-    return jdbcTemplate.query(
+  public List<CaseRecord> list(CurrentUser user) {
+    String base =
         """
-        select case_id, case_no, customer_id, customer_name, sales_user_id, status,
+        select case_id, case_no, customer_id, customer_name, customer_contact_id, sales_user_id, status,
                product_name, product_category, expected_quantity, expected_delivery_date,
+               expected_delivery_start_date, expected_delivery_end_date, sales_group,
                created_at, updated_at
         from core_cases
-        order by case_id desc
-        """,
-        this::mapCase);
+        """;
+    if (user == null || "ADMIN".equals(user.roleCode())) {
+      return jdbcTemplate.query(base + " order by case_id desc", this::mapCase);
+    }
+    if ("SALES".equals(user.roleCode())) {
+      return jdbcTemplate.query(
+          base + " where sales_group = ? order by case_id desc", this::mapCase, user.salesGroup());
+    }
+    if ("SALES_MANAGER".equals(user.roleCode())) {
+      return jdbcTemplate.query(
+          base
+              + """
+               where sales_user_id = ?
+                  or sales_user_id in (select user_id from platform_users where manager_user_id = ?)
+               order by case_id desc
+              """,
+          this::mapCase,
+          user.userId(),
+          user.userId());
+    }
+    return List.of();
   }
 
   public CaseRecord get(long caseId) {
     List<CaseRecord> records =
         jdbcTemplate.query(
             """
-            select case_id, case_no, customer_id, customer_name, sales_user_id, status,
+            select case_id, case_no, customer_id, customer_name, customer_contact_id, sales_user_id, status,
                    product_name, product_category, expected_quantity, expected_delivery_date,
+                   expected_delivery_start_date, expected_delivery_end_date, sales_group,
                    created_at, updated_at
             from core_cases
             where case_id = ?
@@ -88,8 +118,9 @@ public class JdbcCaseRepository {
     List<CaseRecord> records =
         jdbcTemplate.query(
             """
-            select case_id, case_no, customer_id, customer_name, sales_user_id, status,
+            select case_id, case_no, customer_id, customer_name, customer_contact_id, sales_user_id, status,
                    product_name, product_category, expected_quantity, expected_delivery_date,
+                   expected_delivery_start_date, expected_delivery_end_date, sales_group,
                    created_at, updated_at
             from core_cases
             where case_no = ?
@@ -142,11 +173,14 @@ public class JdbcCaseRepository {
   private CaseRecord mapCase(ResultSet rs, int rowNum) throws SQLException {
     CaseStatus status = CaseStatus.valueOf(rs.getString("status"));
     Date deliveryDate = rs.getDate("expected_delivery_date");
+    Date deliveryStartDate = rs.getDate("expected_delivery_start_date");
+    Date deliveryEndDate = rs.getDate("expected_delivery_end_date");
     return new CaseRecord(
         rs.getLong("case_id"),
         rs.getString("case_no"),
         nullableLong(rs, "customer_id"),
         rs.getString("customer_name"),
+        nullableLong(rs, "customer_contact_id"),
         nullableLong(rs, "sales_user_id"),
         status,
         status.label(),
@@ -154,6 +188,9 @@ public class JdbcCaseRepository {
         rs.getString("product_category"),
         nullableInteger(rs, "expected_quantity"),
         deliveryDate == null ? null : deliveryDate.toLocalDate(),
+        deliveryStartDate == null ? null : deliveryStartDate.toLocalDate(),
+        deliveryEndDate == null ? null : deliveryEndDate.toLocalDate(),
+        rs.getString("sales_group"),
         instant(rs, "created_at"),
         instant(rs, "updated_at"));
   }

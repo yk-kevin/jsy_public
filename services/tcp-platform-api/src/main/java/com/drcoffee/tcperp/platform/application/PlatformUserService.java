@@ -43,6 +43,8 @@ public class PlatformUserService {
         command.loginId().trim(),
         command.displayName().trim(),
         command.roleCode().trim(),
+        blankToNull(command.salesGroup()),
+        command.managerUserId(),
         blankToNull(command.email()),
         blankToNull(command.department()),
         status,
@@ -70,7 +72,9 @@ public class PlatformUserService {
                 user.loginId(),
                 user.displayName(),
                 user.roleCode(),
-                user.effectiveRoleCode()));
+                user.effectiveRoleCode(),
+                user.salesGroup(),
+                user.managerUserId()));
     return new LoginResult(token, user);
   }
 
@@ -117,6 +121,8 @@ public class PlatformUserService {
       String loginId,
       String displayName,
       String roleCode,
+      String salesGroup,
+      Long managerUserId,
       String email,
       String department,
       String status,

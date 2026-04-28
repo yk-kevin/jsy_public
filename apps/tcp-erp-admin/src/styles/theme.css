@@ -358,6 +358,513 @@ body {
   color: #dc2626;
 }
 
+.cost-workbench-page {
+  color: #172033;
+}
+
+.case-overview-card .ant-card-body {
+  display: grid;
+  gap: 16px;
+}
+
+.case-overview-top {
+  align-items: center;
+  border-bottom: 1px solid #f2f4f7;
+  display: flex;
+  justify-content: space-between;
+  padding-bottom: 14px;
+}
+
+.case-overview-top div {
+  display: grid;
+  gap: 3px;
+}
+
+.case-overview-top strong {
+  color: #0f172a;
+  font-size: 28px;
+  line-height: 1.1;
+}
+
+.cost-template-bar {
+  align-items: center;
+  display: flex;
+  gap: 14px;
+  justify-content: space-between;
+}
+
+.cost-template-select {
+  min-width: 360px;
+}
+
+.quantity-workbench-card .ant-card-body {
+  padding-top: 12px;
+}
+
+.quantity-workbench-card .ant-collapse {
+  background: transparent;
+  border: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.quantity-workbench-card .ant-collapse-item {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.quantity-workbench-card .ant-collapse-header {
+  align-items: center !important;
+  min-height: 76px;
+}
+
+.quantity-header {
+  align-items: center;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 220px minmax(0, 1fr);
+  width: 100%;
+}
+
+.quantity-title {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.quantity-title strong {
+  font-size: 16px;
+}
+
+.kpi-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.kpi-chip {
+  background: #f8fafc;
+  border: 1px solid #e5e7eb;
+  border-radius: 999px;
+  display: inline-grid;
+  gap: 2px;
+  min-width: 118px;
+  padding: 7px 10px;
+}
+
+.kpi-chip span {
+  color: #667085;
+  font-size: 11px;
+}
+
+.kpi-chip strong {
+  color: #172033;
+  font-size: 13px;
+}
+
+.permission-note {
+  color: #b45309;
+  font-size: 13px;
+}
+
+.cost-sheet-panel {
+  display: grid;
+  gap: 16px;
+}
+
+.cost-sheet-toolbar {
+  align-items: flex-start;
+  background: #f8fafc;
+  border: 1px solid #eaecf0;
+  border-radius: 10px;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  padding: 14px;
+}
+
+.cost-sheet-toolbar h3 {
+  font-size: 18px;
+  margin: 0 0 4px;
+}
+
+.cost-sheet-toolbar p {
+  margin: 0;
+}
+
+.excel-like-table .ant-table {
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.excel-like-table .ant-table-thead > tr > th {
+  background: #eef2f7;
+  color: #344054;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.excel-like-table .ant-table-tbody > tr > td {
+  background: #ffffff;
+  padding: 4px;
+}
+
+.quote-round-tabs {
+  margin-top: 16px;
+}
+
+.grid-round-summary {
+  margin: 12px 0 16px;
+}
+
+.grid-round-summary .ant-alert {
+  margin-top: 10px;
+}
+
+.quote-round-binding-card {
+  margin-bottom: 16px;
+}
+
+.grid-workbook-panel {
+  margin-top: 12px;
+}
+
+.grid-workbook-layout {
+  align-items: start;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) 320px;
+}
+
+.grid-workbook-table {
+  min-width: 0;
+}
+
+.grid-cell {
+  align-items: center;
+  background: #fff;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  gap: 6px;
+  justify-content: space-between;
+  min-height: 46px;
+  padding: 4px 6px;
+  text-align: left;
+  width: 100%;
+}
+
+.grid-cell:hover,
+.grid-cell-active {
+  background: #f0f6ff;
+  border-color: #1677ff;
+}
+
+.grid-cell small {
+  color: #1677ff;
+  font-weight: 700;
+}
+
+.grid-empty-cell {
+  color: #98a2b3;
+}
+
+.grid-cell-editor {
+  position: sticky;
+  top: 16px;
+}
+
+.full-width {
+  width: 100%;
+}
+
+.cost-sheet-input {
+  border: 0;
+  border-radius: 4px;
+  box-shadow: none;
+  min-height: 30px;
+  padding: 4px 6px;
+}
+
+.cost-sheet-input:hover,
+.cost-sheet-input:focus {
+  background: #f8fbff;
+  box-shadow: inset 0 0 0 1px #2563eb;
+}
+
+.cost-sheet-input-error,
+.cost-sheet-input-error:focus {
+  background: #fff1f2;
+  box-shadow: inset 0 0 0 1px #dc2626;
+}
+
+.sheet-info-grid,
+.customer-area-grid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.customer-area-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.customer-card-actions {
+  margin-top: 16px;
+}
+
+.quote-preview-layout {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: minmax(360px, 0.85fr) minmax(620px, 1.15fr);
+}
+
+.quote-editor-column,
+.quote-output-column {
+  display: grid;
+  gap: 18px;
+}
+
+.quote-case-summary-card .ant-card-body {
+  display: grid;
+  gap: 14px;
+}
+
+.quote-case-summary-main {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+}
+
+.quote-case-summary-main div {
+  display: grid;
+  gap: 3px;
+}
+
+.quote-case-summary-main strong {
+  color: #0f172a;
+  font-size: 28px;
+  line-height: 1.1;
+}
+
+.quote-summary-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.quote-summary-chip-row span {
+  background: #f8fafc;
+  border: 1px solid #e5e7eb;
+  border-radius: 999px;
+  color: #344054;
+  font-size: 13px;
+  padding: 7px 10px;
+}
+
+.quote-form-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.quote-form-grid label {
+  display: grid;
+  gap: 6px;
+}
+
+.quote-form-grid label span {
+  color: #667085;
+  font-size: 12px;
+}
+
+.quote-form-full {
+  grid-column: 1 / -1;
+}
+
+.quote-price-input {
+  max-width: 96px;
+  text-align: right;
+}
+
+.quote-paper {
+  background: #ffffff;
+  border: 1px solid #d0d5dd;
+  box-shadow: 0 16px 34px rgba(16, 24, 40, 0.08);
+  color: #111827;
+  margin: 0 auto;
+  max-width: 780px;
+  min-height: 920px;
+  padding: 38px 44px;
+}
+
+.quote-paper h1 {
+  font-size: 30px;
+  letter-spacing: 0;
+  margin: 0 0 24px;
+  text-align: center;
+}
+
+.quote-paper-top {
+  display: grid;
+  gap: 24px;
+  grid-template-columns: minmax(0, 1.1fr) 260px;
+  margin-bottom: 18px;
+}
+
+.quote-paper-recipient,
+.quote-paper-sender {
+  display: grid;
+  gap: 6px;
+}
+
+.quote-paper-recipient p,
+.quote-paper-sender span {
+  margin: 0;
+}
+
+.quote-paper-recipient p:first-child {
+  border-bottom: 1px solid #111827;
+  font-size: 17px;
+  font-weight: 700;
+  padding-bottom: 4px;
+}
+
+.quote-paper-sender {
+  border-left: 3px solid #d0d5dd;
+  font-size: 13px;
+  padding-left: 14px;
+}
+
+.quote-paper-condition-grid {
+  border: 1px solid #111827;
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr) 110px minmax(0, 1fr);
+  margin: 20px 0 10px;
+}
+
+.quote-paper-condition-grid span,
+.quote-paper-condition-grid strong,
+.quote-paper-product-name span,
+.quote-paper-product-name strong {
+  border-bottom: 1px solid #111827;
+  border-right: 1px solid #111827;
+  min-height: 30px;
+  padding: 6px 8px;
+}
+
+.quote-paper-condition-grid span {
+  background: #f3f4f6;
+  font-weight: 700;
+}
+
+.quote-paper-condition-grid strong:nth-child(4n) {
+  border-right: 0;
+}
+
+.quote-paper-condition-grid span:nth-last-child(-n + 2),
+.quote-paper-condition-grid strong:nth-last-child(-n + 2) {
+  border-bottom: 0;
+}
+
+.quote-paper-product-name {
+  border-left: 1px solid #111827;
+  border-top: 1px solid #111827;
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  margin-bottom: 18px;
+}
+
+.quote-paper-product-name span {
+  background: #f3f4f6;
+  font-weight: 700;
+}
+
+.quote-paper-product-name strong {
+  border-right: 1px solid #111827;
+}
+
+.quote-paper-lines {
+  border-collapse: collapse;
+  margin: 0 0 18px;
+  width: 100%;
+}
+
+.quote-paper-lines th,
+.quote-paper-lines td {
+  border: 1px solid #111827;
+  padding: 8px 10px;
+}
+
+.quote-paper-lines th {
+  background: #f3f4f6;
+  font-weight: 700;
+}
+
+.quote-paper-lines td:not(:first-child) {
+  text-align: right;
+}
+
+.quote-paper-detail-grid {
+  align-items: start;
+  display: grid;
+  gap: 22px;
+  grid-template-columns: minmax(0, 1fr) 240px;
+}
+
+.quote-paper-detail-grid h3 {
+  border-bottom: 1px solid #111827;
+  font-size: 14px;
+  margin: 14px 0 8px;
+  padding-bottom: 4px;
+}
+
+.quote-paper-detail-grid ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.quote-paper-detail-grid li {
+  line-height: 1.7;
+}
+
+.quote-paper-spec {
+  display: grid;
+  gap: 3px;
+  margin-bottom: 10px;
+}
+
+.quote-paper-spec strong {
+  font-size: 13px;
+}
+
+.quote-paper-total {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.quote-paper-total th,
+.quote-paper-total td {
+  border: 1px solid #111827;
+  padding: 8px;
+}
+
+.quote-paper-total th {
+  background: #f3f4f6;
+  text-align: left;
+}
+
+.quote-paper-total td {
+  text-align: right;
+}
+
 .ant-card-head-title {
   font-weight: 700;
 }
@@ -370,5 +877,33 @@ body {
   .two-column,
   .wide-middle {
     grid-template-columns: 1fr;
+  }
+
+  .cost-template-bar,
+  .cost-sheet-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .quantity-header,
+  .grid-workbook-layout,
+  .sheet-info-grid,
+  .customer-area-grid,
+  .quote-preview-layout,
+  .quote-paper-top,
+  .quote-paper-detail-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .grid-cell-editor {
+    position: static;
+  }
+
+  .quote-paper-condition-grid {
+    grid-template-columns: 110px minmax(0, 1fr);
+  }
+
+  .kpi-chip-row {
+    justify-content: flex-start;
   }
 }

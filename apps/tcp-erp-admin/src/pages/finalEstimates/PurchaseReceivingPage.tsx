@@ -8,11 +8,14 @@ import { platformClient } from '../../services/platformClient';
 import { PermissionButton } from '../../auth/permissions';
 
 export function PurchaseReceivingPage() {
-  const { id = 'QF-2025-00568' } = useParams();
-  const [caseId, setCaseId] = useState(568);
+  const { id } = useParams();
+  const [caseId, setCaseId] = useState<number>();
   const [purchase, setPurchase] = useState<PurchaseReceiving>();
 
   async function load() {
+    if (!id) {
+      throw new Error('案件番号が指定されていません。');
+    }
     const caseRecord = await platformClient.getCaseByNo(id);
     setCaseId(caseRecord.caseId);
     setPurchase(await platformClient.getPurchaseReceiving(caseRecord.caseId));
@@ -28,7 +31,7 @@ export function PurchaseReceivingPage() {
     { title: '取込日時', dataIndex: 'importedAt' },
     { title: '取込者', dataIndex: 'user' }
   ];
-  const history = [{ key: 'purchase', no: purchase?.voucherNo ?? '-', status: purchase?.importStatus ?? '-', importedAt: purchase?.importedAt ?? '-', user: '山田 太郎' }];
+  const history = [{ key: 'purchase', no: purchase?.voucherNo ?? '-', status: purchase?.importStatus ?? '-', importedAt: purchase?.importedAt ?? '-', user: '—' }];
 
   return (
     <div className="page">
@@ -45,13 +48,21 @@ export function PurchaseReceivingPage() {
             <Form.Item label="検品結果"><Radio.Group options={['OK', '一部不良', '要確認']} defaultValue="OK" /></Form.Item>
             <Form.Item label="発注書内容確認"><Radio.Group options={['一致', '差異あり']} defaultValue="一致" /></Form.Item>
             <Form.Item label="最終確認"><Input.TextArea rows={3} /></Form.Item>
-            <PermissionButton permission="savePurchaseReceiving" data-testid="purchase-receiving-save" type="primary" onClick={() => platformClient.savePurchaseReceiving(caseId).then(setPurchase).then(() => message.success('入荷確認を保存しました'))}>保存</PermissionButton>
+            <PermissionButton
+              permission="savePurchaseReceiving"
+              data-testid="purchase-receiving-save"
+              type="primary"
+              disabled={!caseId}
+              onClick={() => caseId && platformClient.savePurchaseReceiving(caseId).then(setPurchase).then(() => message.success('入荷確認を保存しました'))}
+            >
+              保存
+            </PermissionButton>
             <Alert style={{ marginTop: 16 }} type={purchase?.status === '入荷済み' ? 'success' : 'info'} showIcon title={`入荷状態: ${purchase?.status ?? '-'}`} />
           </Form>
         </Card>
         <Card className="qf-card" title="アラジン仕入データ取込">
           <Alert type={purchase?.importStatus === '取込済み' ? 'success' : 'info'} showIcon title={`取込状態: ${purchase?.importStatus ?? '-'} / 仕入伝票番号: ${purchase?.voucherNo ?? '-'}`} />
-          <PermissionButton permission="importPurchase" style={{ marginTop: 16 }} onClick={() => platformClient.importPurchase(caseId).then(setPurchase).then(() => message.success('仕入取込済みにしました'))}>再取込</PermissionButton>
+          <PermissionButton permission="importPurchase" style={{ marginTop: 16 }} disabled={!caseId} onClick={() => caseId && platformClient.importPurchase(caseId).then(setPurchase).then(() => message.success('仕入取込済みにしました'))}>再取込</PermissionButton>
         </Card>
       </div>
       <Table rowKey="key" className="qf-card" title={() => '最近の取込履歴'} columns={columns} dataSource={history} pagination={false} />

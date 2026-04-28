@@ -31,6 +31,7 @@ export type CaseSummary = {
   caseNo: string;
   customerId?: number;
   customerName: string;
+  customerContactId?: number;
   salesUserId?: number;
   productName: string;
   productCategory?: string;
@@ -38,6 +39,9 @@ export type CaseSummary = {
   statusLabel: string;
   expectedQuantity?: number;
   expectedDeliveryDate?: string;
+  expectedDeliveryStartDate?: string;
+  expectedDeliveryEndDate?: string;
+  salesGroup?: string;
   createdAt?: string;
   updatedAt?: string;
 };

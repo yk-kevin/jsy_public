@@ -11,16 +11,25 @@ import { platformClient } from '../../services/platformClient';
 import { PermissionButton } from '../../auth/permissions';
 
 export function ProofDetailPage() {
-  const { id = 'PR-2025-00128' } = useParams();
+  const { id } = useParams();
   const navigate = useNavigate();
   const [proof, setProof] = useState<ProofDetail>();
   const [files, setFiles] = useState<BusinessFile[]>([]);
+  const [caseFiles, setCaseFiles] = useState<BusinessFile[]>([]);
 
   useEffect(() => {
     async function load() {
+      if (!id) {
+        throw new Error('校正依頼番号が指定されていません。');
+      }
       const loaded = await platformClient.getProof(id);
       setProof(loaded);
-      setFiles(await platformClient.listBusinessFiles('proof', String(loaded.main.proofRequestId)));
+      const [proofFiles, originalFiles] = await Promise.all([
+        platformClient.listBusinessFiles('proof', String(loaded.main.proofRequestId)),
+        platformClient.listBusinessFiles('case', String(loaded.main.caseId))
+      ]);
+      setFiles(proofFiles);
+      setCaseFiles(originalFiles);
     }
 
     void load().catch((caught) => message.error(caught instanceof Error ? caught.message : '校正依頼の取得に失敗しました'));
@@ -44,13 +53,18 @@ export function ProofDetailPage() {
     if (!main) {
       return false;
     }
+    const caseLevel = fileType === 'customer_original';
     const uploaded = await platformClient.uploadBusinessFile(file, {
-      bizType: 'proof',
-      bizId: String(main.proofRequestId),
+      bizType: caseLevel ? 'case' : 'proof',
+      bizId: caseLevel ? String(main.caseId) : String(main.proofRequestId),
       caseId: main.caseId,
       fileType
     });
-    setFiles((current) => [uploaded, ...current]);
+    if (caseLevel) {
+      setCaseFiles((current) => [uploaded, ...current]);
+    } else {
+      setFiles((current) => [uploaded, ...current]);
+    }
     message.success(`${file.name} を保存しました`);
     return false;
   }
@@ -59,8 +73,8 @@ export function ProofDetailPage() {
     <div className="page">
       <PageHeader
         title="校正依頼書"
-        breadcrumb={['校正依頼', id, '校正依頼書']}
-        actions={<Button type="primary" onClick={() => navigate(`/proofs/${id}/receiving`)}>受入へ</Button>}
+        breadcrumb={['校正依頼', id ?? '—', '校正依頼書']}
+        actions={<Button type="primary" disabled={!id} onClick={() => id && navigate(`/proofs/${id}/receiving`)}>受入へ</Button>}
       />
       <Card className="qf-card">
         <Descriptions column={6} size="small">
@@ -68,7 +82,7 @@ export function ProofDetailPage() {
           <Descriptions.Item label="商品">{main?.productName ?? '-'}</Descriptions.Item>
           <Descriptions.Item label="校正回数">第{main?.roundNo ?? '-'}回校正</Descriptions.Item>
           <Descriptions.Item label="希望納期">{main?.plannedDeliveryDate ?? '-'}</Descriptions.Item>
-          <Descriptions.Item label="担当">山田 太郎</Descriptions.Item>
+          <Descriptions.Item label="担当">{proof?.handoff.assigneeName ?? '—'}</Descriptions.Item>
           <Descriptions.Item label="ステータス"><StatusTag status={main?.status ?? '未着手'} /></Descriptions.Item>
           <Descriptions.Item label="コピー元校正依頼">{main?.parentProofNo ?? '-'}</Descriptions.Item>
           <Descriptions.Item label="再校正理由">{main?.reproofReasonTypes ?? '-'}</Descriptions.Item>
@@ -78,7 +92,7 @@ export function ProofDetailPage() {
         title="校正依頼ステータス"
         status={handoff?.factoryShareStatus === '工場共有済み' ? '工場共有済み' : main?.status ?? '未着手'}
         nextAction={handoff?.factoryShareStatus === '工場共有済み' ? '工場制作開始待ち' : '制版確認と工場共有'}
-        owner="田中 健 / 制版担当"
+        owner={proof?.handoff.assigneeName ?? '—'}
         actions={
           <>
             <PermissionButton
@@ -110,15 +124,14 @@ export function ProofDetailPage() {
         ]}
       />
       <div className="wide-middle">
-        <Card className="qf-card" title="添付資料">
+        <Card className="qf-card" title="営業上传の原始資料">
           <Image width="100%" height={140} style={{ objectFit: 'cover', background: '#F2F4F7' }} src="https://placehold.co/480x180?text=Sample" />
-          {['入稿データ_ai.zip', 'デザイン指示書.pdf', '参考イメージ.jpg'].map((file) => <p key={file}><FileOutlined /> {file}</p>)}
+          {caseFiles.filter((file) => file.fileType === 'customer_original').map((file) => <p key={file.id}><FileOutlined /> <a href={file.fileUrl} target="_blank" rel="noreferrer">{file.fileName}</a></p>)}
           <Space wrap>
             {[
-              ['样本JPG', 'sample_jpg'],
-              ['入稿データ', 'artwork_data'],
+              ['客户原始資料', 'customer_original'],
               ['PDF校正データ', 'proof_pdf'],
-              ['制版文件', 'plate_file'],
+              ['制版设计資料', 'prepress_design'],
               ['生产用文件', 'production_file']
             ].map(([label, fileType]) => (
               <Upload key={fileType} showUploadList={false} beforeUpload={(file) => uploadProofFile(file, fileType)}>
@@ -170,12 +183,12 @@ export function ProofDetailPage() {
             { title: '状態', dataIndex: 'status', render: (status: string) => <StatusTag status={status} /> }
           ]} dataSource={proof?.handoffFiles ?? []} pagination={false} />
           <Table rowKey="id" size="small" style={{ marginTop: 16 }} columns={[
-            { title: '種別', dataIndex: 'fileType' },
-            { title: 'ファイル', dataIndex: 'fileName' },
-            { title: '保存', dataIndex: 'storageProvider' },
-            { title: '備考', dataIndex: 'remark', render: (value?: string) => value?.includes('copied') ? <Tag color="blue">copied</Tag> : value ?? '-' },
-            { title: 'アップロード日時', dataIndex: 'uploadedAt' }
-          ]} dataSource={files} pagination={false} />
+                { title: '種別', dataIndex: 'fileType' },
+                { title: 'ファイル', dataIndex: 'fileName', render: (value: string, record: BusinessFile) => <a href={record.fileUrl} target="_blank" rel="noreferrer">{value}</a> },
+                { title: '保存', dataIndex: 'storageProvider' },
+                { title: '備考', dataIndex: 'remark', render: (value?: string) => value?.includes('copied') ? <Tag color="blue">copied</Tag> : value ?? '-' },
+                { title: 'アップロード日時', dataIndex: 'uploadedAt' }
+          ]} dataSource={[...caseFiles.filter((file) => file.fileType === 'customer_original'), ...files]} pagination={false} />
         </Card>
       </div>
       <Card className="qf-card" title="校正履歴">

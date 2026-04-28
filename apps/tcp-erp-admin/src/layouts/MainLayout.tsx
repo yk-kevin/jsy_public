@@ -1,5 +1,4 @@
 import {
-  AuditOutlined,
   BellOutlined,
   DashboardOutlined,
   DatabaseOutlined,
@@ -7,7 +6,6 @@ import {
   FormOutlined,
   SearchOutlined,
   SettingOutlined,
-  ShoppingCartOutlined,
   UserOutlined
 } from '@ant-design/icons';
 import { Avatar, Badge, Button, DatePicker, Input, Layout, Menu, Space, Typography } from 'antd';
@@ -29,38 +27,14 @@ const menuItems: MenuProps['items'] = [
     label: '見積案件',
     children: [
       { key: '/estimates', label: '見積案件一覧' },
-      { key: '/estimates/new', label: '案件作成' },
-      { key: '/estimates/QF-2025-00568/calculation', label: '見積概算詳細' }
+      { key: '/estimates/new', label: '案件作成' }
     ]
   },
   {
     key: 'proofs',
     icon: <FormOutlined />,
     label: '校正依頼',
-    children: [
-      { key: '/proofs', label: '校正依頼一覧' },
-      { key: '/proofs/PR-2025-00128', label: '校正依頼書詳細' },
-      { key: '/proofs/PR-2025-00128/receiving', label: '校正品受入・仕分け' }
-    ]
-  },
-  {
-    key: 'final',
-    icon: <AuditOutlined />,
-    label: '最終見積',
-    children: [
-      { key: '/final-estimates/QF-2025-00568', label: '最終見積・受注' },
-      { key: '/production/QF-2025-00568/instruction', label: '下版・生産連絡' },
-      { key: '/purchases/QF-2025-00568/receiving', label: '仕入れ・入荷' }
-    ]
-  },
-  {
-    key: 'sales',
-    icon: <ShoppingCartOutlined />,
-    label: '受注・売上',
-    children: [
-      { key: '/sales/QF-2025-00568/customer-order', label: '顧客発注書受領' },
-      { key: '/sales/QF-2025-00568/import', label: '売上データ取込' }
-    ]
+    children: [{ key: '/proofs', label: '校正依頼一覧' }]
   },
   {
     key: 'masters',
@@ -68,7 +42,7 @@ const menuItems: MenuProps['items'] = [
     label: 'マスタ管理',
     children: [
       { key: '/masters/customers', label: '顧客マスタ' },
-      { key: '/masters/products', label: '商品・仕様マスタ' },
+      { key: '/masters/product-types', label: '商品タイプ' },
       { key: '/masters/factories', label: '工場・仕入先マスタ' }
     ]
   },
@@ -79,6 +53,11 @@ const menuItems: MenuProps['items'] = [
     children: [{ key: '/settings/users', label: 'ユーザー・権限設定' }]
   }
 ];
+
+const mastersMenu = menuItems.find((item) => item && 'key' in item && item.key === 'masters') as
+  | (NonNullable<MenuProps['items']>[number] & { children?: NonNullable<MenuProps['items']> })
+  | undefined;
+mastersMenu?.children?.push({ key: '/masters/cost-grid-templates', label: '原価計算テンプレート' });
 
 function filterMenuItems(items: NonNullable<MenuProps['items']>, user?: PlatformUser): MenuProps['items'] {
   return items
@@ -164,7 +143,9 @@ export function MainLayout() {
               <Avatar icon={<UserOutlined />} />
               <div className="user-meta">
                 <strong>{currentUser?.displayName ?? 'ログイン中'}</strong>
-                <span>{currentUser?.department ?? 'ADMIN'} / {currentUser?.roleName ?? '管理者'}</span>
+                <span>
+                  {currentUser?.department ?? 'ADMIN'} / {currentUser?.roleName ?? '管理者'}
+                </span>
               </div>
             </Space>
             <Button

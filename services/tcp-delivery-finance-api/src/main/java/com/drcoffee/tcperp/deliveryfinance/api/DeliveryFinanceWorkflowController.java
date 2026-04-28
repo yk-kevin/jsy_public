@@ -44,7 +44,7 @@ class DeliveryFinanceWorkflowController {
 
   @PostMapping("/purchases/{caseId}/receiving")
   PurchaseReceivingDto savePurchaseReceiving(@PathVariable("caseId") long caseId, CurrentUser user) {
-    requireRole(user, "ADMIN", "WAREHOUSE");
+    requireRole(user, "ADMIN");
     jdbcTemplate.update(
         """
         update delivery_purchase_receivings
@@ -60,7 +60,7 @@ class DeliveryFinanceWorkflowController {
 
   @PostMapping("/purchases/{caseId}/import")
   PurchaseReceivingDto importPurchase(@PathVariable("caseId") long caseId, CurrentUser user) {
-    requireRole(user, "ADMIN", "WAREHOUSE");
+    requireRole(user, "ADMIN");
     jdbcTemplate.update(
         """
         update delivery_purchase_imports
@@ -140,7 +140,7 @@ class DeliveryFinanceWorkflowController {
 
   @PostMapping("/sales-imports/{caseId}/import")
   SalesImportDto importSales(@PathVariable("caseId") long caseId, CurrentUser user) {
-    requireRole(user, "ADMIN", "ACCOUNTING", "FINANCE");
+    requireRole(user, "ADMIN", "SALES_MANAGER");
     jdbcTemplate.update(
         """
         update delivery_sales_imports
@@ -192,7 +192,7 @@ class DeliveryFinanceWorkflowController {
   private void requireRole(CurrentUser user, String... roles) {
     String role = user == null ? null : user.roleCode();
     for (String allowed : roles) {
-      if (allowed.equals(role) || ("ACCOUNTING".equals(allowed) && "FINANCE".equals(role))) {
+      if (allowed.equals(role)) {
         return;
       }
     }

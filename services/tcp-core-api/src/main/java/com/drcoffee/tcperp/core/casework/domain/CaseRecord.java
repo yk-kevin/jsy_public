@@ -9,6 +9,7 @@ public record CaseRecord(
     String caseNo,
     Long customerId,
     String customerName,
+    Long customerContactId,
     Long salesUserId,
     CaseStatus status,
     String statusLabel,
@@ -16,5 +17,8 @@ public record CaseRecord(
     String productCategory,
     Integer expectedQuantity,
     LocalDate expectedDeliveryDate,
+    LocalDate expectedDeliveryStartDate,
+    LocalDate expectedDeliveryEndDate,
+    String salesGroup,
     Instant createdAt,
     Instant updatedAt) {}

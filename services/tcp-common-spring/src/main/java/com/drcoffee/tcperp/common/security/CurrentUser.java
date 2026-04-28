@@ -5,4 +5,6 @@ public record CurrentUser(
     String loginId,
     String displayName,
     String roleCode,
-    String effectiveRoleCode) {}
+    String effectiveRoleCode,
+    String salesGroup,
+    Long managerUserId) {}

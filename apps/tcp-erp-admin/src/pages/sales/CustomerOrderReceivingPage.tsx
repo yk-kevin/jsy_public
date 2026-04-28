@@ -12,12 +12,16 @@ const { Dragger } = Upload;
 
 export function CustomerOrderReceivingPage() {
   const navigate = useNavigate();
-  const { id = 'QF-2025-00568' } = useParams();
-  const [caseId, setCaseId] = useState(568);
+  const { id } = useParams();
+  const [caseId, setCaseId] = useState<number>();
   const [order, setOrder] = useState<CustomerOrder>();
   const [files, setFiles] = useState<BusinessFile[]>([]);
 
   useEffect(() => {
+    if (!id) {
+      message.error('案件番号が指定されていません。');
+      return;
+    }
     void platformClient
       .getCaseByNo(id)
       .then(async (caseRecord) => {
@@ -30,6 +34,10 @@ export function CustomerOrderReceivingPage() {
   }, [id]);
 
   async function uploadOrderFile(file: File) {
+    if (!caseId) {
+      message.error('案件IDが取得できません。');
+      return false;
+    }
     const bizId = order?.customerOrderId ?? caseId;
     const uploaded = await platformClient.uploadBusinessFile(file, {
       bizType: 'customer_order',
@@ -69,8 +77,12 @@ export function CustomerOrderReceivingPage() {
         <Card className="qf-card" title="受領内容">
           <Form
             layout="vertical"
-            initialValues={{ receiver: '山田 太郎', customerContact: order?.customerContactName, checks: ['金額確認', '数量確認'] }}
+            initialValues={{ customerContact: order?.customerContactName, checks: ['金額確認', '数量確認'] }}
             onFinish={async (values) => {
+              if (!caseId) {
+                message.error('案件IDが取得できません。');
+                return;
+              }
               const updated = await platformClient.receiveCustomerOrder(caseId, {
                 orderNo: values.poNo,
                 customerContactName: values.customerContact,

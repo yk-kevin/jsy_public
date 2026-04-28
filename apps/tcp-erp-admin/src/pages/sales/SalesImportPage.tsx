@@ -45,7 +45,7 @@ function buildWorkbook(preview: SalesImportPreview) {
     ['売上日付', '売上計上日。YYYYMMDD形式。', '必須', '画面指定日から生成'],
     ['出荷日付', '出荷済み日。YYYYMMDD形式。', '必須', '生産状態履歴または出荷記録から取得'],
     ['得意先コード', '顧客マスタの得意先コード。', '必須', '未設定時は生成前チェックで停止'],
-    ['商品コード', '商品・仕様マスタの商品コード。', '必須', '未設定時は生成前チェックで停止'],
+    ['商品コード', '案件の商品タイプ・商品情報から生成。', '必須', '未設定時は生成前チェックで停止'],
     ['出庫倉庫コード', 'システム設定のデフォルト出庫倉庫コード。', '必須', '未設定時は生成前チェックで停止'],
     ['取引区分コード', 'システム設定のデフォルト取引区分コード。', '必須', '未設定時は生成前チェックで停止'],
     ['売上金額', '売上数量 x 売上単価。', '必須', '最終見積金額と一致すること']
@@ -87,7 +87,7 @@ function asNumber(value: string | number | undefined) {
 }
 
 export function SalesImportPage() {
-  const { id = 'QF-2025-00568' } = useParams();
+  const { id } = useParams();
   const [caseId, setCaseId] = useState<number>();
   const [salesImport, setSalesImport] = useState<SalesImport>();
   const [accountingDate, setAccountingDate] = useState(toDateInputValue(new Date()));
@@ -96,6 +96,9 @@ export function SalesImportPage() {
   const [outputHistory, setOutputHistory] = useState<OutputHistoryRow[]>([]);
 
   async function load() {
+    if (!id) {
+      throw new Error('案件番号が指定されていません。');
+    }
     const caseRecord = await platformClient.getCaseByNo(id);
     setCaseId(caseRecord.caseId);
     const [importData, previewData, histories] = await Promise.all([
@@ -250,7 +253,7 @@ export function SalesImportPage() {
           <Descriptions column={1} size="small" style={{ marginTop: 16 }}>
             <Descriptions.Item label="売上伝票番号">{salesImport?.salesVoucherNo ?? '-'}</Descriptions.Item>
             <Descriptions.Item label="取込日時">{salesImport?.importedAt ?? '-'}</Descriptions.Item>
-            <Descriptions.Item label="取込者">山田 太郎</Descriptions.Item>
+            <Descriptions.Item label="取込者">—</Descriptions.Item>
             <Descriptions.Item label="アラジン計上ステータス">{salesImport?.aladdinPostingStatus ?? '-'}</Descriptions.Item>
           </Descriptions>
         </Card>

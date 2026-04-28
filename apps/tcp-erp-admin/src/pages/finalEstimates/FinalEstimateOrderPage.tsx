@@ -20,8 +20,8 @@ const finalQuoteFeedbackOptions = [
 ];
 
 export function FinalEstimateOrderPage() {
-  const { id = 'QF-2025-00568' } = useParams();
-  const [caseId, setCaseId] = useState(568);
+  const { id } = useParams();
+  const [caseId, setCaseId] = useState<number>();
   const [finalEstimate, setFinalEstimate] = useState<FinalEstimate>();
   const [customerOrder, setCustomerOrder] = useState<CustomerOrder>();
   const [purchase, setPurchase] = useState<PurchaseReceiving>();
@@ -33,6 +33,9 @@ export function FinalEstimateOrderPage() {
   const [finalFeedback, setFinalFeedback] = useState('confirmed');
 
   async function load() {
+    if (!id) {
+      throw new Error('案件番号が指定されていません。');
+    }
     const caseRecord = await platformClient.getCaseByNo(id);
     setCaseId(caseRecord.caseId);
     const [estimate, order, purchaseData, salesData, productionData, completion, caseCompletionData, pdfData] = await Promise.all([
@@ -71,6 +74,10 @@ export function FinalEstimateOrderPage() {
   ];
 
   function receiveOrder() {
+    if (!caseId) {
+      message.error('案件IDが取得できません。');
+      return;
+    }
     void platformClient.receiveCustomerOrder(caseId, {
       orderNo: 'PO-2025-00421',
       customerContactName: customerOrder?.customerContactName,
@@ -91,12 +98,20 @@ export function FinalEstimateOrderPage() {
   }
 
   async function completeCase() {
+    if (!caseId) {
+      message.error('案件IDが取得できません。');
+      return;
+    }
     const completed = await platformClient.completeCase(caseId);
     setCaseCompletion(completed);
     message.success('案件完結にしました');
   }
 
   async function exportFinalQuotePdf() {
+    if (!caseId) {
+      message.error('案件IDが取得できません。');
+      return;
+    }
     await platformClient.generateFinalQuotePdf(caseId);
     setPdfFiles(await platformClient.listBusinessFiles('final_quote', String(caseId)));
     message.success('最終見積 PDF を生成しました');
@@ -111,7 +126,7 @@ export function FinalEstimateOrderPage() {
 
   return (
     <div className="page">
-      <PageHeader title="最終見積・受注" breadcrumb={['QuoteFlow', '最終見積', id]} />
+      <PageHeader title="最終見積・受注" breadcrumb={['QuoteFlow', '最終見積', id ?? '—']} />
       <Card className="qf-card">
         <Descriptions column={6} size="small">
           <Descriptions.Item label="案件番号">{finalEstimate?.caseNo}</Descriptions.Item>
@@ -126,7 +141,7 @@ export function FinalEstimateOrderPage() {
         title="案件完结ステータス"
         status={caseCompletion?.caseStatus === '完了' ? '完了' : customerOrder?.receivedStatus === '受領済み' ? '進行中' : finalEstimate?.status ?? '未着手'}
         nextAction={caseCompletion?.caseStatus === '完了' ? '案件完了' : customerOrder?.receivedStatus === '受領済み' ? '売上データ取込' : '顧客発注書受領'}
-        owner="山田 太郎 / 営業部"
+        owner="—"
         actions={
           <>
             <PermissionButton permission="sendFinalEstimate" onClick={() => finalEstimate && platformClient.sendFinalEstimate(finalEstimate.finalEstimateId).then(setFinalEstimate).then(() => message.success('最終見積を送信しました'))}>最終見積再送</PermissionButton>
@@ -162,7 +177,7 @@ export function FinalEstimateOrderPage() {
           <Space wrap>
             <Button
               type="primary"
-              onClick={() => finalEstimate && platformClient.registerFinalFeedback({ finalEstimateId: finalEstimate.finalEstimateId, caseId, decision: finalFeedback }).then(setFinalEstimate).then(() => load()).then(() => message.success('顧客確認を登録しました'))}
+              onClick={() => finalEstimate && caseId && platformClient.registerFinalFeedback({ finalEstimateId: finalEstimate.finalEstimateId, caseId, decision: finalFeedback }).then(setFinalEstimate).then(() => load()).then(() => message.success('顧客確認を登録しました'))}
             >
               最終反馈を登録
             </Button>

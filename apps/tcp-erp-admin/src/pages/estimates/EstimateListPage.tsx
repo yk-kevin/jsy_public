@@ -35,7 +35,7 @@ export function EstimateListPage() {
     { title: '概算版数', render: () => '現行' },
     { title: 'ステータス', dataIndex: 'statusLabel', render: (status: string) => <StatusTag status={status} /> },
     { title: '更新日', dataIndex: 'updatedAt', render: (value?: string) => value?.slice(0, 10) ?? '-' },
-    { title: '担当', render: () => '山田 太郎' },
+    { title: '担当', render: () => '—' },
     {
       title: 'アクション',
       render: (_: unknown, record: CaseSummary) => (
@@ -66,7 +66,7 @@ export function EstimateListPage() {
           <Form.Item label="ステータス"><Select style={{ width: 150 }} options={['概算待ち', '校正中', '最終見積待ち'].map((value) => ({ value }))} /></Form.Item>
           <Form.Item label="顧客"><Select style={{ width: 180 }} options={customerOptions} /></Form.Item>
           <Form.Item label="納期"><DatePicker /></Form.Item>
-          <Form.Item label="営業担当"><Select style={{ width: 150 }} options={[{ value: '山田 太郎' }, { value: '佐藤 花子' }]} /></Form.Item>
+          <Form.Item label="営業担当"><Select style={{ width: 150 }} options={[]} /></Form.Item>
           <Space><Button>フィルター追加</Button><Button>リセット</Button></Space>
         </Form>
       </Card>

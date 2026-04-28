@@ -3,7 +3,7 @@ import { Card, Steps, Tag, Timeline } from 'antd';
 
 const mainFlow = [
   '見積概算',
-  '顧客反馈登録',
+  '顧客フィードバック登録',
   '校正依頼',
   '工場共有',
   '校正品受入',
@@ -70,7 +70,7 @@ const branchFlow = [
 
 export function BusinessFlowOverview() {
   return (
-    <Card className="qf-card flow-overview-card" title="0426 業務フロー">
+    <Card className="qf-card flow-overview-card" title="業務フロー">
       <Steps
         className="flow-overview-steps"
         current={4}
