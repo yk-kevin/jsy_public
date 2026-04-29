@@ -1,0 +1,41 @@
+import { ConfigProvider } from 'antd';
+import jaJP from 'antd/locale/ja_JP';
+import { AppRoutes } from './routes';
+
+export function App() {
+  return (
+    <ConfigProvider
+      locale={jaJP}
+      theme={{
+        token: {
+          colorPrimary: '#2563EB',
+          colorText: '#172033',
+          colorTextSecondary: '#667085',
+          colorBgLayout: '#F7F8FA',
+          borderRadius: 8,
+          fontFamily:
+            'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
+        },
+        components: {
+          Button: {
+            controlHeight: 40
+          },
+          Card: {
+            borderRadiusLG: 12
+          },
+          Drawer: {
+            zIndexPopup: 1100
+          },
+          Layout: {
+            headerBg: '#FFFFFF'
+          },
+          Menu: {
+            itemBorderRadius: 8
+          }
+        }
+      }}
+    >
+      <AppRoutes />
+    </ConfigProvider>
+  );
+}

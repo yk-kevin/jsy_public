@@ -10,6 +10,18 @@ import { loadSession, platformClient } from '../../services/platformClient';
 const { Dragger } = Upload;
 const { RangePicker } = DatePicker;
 
+function normalizeQuantityCandidates(value: unknown, fallback?: number) {
+  const rawValues = Array.isArray(value) ? value : [];
+  const quantities = rawValues
+    .map((item) => Number(String(item).replace(/[,\s]/g, '')))
+    .filter((quantity) => Number.isFinite(quantity) && quantity > 0)
+    .map((quantity) => Math.trunc(quantity));
+  if (!quantities.length && fallback && fallback > 0) {
+    quantities.push(Math.trunc(fallback));
+  }
+  return [...new Set(quantities)].sort((left, right) => left - right);
+}
+
 export function EstimateCreatePage() {
   const navigate = useNavigate();
   const [form] = Form.useForm();
@@ -76,6 +88,8 @@ export function EstimateCreatePage() {
         onFinish={async (values) => {
           try {
             const deliveryRange = values.deliveryRange as { format?: (format: string) => string }[] | undefined;
+            const quantityCandidates = normalizeQuantityCandidates(values.qtyCandidates, values.initialQty);
+            const expectedQuantity = values.initialQty ?? quantityCandidates[0];
             const created = await platformClient.createCase({
               caseNo: values.caseNo,
               customerId: values.customerId,
@@ -85,16 +99,19 @@ export function EstimateCreatePage() {
               salesGroup: currentUser?.salesGroup,
               productName: values.productName,
               productCategory: values.category,
-              expectedQuantity: values.initialQty,
+              expectedQuantity,
               expectedDeliveryDate: deliveryRange?.[1]?.format?.('YYYY-MM-DD'),
               expectedDeliveryStartDate: deliveryRange?.[0]?.format?.('YYYY-MM-DD'),
               expectedDeliveryEndDate: deliveryRange?.[1]?.format?.('YYYY-MM-DD')
             });
+            if (quantityCandidates.length) {
+              await platformClient.setCaseQuantityTiers(created.caseId, quantityCandidates);
+            }
             await platformClient.createQuoteInstruction({
               caseId: created.caseId,
               requestedBy: currentUser?.userId,
               productName: values.productName,
-              expectedQuantity: values.initialQty ?? 1,
+              expectedQuantity: expectedQuantity ?? 1,
               remark: values.memo
             });
             const files = ((values.attachments as UploadFile[] | undefined) ?? []).filter((file) => file.originFileObj);
@@ -170,7 +187,7 @@ export function EstimateCreatePage() {
             <Card className="qf-card" title="数量・納期">
               <div className="three-column">
                 <Form.Item label="初期数量" name="initialQty"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
-                <Form.Item label="数量候補" name="qtyCandidates"><Select mode="tags" placeholder="5400, 10800, 16200" /></Form.Item>
+                <Form.Item label="数量候補" name="qtyCandidates"><Select mode="tags" placeholder="数量を入力（3件推奨）" /></Form.Item>
                 <Form.Item label="希望納期" name="deliveryRange"><RangePicker style={{ width: '100%' }} /></Form.Item>
                 <Form.Item label="初回回答期限" name="answerDue"><DatePicker style={{ width: '100%' }} /></Form.Item>
               </div>

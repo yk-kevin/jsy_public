@@ -64,6 +64,10 @@ build_images() {
     --build-arg APP_PATH=tcp-erp-admin \
     -t "tcp-erp-admin:${DEPLOY_ID}" -t tcp-erp-admin:latest .
   docker build -f docker/frontend.Dockerfile \
+    --build-arg APP_NAME=tcp-erp-mobile \
+    --build-arg APP_PATH=tcp-erp-mobile \
+    -t "tcp-erp-mobile:${DEPLOY_ID}" -t tcp-erp-mobile:latest .
+  docker build -f docker/frontend.Dockerfile \
     --build-arg APP_NAME=tcp-external-portal \
     --build-arg APP_PATH=tcp-external-portal \
     -t "tcp-erp-external-portal:${DEPLOY_ID}" -t tcp-erp-external-portal:latest .
@@ -92,7 +96,7 @@ ENV
 start_services() {
   log "start services"
   cd "$RUNTIME_DIR"
-  docker compose --env-file .env -f compose.yml up -d
+  docker compose --env-file .env -f compose.yml up -d --force-recreate
 }
 
 verify_services() {
@@ -115,7 +119,7 @@ verify_services() {
   done
 
   log "verify frontend pages"
-  for port in 3008 3009; do
+  for port in 3008 3009 3010; do
     ok=0
     for _ in $(seq 1 30); do
       if curl -fsS "http://127.0.0.1:${port}/" >/dev/null; then
@@ -155,7 +159,8 @@ main() {
   confirm_source_removed
 
   log "deployment complete"
-  log "admin: http://160.16.89.206:3008/"
+  log "admin: http://160.16.89.206:3010/"
+  log "mobile: http://160.16.89.206:3008/"
   log "external portal: http://160.16.89.206:3009/"
 }
 

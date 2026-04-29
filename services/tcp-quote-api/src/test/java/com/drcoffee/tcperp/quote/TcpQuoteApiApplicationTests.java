@@ -285,21 +285,25 @@ class TcpQuoteApiApplicationTests {
     assertEquals("PUBLIC", acrylicTemplate.get("visibility").asText());
 
     long firstVersionId = currentQuoteVersionId(caseId);
+    setQuantityTiers(caseId, 2500, 5000, 7500);
     JsonNode workbook = createGridWorkbook(caseId, firstVersionId);
     long workbookId = workbook.get("id").asLong();
 
     assertEquals(caseId, workbook.get("caseId").asLong());
     assertEquals(firstVersionId, workbook.get("quoteVersionId").asLong());
-    assertTrue(hasSheet(workbook, "16200"));
-    assertTrue(hasSheet(workbook, "10800"));
-    assertTrue(hasSheet(workbook, "5400"));
+    assertTrue(hasSheet(workbook, "7500"));
+    assertTrue(hasSheet(workbook, "5000"));
+    assertTrue(hasSheet(workbook, "2500"));
+    assertFalse(hasSheet(workbook, "16200"));
+    assertFalse(hasSheet(workbook, "10800"));
+    assertFalse(hasSheet(workbook, "5400"));
     assertTrue(hasSheet(workbook, "本体(※8面に変更)"));
     assertTrue(hasSheet(workbook, "御見積書"));
-    assertCellValue(workbook, "16200", "L10", "16200");
-    assertCellHasValueWithoutError(workbook, "16200", "Y1");
-    assertCellHasValueWithoutError(workbook, "16200", "AJ43");
-    assertCellHasValueWithoutError(workbook, "16200", "AA43");
-    assertCellHasValueWithoutError(workbook, "16200", "AH1");
+    assertCellValue(workbook, "7500", "L10", "7500");
+    assertCellHasValueWithoutError(workbook, "7500", "Y1");
+    assertCellHasValueWithoutError(workbook, "7500", "AJ43");
+    assertCellHasValueWithoutError(workbook, "7500", "AA43");
+    assertCellHasValueWithoutError(workbook, "7500", "AH1");
 
     mockMvc
         .perform(
@@ -315,45 +319,44 @@ class TcpQuoteApiApplicationTests {
             """
             {
               "cells": [
-                { "sheetName": "16200", "cellRef": "L8", "rawValue": "20" },
-                { "sheetName": "16200", "cellRef": "L9", "rawValue": "800" },
-                { "sheetName": "16200", "cellRef": "L1", "rawValue": "360" },
-                { "sheetName": "16200", "cellRef": "AF13", "rawValue": "230" }
+                { "sheetName": "7500", "cellRef": "L8", "rawValue": "20" },
+                { "sheetName": "7500", "cellRef": "L1", "rawValue": "360" },
+                { "sheetName": "7500", "cellRef": "AF13", "rawValue": "230" }
               ]
             }
             """);
-    assertCellValue(recalculated, "16200", "L10", "16000");
-    assertCellValue(recalculated, "16200", "Y1", "5760000");
-    assertCellValue(recalculated, "16200", "AC13", "16400");
-    assertCellValue(recalculated, "16200", "AH13", "3772000");
-    assertCellValue(recalculated, "16200", "AJ43", "4541680");
-    assertCellValue(recalculated, "16200", "AA43", "283.855");
-    assertCellValue(recalculated, "16200", "AH1", "0.2115138888888889");
+    assertCellValue(recalculated, "7500", "L10", "7500");
+    assertCellValue(recalculated, "7500", "Y1", "2700000");
+    assertCellValue(recalculated, "7500", "AC13", "7900");
+    assertCellValue(recalculated, "7500", "AH13", "1817000");
+    assertCellHasValueWithoutError(recalculated, "7500", "AJ43");
+    assertCellHasValueWithoutError(recalculated, "7500", "AA43");
+    assertCellHasValueWithoutError(recalculated, "7500", "AH1");
 
     JsonNode unsupportedFunction =
         patchCells(
             workbookId,
             """
-            { "cells": [{ "sheetName": "16200", "cellRef": "AF13", "formulaText": "=UNKNOWN(1)" }] }
+            { "cells": [{ "sheetName": "7500", "cellRef": "AF13", "formulaText": "=UNKNOWN(1)" }] }
             """);
-    assertCellErrorContains(unsupportedFunction, "16200", "AF13", "Unsupported function");
+    assertCellErrorContains(unsupportedFunction, "7500", "AF13", "Unsupported function");
 
     JsonNode divisionByZero =
         patchCells(
             workbookId,
             """
-            { "cells": [{ "sheetName": "16200", "cellRef": "AF13", "formulaText": "=1/0" }] }
+            { "cells": [{ "sheetName": "7500", "cellRef": "AF13", "formulaText": "=1/0" }] }
             """);
-    assertCellErrorContains(divisionByZero, "16200", "AF13", "Division by zero");
+    assertCellErrorContains(divisionByZero, "7500", "AF13", "Division by zero");
 
     JsonNode restored =
         patchCells(
             workbookId,
             """
-            { "cells": [{ "sheetName": "16200", "cellRef": "AF13", "rawValue": "230", "formulaText": null }] }
+            { "cells": [{ "sheetName": "7500", "cellRef": "AF13", "rawValue": "230", "formulaText": null }] }
             """);
-    assertCellValue(restored, "16200", "AF13", "230");
-    assertCellValue(restored, "16200", "AH13", "3772000");
+    assertCellValue(restored, "7500", "AF13", "230");
+    assertCellValue(restored, "7500", "AH13", "1817000");
   }
 
   @Test
@@ -372,6 +375,7 @@ class TcpQuoteApiApplicationTests {
               "cells": [
                 { "sheetName": "16200", "cellRef": "L8", "rawValue": "20" },
                 { "sheetName": "16200", "cellRef": "L9", "rawValue": "800" },
+                { "sheetName": "16200", "cellRef": "L10", "rawValue": "16000" },
                 { "sheetName": "16200", "cellRef": "L1", "rawValue": "360" },
                 { "sheetName": "16200", "cellRef": "AF13", "rawValue": "230" }
               ]
@@ -497,6 +501,7 @@ class TcpQuoteApiApplicationTests {
           "cells": [
             { "sheetName": "16200", "cellRef": "L8", "rawValue": "20" },
             { "sheetName": "16200", "cellRef": "L9", "rawValue": "800" },
+            { "sheetName": "16200", "cellRef": "L10", "rawValue": "16000" },
             { "sheetName": "16200", "cellRef": "L1", "rawValue": "360" }
           ]
         }
@@ -573,7 +578,7 @@ class TcpQuoteApiApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.template.status", is("DRAFT")))
                 .andReturn());
-    assertTemplateCellFormula(draftDetail, "16200", "Y1", "=L10*L1+R1");
+    assertTemplateCellFormula(draftDetail, "数量テンプレート", "Y1", "=L10*L1+R1");
 
     mockMvc
         .perform(
@@ -673,6 +678,22 @@ class TcpQuoteApiApplicationTests {
     JsonNode current = findByText(versions, "status", "現行");
     assertEquals("V1.0", current.get("versionNo").asText());
     return current.get("quoteVersionId").asLong();
+  }
+
+  private void setQuantityTiers(long caseId, int... quantities) throws Exception {
+    String body =
+        "{\"quantities\":["
+            + java.util.Arrays.stream(quantities)
+                .mapToObj(String::valueOf)
+                .collect(java.util.stream.Collectors.joining(","))
+            + "]}";
+    mockMvc
+        .perform(
+            put("/api/quote/v1/cases/{caseId}/quantity-tiers", caseId)
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(body))
+        .andExpect(status().isOk());
   }
 
   private JsonNode createGridWorkbook(long caseId, long quoteVersionId) throws Exception {

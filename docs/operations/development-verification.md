@@ -16,6 +16,8 @@ Run these commands from the repository root:
 mvn test
 npm --workspace apps/tcp-erp-admin run build
 npm --workspace apps/tcp-erp-admin test -- --run
+npm --workspace tcp-erp-mobile run build
+npm --workspace tcp-erp-mobile test -- --run
 ```
 
 ## Current Production Cleanup Summary
@@ -38,6 +40,7 @@ npm --workspace apps/tcp-erp-admin test -- --run
 - Split large frontend routes with dynamic imports, especially document/workbench pages, before raising the Vite chunk warning threshold.
 - Replace static AntD `message` usage with `App.useApp()` in a focused UI infrastructure pass.
 - Configure Mockito as an explicit Java agent in Maven Surefire when upgrading the JDK or Mockito baseline.
+- Keep `apps/tcp-erp-mobile` isolated from `apps/tcp-erp-admin/src` so mobile H5 work cannot alter the desktop Web layout.
 
 ## Production Content Scan
 

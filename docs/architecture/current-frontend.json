@@ -1,0 +1,611 @@
+{
+  "schema": "tcp-erp-current-frontend/v1",
+  "generatedAt": "2026-04-29",
+  "sourceApp": {
+    "name": "tcp-erp-admin",
+    "path": "apps/tcp-erp-admin",
+    "brand": "QuoteFlow",
+    "phaseScope": "一期唯一前端；客户与工厂不使用独立门户，统一在内部 ERP 中按角色处理。",
+    "package": {
+      "version": "0.1.0",
+      "type": "module",
+      "scripts": {
+        "dev": "vite --port 5173",
+        "build": "tsc --noEmit && vite build",
+        "preview": "vite preview",
+        "lint": "tsc --noEmit",
+        "test": "vitest run"
+      }
+    }
+  },
+  "techStack": {
+    "framework": "React 18 + TypeScript",
+    "buildTool": "Vite",
+    "ui": "Ant Design",
+    "icons": [
+      "@ant-design/icons",
+      "lucide-react"
+    ],
+    "routing": "react-router-dom",
+    "excel": "xlsx",
+    "locale": "ja_JP",
+    "apiClient": "@tcp/api-client"
+  },
+  "layout": {
+    "component": "src/layouts/MainLayout.tsx",
+    "siderWidth": 240,
+    "headerControls": [
+      "globalSearch",
+      "dateRangePicker",
+      "notificationBadge",
+      "currentUser",
+      "logout"
+    ],
+    "authBehavior": {
+      "sessionStorageKey": "quoteflow.session",
+      "unauthenticatedRedirect": "/login",
+      "currentUserRefresh": "platformClient.getCurrentPlatformUser()"
+    },
+    "theme": {
+      "colorPrimary": "#2563EB",
+      "colorText": "#172033",
+      "colorTextSecondary": "#667085",
+      "colorBgLayout": "#F7F8FA",
+      "borderRadius": 8,
+      "cardBorderRadius": 12
+    }
+  },
+  "runtimeMenus": [
+    {
+      "key": "/dashboard",
+      "label": "ダッシュボード",
+      "icon": "DashboardOutlined",
+      "path": "/dashboard"
+    },
+    {
+      "key": "estimates",
+      "label": "見積案件",
+      "icon": "FileSearchOutlined",
+      "children": [
+        {
+          "key": "/estimates",
+          "label": "見積案件一覧",
+          "path": "/estimates"
+        },
+        {
+          "key": "/estimates/new",
+          "label": "案件作成",
+          "path": "/estimates/new"
+        }
+      ]
+    },
+    {
+      "key": "proofs",
+      "label": "校正依頼",
+      "icon": "FormOutlined",
+      "children": [
+        {
+          "key": "/proofs",
+          "label": "校正依頼一覧",
+          "path": "/proofs"
+        }
+      ]
+    },
+    {
+      "key": "masters",
+      "label": "マスタ管理",
+      "icon": "DatabaseOutlined",
+      "children": [
+        {
+          "key": "/masters/customers",
+          "label": "顧客マスタ",
+          "path": "/masters/customers"
+        },
+        {
+          "key": "/masters/product-types",
+          "label": "商品タイプ",
+          "path": "/masters/product-types"
+        },
+        {
+          "key": "/masters/factories",
+          "label": "工場・仕入先マスタ",
+          "path": "/masters/factories"
+        },
+        {
+          "key": "/masters/cost-grid-templates",
+          "label": "原価計算テンプレート",
+          "path": "/masters/cost-grid-templates"
+        }
+      ]
+    },
+    {
+      "key": "settings",
+      "label": "設定",
+      "icon": "SettingOutlined",
+      "children": [
+        {
+          "key": "/settings/users",
+          "label": "ユーザー・権限設定",
+          "path": "/settings/users"
+        }
+      ]
+    }
+  ],
+  "documentedPhaseOneMenus": [
+    "ダッシュボード",
+    "見積案件",
+    "校正依頼",
+    "最終見積",
+    "受注・売上",
+    "マスタ管理",
+    "設定"
+  ],
+  "routes": [
+    {
+      "path": "/login",
+      "page": "LoginPage",
+      "file": "src/pages/auth/LoginPage.tsx",
+      "domain": "platform",
+      "menuPlacement": "auth",
+      "title": "QuoteFlow",
+      "primaryApiCalls": [
+        "login"
+      ]
+    },
+    {
+      "path": "/",
+      "redirectTo": "/dashboard",
+      "layout": "MainLayout"
+    },
+    {
+      "path": "/dashboard",
+      "page": "DashboardPage",
+      "file": "src/pages/dashboard/DashboardPage.tsx",
+      "domain": "core",
+      "menuPlacement": "runtimeMenu",
+      "title": "ダッシュボード",
+      "primaryApiCalls": [
+        "getDashboard"
+      ]
+    },
+    {
+      "path": "/estimates",
+      "page": "EstimateListPage",
+      "file": "src/pages/estimates/EstimateListPage.tsx",
+      "domain": "core",
+      "menuPlacement": "runtimeMenu",
+      "title": "案件・見積一覧",
+      "primaryApiCalls": [
+        "listCases",
+        "getDashboard"
+      ]
+    },
+    {
+      "path": "/estimates/new",
+      "page": "EstimateCreatePage",
+      "file": "src/pages/estimates/EstimateCreatePage.tsx",
+      "domain": "core",
+      "menuPlacement": "runtimeMenu",
+      "title": "案件作成",
+      "primaryApiCalls": [
+        "listCustomers",
+        "listCustomerContacts",
+        "listProductTypes",
+        "createCase",
+        "createQuoteInstruction",
+        "uploadBusinessFile",
+        "createCustomer",
+        "createCustomerContact"
+      ]
+    },
+    {
+      "path": "/estimates/:id/calculation",
+      "page": "EstimateCalculationPage",
+      "file": "src/pages/estimates/EstimateCalculationPage.tsx",
+      "domain": "quote",
+      "menuPlacement": "routeOnly",
+      "title": "数量別原価計算・概算見積ワークベンチ",
+      "primaryApiCalls": [
+        "getCaseByNo",
+        "getEstimateDetail",
+        "listCostTemplates",
+        "listCostGridTemplates",
+        "listQuoteVersions",
+        "getQuoteDocumentDraft",
+        "getGridWorkbookByVersion",
+        "getCaseCostWorkbook",
+        "createGridWorkbook",
+        "createQuoteVersion",
+        "updateGridWorkbookCells",
+        "saveGridWorkbookAsTemplate",
+        "generateQuoteDocumentFromGridWorkbook",
+        "saveCaseCostWorkbook",
+        "generateEstimateQuoteFromWorkbook",
+        "uploadCostExcel",
+        "saveAsCostTemplate",
+        "exportCaseCostExcel",
+        "updateCostSheetCell",
+        "copyCostSheet",
+        "registerQuoteFeedback"
+      ]
+    },
+    {
+      "path": "/estimates/:id/quote-preview",
+      "page": "EstimateQuotePreviewPage",
+      "file": "src/pages/estimates/EstimateQuotePreviewPage.tsx",
+      "domain": "quote",
+      "menuPlacement": "routeOnly",
+      "title": "概算报价书生成",
+      "primaryApiCalls": [
+        "getCaseByNo",
+        "getQuoteDocumentDraft",
+        "listQuoteVersions",
+        "getEstimateDetail",
+        "saveQuoteDocumentDraft",
+        "generateQuoteDocumentFromDraft",
+        "exportQuoteExcel",
+        "exportQuotePdf",
+        "sendQuoteToCustomer",
+        "listBusinessFiles"
+      ]
+    },
+    {
+      "path": "/proofs",
+      "page": "ProofListPage",
+      "file": "src/pages/proofs/ProofListPage.tsx",
+      "domain": "production",
+      "menuPlacement": "runtimeMenu",
+      "title": "校正依頼一覧",
+      "primaryApiCalls": [
+        "listProofs"
+      ]
+    },
+    {
+      "path": "/proofs/:id",
+      "page": "ProofDetailPage",
+      "file": "src/pages/proofs/ProofDetailPage.tsx",
+      "domain": "production",
+      "menuPlacement": "routeOnly",
+      "title": "校正依頼書",
+      "primaryApiCalls": [
+        "getProof",
+        "listBusinessFiles",
+        "uploadBusinessFile",
+        "sendProofToPrepress",
+        "shareProofToFactory"
+      ]
+    },
+    {
+      "path": "/proofs/:id/receiving",
+      "page": "ProofReceivingPage",
+      "file": "src/pages/proofs/ProofReceivingPage.tsx",
+      "domain": "production",
+      "menuPlacement": "routeOnly",
+      "title": "校正品受入・仕分け",
+      "primaryApiCalls": [
+        "getProof",
+        "registerSampleFeedback"
+      ]
+    },
+    {
+      "path": "/final-estimates/:id",
+      "page": "FinalEstimateOrderPage",
+      "file": "src/pages/finalEstimates/FinalEstimateOrderPage.tsx",
+      "domain": "quote",
+      "menuPlacement": "routeOnly",
+      "title": "最終見積・受注",
+      "primaryApiCalls": [
+        "getCaseByNo",
+        "getFinalEstimate",
+        "getCustomerOrder",
+        "getPurchaseReceiving",
+        "getSalesImport",
+        "getProductionInstruction",
+        "getCompletionChecks",
+        "getCaseCompletion",
+        "listBusinessFiles",
+        "receiveCustomerOrder",
+        "completeCase",
+        "generateFinalQuotePdf",
+        "sendFinalEstimate",
+        "registerFinalFeedback"
+      ]
+    },
+    {
+      "path": "/production/:id/instruction",
+      "page": "ProductionInstructionPage",
+      "file": "src/pages/finalEstimates/ProductionInstructionPage.tsx",
+      "domain": "production",
+      "menuPlacement": "routeOnly",
+      "title": "下版・生産連絡",
+      "primaryApiCalls": [
+        "getCaseByNo",
+        "getPlateRelease",
+        "getProductionInstruction",
+        "getProductionStatusHistory",
+        "updateProductionStatus",
+        "createPlateRelease",
+        "sendProductionInstruction"
+      ]
+    },
+    {
+      "path": "/purchases/:id/receiving",
+      "page": "PurchaseReceivingPage",
+      "file": "src/pages/finalEstimates/PurchaseReceivingPage.tsx",
+      "domain": "delivery_finance",
+      "menuPlacement": "routeOnly",
+      "title": "仕入れ・入荷",
+      "primaryApiCalls": [
+        "getCaseByNo",
+        "getPurchaseReceiving",
+        "savePurchaseReceiving",
+        "importPurchase"
+      ]
+    },
+    {
+      "path": "/sales/:id/customer-order",
+      "page": "CustomerOrderReceivingPage",
+      "file": "src/pages/sales/CustomerOrderReceivingPage.tsx",
+      "domain": "delivery_finance",
+      "menuPlacement": "routeOnly",
+      "title": "顧客注文書 / 顧客発注書受領",
+      "primaryApiCalls": [
+        "getCaseByNo",
+        "getCustomerOrder",
+        "listBusinessFiles",
+        "uploadBusinessFile",
+        "receiveCustomerOrder"
+      ]
+    },
+    {
+      "path": "/sales/:id/import",
+      "page": "SalesImportPage",
+      "file": "src/pages/sales/SalesImportPage.tsx",
+      "domain": "delivery_finance",
+      "menuPlacement": "routeOnly",
+      "title": "売上データ取込",
+      "primaryApiCalls": [
+        "getCaseByNo",
+        "getSalesImport",
+        "getSalesImportPreview",
+        "listSalesExportHistory",
+        "uploadBusinessFile",
+        "createSalesExportHistory",
+        "importSales"
+      ]
+    },
+    {
+      "path": "/masters/customers",
+      "page": "CustomerMasterPage",
+      "file": "src/pages/masters/CustomerMasterPage.tsx",
+      "domain": "platform",
+      "menuPlacement": "runtimeMenu",
+      "title": "顧客マスタ",
+      "primaryApiCalls": [
+        "listCustomers",
+        "listCustomerContacts",
+        "createCustomer",
+        "createCustomerContact"
+      ]
+    },
+    {
+      "path": "/masters/cost-grid-templates",
+      "page": "CostGridTemplateMasterPage",
+      "file": "src/pages/masters/CostGridTemplateMasterPage.tsx",
+      "domain": "platform",
+      "menuPlacement": "runtimeMenu",
+      "title": "原価計算テンプレート",
+      "primaryApiCalls": [
+        "listCostGridTemplates",
+        "getCostGridTemplate",
+        "publishCostGridTemplate"
+      ]
+    },
+    {
+      "path": "/masters/product-types",
+      "page": "ProductTypeMasterPage",
+      "file": "src/pages/masters/ProductTypeMasterPage.tsx",
+      "domain": "platform",
+      "menuPlacement": "runtimeMenu",
+      "title": "商品タイプ",
+      "primaryApiCalls": [
+        "listProductTypes",
+        "createProductType"
+      ]
+    },
+    {
+      "path": "/masters/factories",
+      "page": "FactoryMasterPage",
+      "file": "src/pages/masters/FactoryMasterPage.tsx",
+      "domain": "platform",
+      "menuPlacement": "runtimeMenu",
+      "title": "工場・仕入先マスタ",
+      "primaryApiCalls": [
+        "listFactories",
+        "createFactory"
+      ]
+    },
+    {
+      "path": "/settings/users",
+      "page": "UserPermissionPage",
+      "file": "src/pages/settings/UserPermissionPage.tsx",
+      "domain": "platform",
+      "menuPlacement": "runtimeMenu",
+      "title": "ユーザー・権限設定",
+      "primaryApiCalls": [
+        "listPlatformRoles",
+        "listPlatformUsers",
+        "createPlatformUser",
+        "createPlatformUsersBatch"
+      ]
+    },
+    {
+      "path": "*",
+      "redirectTo": "/dashboard",
+      "layout": "MainLayout"
+    }
+  ],
+  "roles": {
+    "ADMIN": {
+      "menuPaths": [
+        "*"
+      ],
+      "description": "全メニュー / マスタ管理 / 設定"
+    },
+    "SALES": {
+      "menuPaths": [
+        "/dashboard",
+        "/estimates",
+        "/estimates/new",
+        "/proofs",
+        "/masters/cost-grid-templates"
+      ],
+      "description": "営業向け。見積案件、校正依頼、原価計算テンプレートを中心に利用。"
+    },
+    "SALES_MANAGER": {
+      "menuPaths": [
+        "*"
+      ],
+      "description": "営業主管。全メニューと承認系操作を利用。"
+    },
+    "PREPRESS": {
+      "menuPaths": [
+        "/dashboard",
+        "/proofs"
+      ],
+      "description": "制版担当。校正依頼中心。"
+    },
+    "FACTORY": {
+      "menuPaths": [
+        "/dashboard",
+        "/proofs"
+      ],
+      "description": "工場担当。校正・生産関連タスク中心。"
+    }
+  },
+  "permissions": {
+    "viewSensitiveCosts": [
+      "ADMIN",
+      "SALES_MANAGER"
+    ],
+    "viewCostGridTemplates": [
+      "ADMIN",
+      "SALES",
+      "SALES_MANAGER"
+    ],
+    "publishCostGridTemplates": [
+      "ADMIN",
+      "SALES_MANAGER"
+    ],
+    "generateEstimateQuote": [
+      "ADMIN",
+      "SALES",
+      "SALES_MANAGER"
+    ],
+    "submitEstimateQuote": [
+      "ADMIN",
+      "SALES",
+      "SALES_MANAGER"
+    ],
+    "sendProofPrepress": [
+      "ADMIN",
+      "SALES",
+      "SALES_MANAGER"
+    ],
+    "shareProofFactory": [
+      "ADMIN",
+      "PREPRESS",
+      "SALES_MANAGER"
+    ],
+    "registerSampleFeedback": [
+      "ADMIN",
+      "SALES",
+      "SALES_MANAGER"
+    ],
+    "createProductionInstruction": [
+      "ADMIN",
+      "SALES_MANAGER"
+    ],
+    "sendFactoryInstruction": [
+      "ADMIN",
+      "SALES_MANAGER"
+    ],
+    "advanceProductionStatus": [
+      "ADMIN",
+      "FACTORY"
+    ],
+    "savePurchaseReceiving": [
+      "ADMIN"
+    ],
+    "importPurchase": [
+      "ADMIN"
+    ],
+    "sendFinalEstimate": [
+      "ADMIN",
+      "SALES",
+      "SALES_MANAGER"
+    ],
+    "generateFinalQuotePdf": [
+      "ADMIN",
+      "SALES",
+      "SALES_MANAGER"
+    ],
+    "completeCase": [
+      "ADMIN",
+      "SALES_MANAGER"
+    ],
+    "receiveCustomerOrder": [
+      "ADMIN",
+      "SALES",
+      "SALES_MANAGER"
+    ],
+    "generateSalesImport": [
+      "ADMIN",
+      "SALES_MANAGER"
+    ],
+    "exportSalesExcel": [
+      "ADMIN",
+      "SALES_MANAGER"
+    ],
+    "markSalesImported": [
+      "ADMIN"
+    ]
+  },
+  "dataSources": {
+    "runtime": "platformClient",
+    "session": "window.localStorage",
+    "mockDirectory": {
+      "path": "src/mock",
+      "status": "presentButNotImportedByRuntimePages",
+      "files": [
+        "cases.ts",
+        "finalEstimates.ts",
+        "masters.ts",
+        "proofs.ts"
+      ]
+    }
+  },
+  "phaseOneBoundaries": {
+    "includedFrontend": "apps/tcp-erp-admin",
+    "excludedAsPrimaryDelivery": [
+      "apps/tcp-external-portal",
+      "apps/tcp-factory-portal"
+    ],
+    "customerInteraction": "邮件/FAX/线下确认后由营业在内部 ERP 登记结果。",
+    "factoryInteraction": "工厂用户进入同一内部 ERP 前端，按角色展示菜单和操作。"
+  },
+  "observations": [
+    {
+      "type": "gap",
+      "message": "文档规划了「最終見積」「受注・売上」一级菜单，但当前 MainLayout 运行时菜单未挂出这些一级菜单；对应页面以 routeOnly 形式存在。"
+    },
+    {
+      "type": "gap",
+      "message": "文档规划的「見積概算詳細」「校正依頼書詳細」「校正品受入・仕分け」等页面当前通过详情路由进入，不在侧边栏直接显示。"
+    },
+    {
+      "type": "note",
+      "message": "当前前端页面没有把 src/mock 目录作为生产页面数据源引用。"
+    }
+  ]
+}

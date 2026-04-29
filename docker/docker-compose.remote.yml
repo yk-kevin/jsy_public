@@ -68,6 +68,12 @@ services:
     image: tcp-erp-admin:${TCP_ERP_IMAGE_TAG:-latest}
     restart: unless-stopped
     ports:
+      - "3010:80"
+
+  tcp-erp-mobile:
+    image: tcp-erp-mobile:${TCP_ERP_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    ports:
       - "3008:80"
 
   tcp-external-portal:

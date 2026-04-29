@@ -8,6 +8,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -148,6 +149,33 @@ class QuoteWorkflowController {
     return versionById(newVersionId);
   }
 
+  @PutMapping("/cases/{caseId}/quantity-tiers")
+  List<QuantityTierDto> setQuantityTiers(
+      @PathVariable("caseId") long caseId, @RequestBody SetQuantityTiersInput input, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    List<Integer> quantities = normalizeQuantities(input == null ? null : input.quantities());
+    if (quantities.isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quantity candidates are required");
+    }
+    QuoteVersionDto current = currentVersion(caseId);
+    jdbcTemplate.update(
+        "delete from quote_quantity_tiers where case_id = ? and quote_version_id = ?",
+        caseId,
+        current.quoteVersionId());
+    for (Integer quantity : quantities) {
+      jdbcTemplate.update(
+          """
+          insert into quote_quantity_tiers
+            (quote_version_id, case_id, quantity, unit_price, amount, previous_diff_rate)
+          values (?, ?, ?, 0, 0, null)
+          """,
+          current.quoteVersionId(),
+          caseId,
+          quantity);
+    }
+    return tiers(current.quoteVersionId());
+  }
+
   @GetMapping("/cases/{caseId}/quote-versions/{versionId}/grid-workbook")
   GridWorkbookDto gridWorkbookByVersion(
       @PathVariable("caseId") long caseId, @PathVariable("versionId") long versionId, CurrentUser user) {
@@ -273,7 +301,10 @@ class QuoteWorkflowController {
   @GetMapping("/cases/{caseId}/cost-workbook")
   CaseCostWorkbookDto caseCostWorkbook(@PathVariable("caseId") long caseId, CurrentUser user) {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
-    long workbookId = ensureCostWorkbook(caseId, null, user);
+    Long workbookId = costWorkbookIdByCase(caseId);
+    if (workbookId == null) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Cost workbook not found");
+    }
     return costWorkbook(workbookId, user);
   }
 
@@ -862,6 +893,56 @@ class QuoteWorkflowController {
     return caseId;
   }
 
+  private List<Integer> normalizeQuantities(List<Integer> quantities) {
+    if (quantities == null) {
+      return List.of();
+    }
+    LinkedHashSet<Integer> normalized = new LinkedHashSet<>();
+    for (Integer quantity : quantities) {
+      if (quantity != null && quantity > 0) {
+        normalized.add(quantity);
+      }
+    }
+    return normalized.stream().sorted().toList();
+  }
+
+  private List<Integer> costWorkbookQuantities(long caseId) {
+    QuoteVersionDto current = currentVersion(caseId);
+    return quantitiesForVersionWithCaseFallback(caseId, current.quoteVersionId());
+  }
+
+  private List<Integer> gridWorkbookQuantities(long caseId, long quoteVersionId) {
+    return quantitiesForVersionWithCaseFallback(caseId, quoteVersionId);
+  }
+
+  private List<Integer> quantitiesForVersionWithCaseFallback(long caseId, long quoteVersionId) {
+    List<Integer> quantities =
+        jdbcTemplate.query(
+            """
+            select distinct quantity
+            from quote_quantity_tiers
+            where case_id = ? and quote_version_id = ?
+            order by quantity
+            """,
+            (rs, rowNum) -> rs.getInt("quantity"),
+            caseId,
+            quoteVersionId);
+    if (!quantities.isEmpty()) {
+      return quantities;
+    }
+    Integer expectedQuantity = caseExpectedQuantity(caseId);
+    return expectedQuantity == null || expectedQuantity <= 0 ? List.of() : List.of(expectedQuantity);
+  }
+
+  private Integer caseExpectedQuantity(long caseId) {
+    List<Integer> quantities =
+        jdbcTemplate.query(
+            "select expected_quantity from core_cases where case_id = ?",
+            (rs, rowNum) -> rs.getObject("expected_quantity", Integer.class),
+            caseId);
+    return quantities.isEmpty() ? null : quantities.getFirst();
+  }
+
   private void copyVersionRows(long sourceVersionId, long targetVersionId) {
     jdbcTemplate.update(
         """
@@ -1344,14 +1425,23 @@ class QuoteWorkflowController {
         caseId);
   }
 
-  private long ensureCostWorkbook(long caseId, Long templateId, CurrentUser user) {
+  private Long costWorkbookIdByCase(long caseId) {
     List<Long> workbookIds =
         jdbcTemplate.query(
             "select cost_workbook_id from quote_cost_workbooks where case_id = ?",
             (rs, rowNum) -> rs.getLong("cost_workbook_id"),
             caseId);
-    if (!workbookIds.isEmpty()) {
-      return workbookIds.getFirst();
+    return workbookIds.isEmpty() ? null : workbookIds.getFirst();
+  }
+
+  private long ensureCostWorkbook(long caseId, Long templateId, CurrentUser user) {
+    Long existingWorkbookId = costWorkbookIdByCase(caseId);
+    if (existingWorkbookId != null) {
+      return existingWorkbookId;
+    }
+    List<Integer> quantities = costWorkbookQuantities(caseId);
+    if (quantities.isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quantity candidates are required before applying a cost template");
     }
     long resolvedTemplateId = templateId == null ? defaultCostTemplateId() : templateId;
     KeyHolder keyHolder = new GeneratedKeyHolder();
@@ -1373,7 +1463,7 @@ class QuoteWorkflowController {
         },
         keyHolder);
     long workbookId = keyHolder.getKey().longValue();
-    insertDefaultSheets(workbookId, caseId);
+    insertDefaultSheets(workbookId, caseId, quantities);
     return workbookId;
   }
 
@@ -1401,20 +1491,8 @@ class QuoteWorkflowController {
     return keyHolder.getKey().longValue();
   }
 
-  private void insertDefaultSheets(long workbookId, long caseId) {
-    List<Integer> quantities =
-        jdbcTemplate.query(
-            """
-            select quantity
-            from quote_quantity_tiers
-            where case_id = ?
-            order by quantity
-            """,
-            (rs, rowNum) -> rs.getInt("quantity"),
-            caseId);
-    if (quantities.isEmpty()) {
-      quantities = List.of(5400, 10800, 16200);
-    }
+  private void insertDefaultSheets(long workbookId, long caseId, List<Integer> quantities) {
+    Integer expectedQuantity = caseExpectedQuantity(caseId);
     int sort = 1;
     for (Integer quantity : quantities) {
       BigDecimal unitPrice = BigDecimal.valueOf(366);
@@ -1442,8 +1520,8 @@ class QuoteWorkflowController {
             statement.setLong(1, workbookId);
             statement.setString(2, "%,d".formatted(quantity));
             statement.setInt(3, quantity);
-            statement.setString(4, quantity == 10800 ? "編集中" : quantity < 10800 ? "計算完了" : "確認待ち");
-            statement.setBoolean(5, quantity == 10800);
+            statement.setString(4, "編集中");
+            statement.setBoolean(5, expectedQuantity != null && expectedQuantity.equals(quantity));
             statement.setBigDecimal(6, unitPrice);
             statement.setBigDecimal(7, salesTotal);
             statement.setBigDecimal(8, costTotal);
@@ -1942,6 +2020,10 @@ class QuoteWorkflowController {
 
   private long createGridWorkbookFromTemplate(
       long caseId, long quoteVersionId, long templateVersionId, boolean readonly, CurrentUser user) {
+    List<Integer> quantities = gridWorkbookQuantities(caseId, quoteVersionId);
+    if (quantities.isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quantity candidates are required before applying a grid template");
+    }
     KeyHolder keyHolder = new GeneratedKeyHolder();
     jdbcTemplate.update(
         connection -> {
@@ -1964,11 +2046,11 @@ class QuoteWorkflowController {
         },
         keyHolder);
     long workbookId = keyHolder.getKey().longValue();
-    copyTemplateSheetsToWorkbook(templateVersionId, workbookId);
+    copyTemplateSheetsToWorkbook(templateVersionId, workbookId, quantities);
     return workbookId;
   }
 
-  private void copyTemplateSheetsToWorkbook(long templateVersionId, long workbookId) {
+  private void copyTemplateSheetsToWorkbook(long templateVersionId, long workbookId, List<Integer> quantities) {
     List<Map<String, Object>> sheets =
         jdbcTemplate.queryForList(
             """
@@ -1978,7 +2060,40 @@ class QuoteWorkflowController {
             order by sort_order, template_sheet_id
             """,
             templateVersionId);
+    Map<String, Object> quantityPrototype =
+        sheets.stream()
+            .filter(sheet -> "cost_quantity".equals(String.valueOf(sheet.get("sheet_role"))))
+            .findFirst()
+            .orElse(null);
+    if (quantityPrototype != null) {
+      int quantitySort = ((Number) quantityPrototype.get("sort_order")).intValue();
+      for (Integer quantity : quantities) {
+        long workbookSheetId =
+            copyTemplateSheetToWorkbook(
+                quantityPrototype,
+                workbookId,
+                String.valueOf(quantity),
+                quantitySort,
+                quantity);
+        applyGridQuantity(workbookSheetId, quantity);
+        quantitySort += 10;
+      }
+    }
     for (Map<String, Object> sheet : sheets) {
+      if ("cost_quantity".equals(String.valueOf(sheet.get("sheet_role")))) {
+        continue;
+      }
+      copyTemplateSheetToWorkbook(
+          sheet,
+          workbookId,
+          String.valueOf(sheet.get("sheet_name")),
+          ((Number) sheet.get("sort_order")).intValue(),
+          null);
+    }
+  }
+
+  private long copyTemplateSheetToWorkbook(
+      Map<String, Object> sheet, long workbookId, String sheetName, int sortOrder, Integer quantity) {
       long templateSheetId = ((Number) sheet.get("template_sheet_id")).longValue();
       KeyHolder sheetKey = new GeneratedKeyHolder();
       jdbcTemplate.update(
@@ -1992,9 +2107,9 @@ class QuoteWorkflowController {
                     """,
                     new String[] {"workbook_sheet_id"});
             statement.setLong(1, workbookId);
-            statement.setString(2, String.valueOf(sheet.get("sheet_name")));
+            statement.setString(2, sheetName);
             statement.setString(3, String.valueOf(sheet.get("sheet_role")));
-            statement.setInt(4, ((Number) sheet.get("sort_order")).intValue());
+            statement.setInt(4, sortOrder);
             return statement;
           },
           sheetKey);
@@ -2002,7 +2117,20 @@ class QuoteWorkflowController {
       copyTemplateRows(templateSheetId, workbookSheetId);
       copyTemplateColumns(templateSheetId, workbookSheetId);
       copyTemplateCells(templateSheetId, workbookSheetId);
-    }
+      return workbookSheetId;
+  }
+
+  private void applyGridQuantity(long workbookSheetId, int quantity) {
+    jdbcTemplate.update(
+        """
+        update quote_cost_grid_workbook_cells
+        set raw_value = ?, formula_text = null, cell_role = 'input', overridden = false
+        where workbook_sheet_id = ?
+          and row_key = 'quantity'
+          and upper(cell_ref) = 'L10'
+        """,
+        String.valueOf(quantity),
+        workbookSheetId);
   }
 
   private void copyTemplateRows(long templateSheetId, long workbookSheetId) {
@@ -2207,8 +2335,17 @@ class QuoteWorkflowController {
             order by sort_order, workbook_sheet_id
             """,
             workbookId);
+    boolean copiedQuantityPrototype = false;
     for (Map<String, Object> sheet : sheets) {
+      String sheetRole = String.valueOf(sheet.get("sheet_role"));
+      if ("cost_quantity".equals(sheetRole) && copiedQuantityPrototype) {
+        continue;
+      }
       long sourceSheetId = ((Number) sheet.get("workbook_sheet_id")).longValue();
+      String templateSheetName = "cost_quantity".equals(sheetRole) ? "数量テンプレート" : String.valueOf(sheet.get("sheet_name"));
+      if ("cost_quantity".equals(sheetRole)) {
+        copiedQuantityPrototype = true;
+      }
       KeyHolder sheetKey = new GeneratedKeyHolder();
       jdbcTemplate.update(
           connection -> {
@@ -2221,8 +2358,8 @@ class QuoteWorkflowController {
                     """,
                     new String[] {"template_sheet_id"});
             statement.setLong(1, templateVersionId);
-            statement.setString(2, String.valueOf(sheet.get("sheet_name")));
-            statement.setString(3, String.valueOf(sheet.get("sheet_role")));
+            statement.setString(2, templateSheetName);
+            statement.setString(3, sheetRole);
             statement.setInt(4, ((Number) sheet.get("sort_order")).intValue());
             return statement;
           },
@@ -2260,6 +2397,17 @@ class QuoteWorkflowController {
           """,
           targetSheetId,
           sourceSheetId);
+      if ("cost_quantity".equals(sheetRole)) {
+        jdbcTemplate.update(
+            """
+            update quote_cost_grid_template_cells
+            set default_value = null, formula_text = null, cell_role = 'input'
+            where template_sheet_id = ?
+              and row_key = 'quantity'
+              and upper(cell_ref) = 'L10'
+            """,
+            targetSheetId);
+      }
     }
   }
 
@@ -2717,6 +2865,8 @@ class QuoteWorkflowController {
       boolean overridden) {}
 
   record CreateQuoteVersionInput(Long sourceVersionId, String versionNo, String changeSummary) {}
+
+  record SetQuantityTiersInput(List<Integer> quantities) {}
 
   record CreateGridWorkbookInput(Long templateVersionId) {}
 

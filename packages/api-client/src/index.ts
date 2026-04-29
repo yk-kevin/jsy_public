@@ -43,6 +43,10 @@ export type CreateQuoteInstructionInput = {
   remark?: string;
 };
 
+export type SetQuantityTiersInput = {
+  quantities: number[];
+};
+
 export type TransitionCaseInput = {
   actorUserId?: number;
   targetStatus: CaseStatus;
@@ -910,6 +914,14 @@ export class TcpApiClient {
       method: 'POST',
       headers: jsonHeaders,
       body: JSON.stringify(input)
+    });
+  }
+
+  async setCaseQuantityTiers(caseId: number, quantities: number[]): Promise<EstimateDetail['quantityTiers']> {
+    return this.request(`/api/quote/v1/cases/${caseId}/quantity-tiers`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify({ quantities })
     });
   }
 
