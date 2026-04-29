@@ -151,16 +151,6 @@ services:
     command: sh -c "npm install && npm --workspace tcp-erp-mobile run dev -- --host 0.0.0.0"
     ports:
       - "5175:5175"
-
-  tcp-external-portal:
-    image: node:22
-    working_dir: /workspace
-    volumes:
-      - ..:/workspace
-      - tcp_erp_node_modules:/workspace/node_modules
-    command: sh -c "npm install && npm --workspace tcp-external-portal run dev -- --host 0.0.0.0"
-    ports:
-      - "5174:5174"
 volumes:
   tcp_erp_mysql:
   tcp_erp_minio:

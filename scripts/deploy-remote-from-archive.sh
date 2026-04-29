@@ -67,10 +67,6 @@ build_images() {
     --build-arg APP_NAME=tcp-erp-mobile \
     --build-arg APP_PATH=tcp-erp-mobile \
     -t "tcp-erp-mobile:${DEPLOY_ID}" -t tcp-erp-mobile:latest .
-  docker build -f docker/frontend.Dockerfile \
-    --build-arg APP_NAME=tcp-external-portal \
-    --build-arg APP_PATH=tcp-external-portal \
-    -t "tcp-erp-external-portal:${DEPLOY_ID}" -t tcp-erp-external-portal:latest .
 }
 
 write_runtime_config() {

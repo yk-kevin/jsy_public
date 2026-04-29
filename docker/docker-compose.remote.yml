@@ -75,9 +75,3 @@ services:
     restart: unless-stopped
     ports:
       - "3008:80"
-
-  tcp-external-portal:
-    image: tcp-erp-external-portal:${TCP_ERP_IMAGE_TAG:-latest}
-    restart: unless-stopped
-    ports:
-      - "3009:80"
