@@ -149,6 +149,24 @@ class QuoteWorkflowController {
     return versionById(newVersionId);
   }
 
+  @PostMapping("/cases/{caseId}/quote-versions/{quoteVersionId}/lock")
+  QuoteVersionDto lockQuoteVersion(
+      @PathVariable("caseId") long caseId, @PathVariable("quoteVersionId") long quoteVersionId, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES_MANAGER");
+    if (quoteVersionCaseId(quoteVersionId) != caseId) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quote version belongs to another case");
+    }
+    jdbcTemplate.update(
+        """
+        update quote_cost_grid_workbooks
+        set readonly_flag = true, status = 'LOCKED', updated_at = current_timestamp
+        where case_id = ? and quote_version_id = ?
+        """,
+        caseId,
+        quoteVersionId);
+    return versionById(quoteVersionId);
+  }
+
   @PutMapping("/cases/{caseId}/quantity-tiers")
   List<QuantityTierDto> setQuantityTiers(
       @PathVariable("caseId") long caseId, @RequestBody SetQuantityTiersInput input, CurrentUser user) {
@@ -374,6 +392,30 @@ class QuoteWorkflowController {
     return costWorkbook(workbookId, user);
   }
 
+  @PostMapping("/cost-workbooks/{workbookId}/recalculate")
+  CaseCostWorkbookDto recalculateCostWorkbook(
+      @PathVariable("workbookId") long workbookId,
+      @RequestBody(required = false) RecalculateCostWorkbookInput input,
+      CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES_MANAGER");
+    List<Long> sheetIds =
+        jdbcTemplate.query(
+            "select cost_sheet_id from quote_cost_sheets where cost_workbook_id = ? order by sort_order, cost_sheet_id",
+            (rs, rowNum) -> rs.getLong("cost_sheet_id"),
+            workbookId);
+    if (sheetIds.isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Cost workbook not found");
+    }
+    for (Long sheetId : sheetIds) {
+      recalculateSheet(sheetId);
+    }
+    jdbcTemplate.update(
+        "update quote_cost_workbooks set status = 'calculated', updated_by = ?, updated_at = current_timestamp where cost_workbook_id = ?",
+        user == null ? null : user.userId(),
+        workbookId);
+    return costWorkbook(workbookId, user);
+  }
+
   @PostMapping("/cost-workbooks/{workbookId}/templates")
   CostTemplateDto saveAsCostTemplate(@PathVariable("workbookId") long workbookId, CurrentUser user) {
     requireRole(user, "ADMIN", "SALES_MANAGER");
@@ -591,6 +633,22 @@ class QuoteWorkflowController {
       return drafts.getFirst();
     }
     return transientQuoteDraft(caseId, current.quoteVersionId());
+  }
+
+  @GetMapping("/cases/{caseId}/quote-versions/{quoteVersionId}/quote-draft")
+  QuoteDocumentDraftDto quoteDocumentDraftByVersion(
+      @PathVariable("caseId") long caseId,
+      @PathVariable("quoteVersionId") long quoteVersionId,
+      CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    if (quoteVersionCaseId(quoteVersionId) != caseId) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quote version belongs to another case");
+    }
+    List<QuoteDocumentDraftDto> drafts = quoteDraftsByCase(caseId, quoteVersionId);
+    if (!drafts.isEmpty()) {
+      return drafts.getFirst();
+    }
+    return transientQuoteDraft(caseId, quoteVersionId);
   }
 
   @PutMapping("/cases/{caseId}/quote-draft")
@@ -2865,6 +2923,8 @@ class QuoteWorkflowController {
       boolean overridden) {}
 
   record CreateQuoteVersionInput(Long sourceVersionId, String versionNo, String changeSummary) {}
+
+  record RecalculateCostWorkbookInput(Long templateId) {}
 
   record SetQuantityTiersInput(List<Integer> quantities) {}
 
