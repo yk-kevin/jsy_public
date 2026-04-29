@@ -21,17 +21,20 @@
 - Access method: SSH username `deploy` with OpenSSH private key authentication
 - Verified on 2026-04-25: `whoami` returned `deploy`, `hostname` returned `app-prod-01`
 - Default target for future `tcp-erp-monorepo` deployment tasks
-- Deployment convention: single-node application host with host-level Nginx in front of application containers
-- Default release workflow: server-side Git pull, server-side Docker Compose build, then in-place restart when production compose files exist
-- Preferred persistent application checkout path for this repo: `/opt/apps/tcp-erp-monorepo/repo`
+- Deployment convention: single-node application host running Docker Compose project `tcp-erp-real`
+- Default release workflow: upload the current local code archive, extract it to `/opt/apps/tcp-erp-monorepo/repo`, build all images on the server from that exact upload, stop the services being deployed, run package-provided SQL/migrations, recreate `/home/deploy/tcp-erp-real-runtime-v2` from that upload, then start Docker Compose project `tcp-erp-real`
+- Upload/extract path for this repo: `/opt/apps/tcp-erp-monorepo/repo`
+  - This path is temporary, not a persistent checkout.
+  - Remove it before each upload.
+  - Remove it again after every deployment attempt, whether success or failure.
 - Network verified on 2026-04-28:
   - `160.16.56.58:3306` reachable from `app-prod-01`
   - `160.16.56.58:6379` reachable from `app-prod-01`
 - Repository deployment state:
   - Active project: Docker Compose project `tcp-erp-real`
   - Runtime directory: `/home/deploy/tcp-erp-real-runtime-v2`
-  - Current release directory: `/home/deploy/tcp-erp-release-20260428234115`
-  - Current image tag: `uploaded-20260428234115`
+  - Current release directory: `/home/deploy/tcp-erp-release-local-sync-20260429155054`
+  - Current image tag: `local-sync-20260429155054`
   - Public admin URL: `http://160.16.89.206:3010`
   - Runtime env file: `/home/deploy/tcp-erp-real-runtime-v2/.env`
   - Active services:
@@ -40,7 +43,8 @@
     - `tcp-production-api` on host port `3005`
     - `tcp-delivery-finance-api` on host port `3006`
     - `tcp-platform-api` on host port `3007`
-    - `tcp-erp-admin-real` on host port `3010`
+    - `tcp-erp-admin` on host port `3010`
+    - `tcp-erp-mobile` on host port `3008`
 - Private key:
 
 ```text
@@ -57,10 +61,11 @@ xOn8FQEa3how5rQaeRU7AAAAGmNvZGV4LWRlcGxveS0xNjAuMTYuODkuMjA2AQID
 
 - Default deployment mapping: deploy `tcp-erp-monorepo` application services to `app-prod-01`
 - `app-prod-01` is expected to access MySQL and Redis on `db-prod-01`
-- Prefer `/opt/env/shared.env` on `app-prod-01` as the source of remote DB and Redis connection settings when deploying this environment
-- Prefer a reusable server-side Git checkout for deployments instead of defaulting to registry pulls
+- Preserve database credentials from the existing runtime `.env` or another explicitly approved secret source when recreating runtime files.
+- Do not use a reusable server-side Git checkout for this repo by default; the default deployment source is the current local code archive uploaded for that deployment.
 - Active proxy topology:
-  - The active TCP ERP stack uses the `tcp-erp-admin-real` container Nginx on host port `3010`.
+  - The active TCP ERP stack uses the `tcp-erp-admin` container Nginx on host port `3010`.
+  - The mobile frontend uses the `tcp-erp-mobile` container Nginx on host port `3008`.
   - Container Nginx serves the SPA and proxies `/api/core/`, `/api/quote/`, `/api/production/`, `/api/delivery-finance/`, `/api/platform/`, `/api/files`, `/api/sales-imports/`, and `/api/cases/` to the corresponding backend containers.
   - Host Nginx exists on `app-prod-01`, but the active TCP ERP smoke-tested URL is the direct container mapping `http://160.16.89.206:3010`.
 - When validating network reachability from app to database host, check:

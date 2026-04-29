@@ -308,6 +308,7 @@ export type EstimateDetail = {
     expectedQuantityCandidates?: number[];
     styleCount?: number;
     expectedDeliveryDate?: string;
+    salesUserName?: string;
   };
   versions: Array<{ quoteVersionId: number; versionNo: string; status: string; changedBy?: string; changeSummary?: string; createdAt?: string }>;
   currentVersion: { quoteVersionId: number; versionNo: string; status: string; changedBy?: string; changeSummary?: string; createdAt?: string };
@@ -404,6 +405,7 @@ export type GridTemplateDetail = {
 
 export type GridTemplateOutputMapping = {
   mappingId: number;
+<<<<<<< HEAD
   templateVersionId: number;
   targetScope: string;
   targetField: string;
@@ -412,6 +414,14 @@ export type GridTemplateOutputMapping = {
   valueType: string;
   sensitive: boolean;
   sortOrder: number;
+=======
+  targetScope: string;
+  targetField: string;
+  sourceSheetName?: string;
+  sourceCellRef: string;
+  valueType: string;
+  sensitive: boolean;
+>>>>>>> b46e9b30106e7fafd0a54f0c3269e143e88c0fd3
 };
 
 export type GridTemplateSheet = {
@@ -519,9 +529,12 @@ export type QuoteLine = {
   sourceSheetId?: number;
   sourceGridWorkbookId?: number;
   sourceGridSheetName?: string;
+<<<<<<< HEAD
   sourceQuantityCellRef?: string;
   sourceUnitPriceCellRef?: string;
   sourceAmountCellRef?: string;
+=======
+>>>>>>> b46e9b30106e7fafd0a54f0c3269e143e88c0fd3
   enabled: boolean;
   spec?: string;
   quantity: number;
@@ -560,6 +573,9 @@ export type QuoteDocumentDraft = {
   backingSpecText?: string;
   assemblyMethodText?: string;
   remarks?: string;
+  sourceGridWorkbookId?: number;
+  sourceGridSheetName?: string;
+  sourceGridTemplateVersionId?: number;
   lines: QuoteLine[];
   recipient: QuoteRecipient;
   sendHistory?: QuoteSendHistory[];
@@ -957,7 +973,13 @@ export class TcpApiClient {
   }
 
   async lockQuoteVersion(caseId: number, quoteVersionId: number): Promise<QuoteVersion> {
+<<<<<<< HEAD
     return this.request(`/api/quote/v1/cases/${caseId}/quote-versions/${quoteVersionId}/lock`, { method: 'POST' });
+=======
+    return this.request(`/api/quote/v1/cases/${caseId}/quote-versions/${quoteVersionId}/lock`, {
+      method: 'POST'
+    });
+>>>>>>> b46e9b30106e7fafd0a54f0c3269e143e88c0fd3
   }
 
   async setCaseQuantityTiers(caseId: number, quantities: number[]): Promise<EstimateDetail['quantityTiers']> {
@@ -1014,6 +1036,14 @@ export class TcpApiClient {
 
   async getCaseCostWorkbook(caseId: number): Promise<CaseCostWorkbook> {
     return this.request(`/api/quote/v1/cases/${caseId}/cost-workbook`);
+  }
+
+  async recalculateCaseCostWorkbook(workbookId: number, input: { templateId?: number } = {}): Promise<CaseCostWorkbook> {
+    return this.request(`/api/quote/v1/cost-workbooks/${workbookId}/recalculate`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
   }
 
   async uploadCostExcel(caseId: number, file: File, templateId?: number): Promise<CaseCostWorkbook> {
