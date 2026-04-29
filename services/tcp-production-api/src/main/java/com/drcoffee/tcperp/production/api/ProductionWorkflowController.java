@@ -35,7 +35,14 @@ class ProductionWorkflowController {
         ("""
         select r.proof_request_id, r.management_no, r.case_id, c.case_no, c.customer_name,
                r.product_name, r.planned_delivery_date, r.status, r.assignee_name,
-               f.factory_name
+               f.factory_name, r.round_no,
+               (select count(*) from production_proof_requests rp where rp.case_id = r.case_id and rp.round_no > 1) as reproof_count,
+               exists(
+                 select 1 from production_proof_requests fp
+                 where fp.case_id = r.case_id and fp.round_no = 1
+                   and fp.status not in ('営業作成中', '未依頼')
+               ) as first_proof_done,
+               r.reproof_reason_types
         from production_proof_requests r
         join core_cases c on c.case_id = r.case_id
         left join production_proof_handoffs h on h.proof_request_id = r.proof_request_id
@@ -472,7 +479,11 @@ class ProductionWorkflowController {
             : rs.getDate("planned_delivery_date").toLocalDate().toString(),
         rs.getString("status"),
         rs.getString("assignee_name"),
-        rs.getString("factory_name"));
+        rs.getString("factory_name"),
+        rs.getInt("round_no"),
+        rs.getInt("reproof_count"),
+        rs.getBoolean("first_proof_done"),
+        rs.getString("reproof_reason_types"));
   }
 
   private ProofMainDto proofMain(ResultSet rs, int rowNum) throws SQLException {
@@ -746,7 +757,11 @@ class ProductionWorkflowController {
       String plannedDeliveryDate,
       String status,
       String assigneeName,
-      String factoryName) {}
+      String factoryName,
+      int roundNo,
+      int reproofCount,
+      boolean firstProofDone,
+      String reproofReasonTypes) {}
 
   record ProofDetailDto(
       ProofMainDto main,

@@ -7,9 +7,9 @@ import {
   SaveOutlined,
   SyncOutlined
 } from '@ant-design/icons';
-import type { CaseCostWorkbook, CostRow, CostSheet, EstimateDetail, GridCell, GridRow, GridSheet, GridTemplate, GridWorkbook, QuoteDocumentDraft, QuoteVersion } from '@tcp/api-client';
+import type { CaseCostWorkbook, CostRow, CostSheet, EstimateDetail, GridCell, GridRow, GridSheet, GridTemplate, GridWorkbook, PlatformFactory, PlatformMaterial, PlatformPart, PlatformProcess, PlatformSupplierPrice, QuoteDocumentDraft, QuoteVersion } from '@tcp/api-client';
 import type { MenuProps, TableColumnsType } from 'antd';
-import { Alert, Button, Card, Collapse, Descriptions, Dropdown, Empty, Input, Modal, Select, Space, Spin, Table, Tabs, Tag, message } from 'antd';
+import { Alert, Button, Card, Collapse, Descriptions, Dropdown, Empty, Form, Input, InputNumber, Modal, Select, Space, Spin, Table, Tabs, Tag, message } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { can, currentUser, roleOf } from '../../auth/permissions';
@@ -41,7 +41,7 @@ type LoadingAction =
   | 'gridTemplate'
   | 'round';
 
-type EditableCostRowField = keyof Pick<CostRow, 'orderQuantity' | 'unitCost' | 'part' | 'material' | 'size' | 'printColor' | 'process' | 'supplier' | 'note'>;
+type EditableCostRowField = keyof Pick<CostRow, 'orderQuantity' | 'unitCost' | 'partId' | 'part' | 'materialId' | 'material' | 'size' | 'printColor' | 'processId' | 'process' | 'supplierId' | 'supplier' | 'supplierPriceId' | 'note'>;
 
 function displayValue(value: string | number | null | undefined) {
   if (value === null || value === undefined || value === '') {
@@ -158,6 +158,13 @@ export function EstimateCalculationPage() {
   const [loadingAction, setLoadingAction] = useState<LoadingAction>();
   const [error, setError] = useState('');
   const [workbookNotice, setWorkbookNotice] = useState('');
+  const [parts, setParts] = useState<PlatformPart[]>([]);
+  const [materials, setMaterials] = useState<PlatformMaterial[]>([]);
+  const [processes, setProcesses] = useState<PlatformProcess[]>([]);
+  const [suppliers, setSuppliers] = useState<PlatformFactory[]>([]);
+  const [supplierPrices, setSupplierPrices] = useState<PlatformSupplierPrice[]>([]);
+  const [quickMaster, setQuickMaster] = useState<{ kind: 'part' | 'material' | 'process' | 'supplierPrice'; sheetId: number; rowId: number }>();
+  const [quickMasterForm] = Form.useForm();
 
   const user = currentUser();
   const role = roleOf(user);
@@ -272,6 +279,25 @@ export function EstimateCalculationPage() {
       mounted = false;
     };
   }, [id]);
+
+  async function loadCostMasters() {
+    const [partRows, materialRows, processRows, supplierRows, priceRows] = await Promise.all([
+      platformClient.listParts(),
+      platformClient.listMaterials(),
+      platformClient.listProcesses(),
+      platformClient.listFactories(),
+      platformClient.listSupplierPrices()
+    ]);
+    setParts(partRows.filter((item) => item.status === 'ACTIVE'));
+    setMaterials(materialRows.filter((item) => item.status === 'ACTIVE'));
+    setProcesses(processRows.filter((item) => item.status === 'ACTIVE'));
+    setSuppliers(supplierRows.filter((item) => item.status === 'ACTIVE'));
+    setSupplierPrices(priceRows.filter((item) => item.status === 'ACTIVE'));
+  }
+
+  useEffect(() => {
+    void loadCostMasters().catch(() => undefined);
+  }, []);
 
   const runAction = async (action: LoadingAction, task: () => Promise<void>, success: string, failure: string) => {
     setLoadingAction(action);
@@ -483,6 +509,63 @@ export function EstimateCalculationPage() {
     setWorkbook(next);
   };
 
+  const updateMasterSelection = async (
+    sheetId: number,
+    rowId: number,
+    idField: EditableCostRowField,
+    idValue: number,
+    textField: EditableCostRowField,
+    textValue: string
+  ) => {
+    const withId = await platformClient.updateCostSheetCell(sheetId, rowId, { field: idField, value: idValue });
+    setWorkbook(withId);
+    const withText = await platformClient.updateCostSheetCell(sheetId, rowId, { field: textField, value: textValue });
+    setWorkbook(withText);
+  };
+
+  const saveQuickMaster = async () => {
+    if (!quickMaster) return;
+    const values = quickMasterForm.getFieldsValue();
+    try {
+      if (quickMaster.kind === 'part') {
+        const created = await platformClient.createPart({ partName: values.name, status: 'ACTIVE' });
+        await loadCostMasters();
+        await updateMasterSelection(quickMaster.sheetId, quickMaster.rowId, 'partId', created.partId, 'part', created.partName);
+      }
+      if (quickMaster.kind === 'material') {
+        const created = await platformClient.createMaterial({ materialName: values.name, materialCategory: values.category, defaultUnit: values.unit, status: 'ACTIVE' });
+        await loadCostMasters();
+        await updateMasterSelection(quickMaster.sheetId, quickMaster.rowId, 'materialId', created.materialId, 'material', created.materialName);
+      }
+      if (quickMaster.kind === 'process') {
+        const created = await platformClient.createProcess({ processName: values.name, processCategory: values.category, defaultUnit: values.unit, status: 'ACTIVE' });
+        await loadCostMasters();
+        await updateMasterSelection(quickMaster.sheetId, quickMaster.rowId, 'processId', created.processId, 'process', created.processName);
+      }
+      if (quickMaster.kind === 'supplierPrice') {
+        const created = await platformClient.createSupplierPrice({
+          supplierId: values.supplierId,
+          partId: values.partId,
+          materialId: values.materialId,
+          processId: values.processId,
+          unit: values.unit,
+          unitPrice: values.unitPrice,
+          currency: values.currency,
+          validFrom: values.validFrom,
+          status: 'ACTIVE'
+        });
+        await loadCostMasters();
+        const next = await platformClient.updateCostSheetCell(quickMaster.sheetId, quickMaster.rowId, { field: 'supplierPriceId', value: created.supplierPriceId });
+        setWorkbook(next);
+      }
+      quickMasterForm.resetFields();
+      setQuickMaster(undefined);
+      message.success('マスタを保存して行へ反映しました');
+    } catch (caught) {
+      message.error(caught instanceof Error ? caught.message : 'マスタ保存に失敗しました');
+    }
+  };
+
   const saveSheet = async (sheet: CostSheet) => {
     await runAction(
       'sheetSave',
@@ -512,16 +595,44 @@ export function EstimateCalculationPage() {
       title: '部材',
       dataIndex: 'part',
       width: 128,
-      render: (value, row) => (
-        <Input className="cost-sheet-input" value={rowText(value)} placeholder="—" onChange={(event) => void updateCell(sheet.id, row.id, 'part', event.target.value)} />
+      render: (_value, row) => (
+        <Space.Compact className="cost-master-cell">
+          <Select
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            value={row.partId}
+            placeholder={row.part || '部材'}
+            options={parts.map((part) => ({ value: part.partId, label: part.partName }))}
+            onChange={(value?: number) => {
+              const part = parts.find((item) => item.partId === value);
+              if (value && part) void updateMasterSelection(sheet.id, row.id, 'partId', value, 'part', part.partName);
+            }}
+          />
+          <Button onClick={() => setQuickMaster({ kind: 'part', sheetId: sheet.id, rowId: row.id })}>＋</Button>
+        </Space.Compact>
       )
     },
     {
       title: '材料',
       dataIndex: 'material',
       width: 220,
-      render: (value, row) => (
-        <Input className="cost-sheet-input" value={rowText(value)} placeholder="—" onChange={(event) => void updateCell(sheet.id, row.id, 'material', event.target.value)} />
+      render: (_value, row) => (
+        <Space.Compact className="cost-master-cell">
+          <Select
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            value={row.materialId}
+            placeholder={row.material || '材料'}
+            options={materials.map((material) => ({ value: material.materialId, label: material.materialName }))}
+            onChange={(value?: number) => {
+              const material = materials.find((item) => item.materialId === value);
+              if (value && material) void updateMasterSelection(sheet.id, row.id, 'materialId', value, 'material', material.materialName);
+            }}
+          />
+          <Button onClick={() => setQuickMaster({ kind: 'material', sheetId: sheet.id, rowId: row.id })}>＋</Button>
+        </Space.Compact>
       )
     },
     {
@@ -544,16 +655,46 @@ export function EstimateCalculationPage() {
       title: '加工',
       dataIndex: 'process',
       width: 150,
-      render: (value, row) => (
-        <Input className="cost-sheet-input" value={rowText(value)} placeholder="—" onChange={(event) => void updateCell(sheet.id, row.id, 'process', event.target.value)} />
+      render: (_value, row) => (
+        <Space.Compact className="cost-master-cell">
+          <Select
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            value={row.processId}
+            placeholder={row.process || '加工'}
+            options={processes.map((process) => ({ value: process.processId, label: process.processName }))}
+            onChange={(value?: number) => {
+              const process = processes.find((item) => item.processId === value);
+              if (value && process) void updateMasterSelection(sheet.id, row.id, 'processId', value, 'process', process.processName);
+            }}
+          />
+          <Button onClick={() => setQuickMaster({ kind: 'process', sheetId: sheet.id, rowId: row.id })}>＋</Button>
+        </Space.Compact>
       )
     },
     {
       title: '加工先',
       dataIndex: 'supplier',
-      width: 150,
-      render: (value, row) => (
-        <Input className="cost-sheet-input" value={rowText(value)} placeholder="—" onChange={(event) => void updateCell(sheet.id, row.id, 'supplier', event.target.value)} />
+      width: 230,
+      render: (_value, row) => (
+        <Space.Compact className="cost-master-cell">
+          <Select
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            value={row.supplierPriceId}
+            placeholder={row.supplier || '供应商単価'}
+            options={supplierPrices.map((price) => ({
+              value: price.supplierPriceId,
+              label: `${price.supplierName} / ${price.partName ?? price.materialName ?? price.processName ?? '単価'} / ${Number(price.unitPrice).toLocaleString()}`
+            }))}
+            onChange={(value?: number) => {
+              if (value) void updateCell(sheet.id, row.id, 'supplierPriceId', value);
+            }}
+          />
+          <Button onClick={() => setQuickMaster({ kind: 'supplierPrice', sheetId: sheet.id, rowId: row.id })}>＋</Button>
+        </Space.Compact>
       )
     },
     {
@@ -778,6 +919,50 @@ export function EstimateCalculationPage() {
           }}
         >
           <Input value={gridTemplateNameDraft} placeholder="テンプレート名" onChange={(event) => setGridTemplateNameDraft(event.target.value)} />
+        </Modal>
+
+        <Modal
+          title={
+            quickMaster?.kind === 'part'
+              ? '部材を追加'
+              : quickMaster?.kind === 'material'
+                ? '材料を追加'
+                : quickMaster?.kind === 'process'
+                  ? '加工を追加'
+                  : '供应商単価を追加'
+          }
+          open={Boolean(quickMaster)}
+          okText="保存して反映"
+          cancelText="キャンセル"
+          onOk={() => void saveQuickMaster()}
+          onCancel={() => {
+            quickMasterForm.resetFields();
+            setQuickMaster(undefined);
+          }}
+          destroyOnClose
+        >
+          <Form form={quickMasterForm} layout="vertical" initialValues={{ unit: 'pcs', currency: 'JPY' }}>
+            {quickMaster?.kind === 'supplierPrice' ? (
+              <>
+                <Form.Item label="供应商" name="supplierId" rules={[{ required: true }]}>
+                  <Select showSearch optionFilterProp="label" options={suppliers.map((item) => ({ value: item.factoryId, label: item.factoryName }))} />
+                </Form.Item>
+                <Form.Item label="部材" name="partId"><Select allowClear options={parts.map((item) => ({ value: item.partId, label: item.partName }))} /></Form.Item>
+                <Form.Item label="材料" name="materialId"><Select allowClear options={materials.map((item) => ({ value: item.materialId, label: item.materialName }))} /></Form.Item>
+                <Form.Item label="加工" name="processId"><Select allowClear options={processes.map((item) => ({ value: item.processId, label: item.processName }))} /></Form.Item>
+                <Form.Item label="単価" name="unitPrice" rules={[{ required: true }]}><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
+                <Form.Item label="単位" name="unit"><Input /></Form.Item>
+                <Form.Item label="通貨" name="currency"><Input /></Form.Item>
+                <Form.Item label="有効開始" name="validFrom"><Input placeholder="YYYY-MM-DD" /></Form.Item>
+              </>
+            ) : (
+              <>
+                <Form.Item label="名称" name="name" rules={[{ required: true }]}><Input /></Form.Item>
+                {quickMaster?.kind !== 'part' ? <Form.Item label="カテゴリ" name="category"><Input /></Form.Item> : null}
+                {quickMaster?.kind !== 'part' ? <Form.Item label="単位" name="unit"><Input /></Form.Item> : null}
+              </>
+            )}
+          </Form>
         </Modal>
 
         <Card

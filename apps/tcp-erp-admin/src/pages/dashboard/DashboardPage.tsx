@@ -1,13 +1,12 @@
-import { ArrowRightOutlined, FileSearchOutlined, PlusOutlined } from '@ant-design/icons';
+import { FileSearchOutlined, FormOutlined, PlusOutlined, TableOutlined } from '@ant-design/icons';
 import type { DashboardData } from '@tcp/api-client';
 import type { CaseSummary } from '@tcp/shared';
-import { Button, Card, Empty, Space, Timeline, message } from 'antd';
+import { Button, Card, Space, Statistic, message } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BusinessFlowOverview } from '../../components/BusinessFlowOverview';
 import { PageHeader } from '../../components/PageHeader';
 import { KpiCard } from '../../components/KpiCard';
-import { SectionCard } from '../../components/SectionCard';
 import { platformClient } from '../../services/platformClient';
 
 export function DashboardPage() {
@@ -42,10 +41,18 @@ export function DashboardPage() {
   return (
     <div className="page">
       <PageHeader
-        title="ダッシュボード"
-        breadcrumb={['QuoteFlow', 'ダッシュボード']}
-        actions={<Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/estimates/new')}>新規案件作成</Button>}
+        title="販売管理システム"
+        breadcrumb={['SalesOne', 'ダッシュボード']}
       />
+
+      <Card className="qf-card quick-action-bar">
+        <Space wrap>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/estimates/new')}>新規案件作成</Button>
+          <Button icon={<FileSearchOutlined />} onClick={() => navigate('/estimates')}>見積案件</Button>
+          <Button icon={<FormOutlined />} onClick={() => navigate('/proofs')}>校正依頼</Button>
+          <Button icon={<TableOutlined />} onClick={() => navigate('/sales/imports')}>売上データ取込</Button>
+        </Space>
+      </Card>
 
       <div className="kpi-grid">
         {(dashboard?.kpis ?? []).map((item) => {
@@ -62,44 +69,14 @@ export function DashboardPage() {
         })}
       </div>
 
-      <BusinessFlowOverview cases={inProgressCases} />
-
-      <div className="two-column">
-        <div className="page">
-          <SectionCard title="今日の対応事項">
-            <div className="task-list">
-              {(dashboard?.todos ?? []).map((item) => (
-                <div className="task-row" key={item.no}>
-                  <FileSearchOutlined />
-                  <div>
-                    <strong>{item.no} {item.title}</strong>
-                    <span>{item.ownerRole ?? '—'} / {item.status}</span>
-                  </div>
-                  <Button type="link" icon={<ArrowRightOutlined />} onClick={() => navigate(`/estimates/${encodeURIComponent(item.no)}/calculation`)}>開く</Button>
-                </div>
-              ))}
-              {!dashboard?.todos?.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="対応事項はありません" /> : null}
-            </div>
-          </SectionCard>
-          <SectionCard title="最近のアクティビティ">
-            {dashboard?.activities?.length ? <Timeline items={dashboard.activities.map((item) => ({ content: `${item.occurredAt} ${item.actor} - ${item.action}` }))} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="アクティビティはありません" />}
-          </SectionCard>
-        </div>
-        <div className="page">
-          <Card className="qf-card" title="納期注意">
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="納期注意はありません" />
-          </Card>
-          <Card className="qf-card" title="未処理アラート">
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="未処理アラートはありません" />
-          </Card>
-          <Card className="qf-card" title="クイックアクション">
-            <Space wrap>
-              <Button>校正依頼</Button>
-              <Button>売上データ出力</Button>
-            </Space>
-          </Card>
-        </div>
+      <div className="proof-summary-grid">
+        <Card className="qf-card"><Statistic title="校正対象" value={dashboard?.proofSummary?.total ?? 0} suffix="件" /></Card>
+        <Card className="qf-card"><Statistic title="未校正" value={dashboard?.proofSummary?.notStarted ?? 0} suffix="件" /></Card>
+        <Card className="qf-card"><Statistic title="第1回校正" value={dashboard?.proofSummary?.firstProof ?? 0} suffix="件" /></Card>
+        <Card className="qf-card"><Statistic title="再校正" value={dashboard?.proofSummary?.reproof ?? 0} suffix="件" /></Card>
       </div>
+
+      <BusinessFlowOverview cases={inProgressCases} flowRows={dashboard?.flowRows} />
     </div>
   );
 }

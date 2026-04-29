@@ -44,6 +44,7 @@ public class InMemoryCaseRepository {
             customerName,
             customerContactId,
             salesUserId,
+            null,
             status,
             status.label(),
             productName,
@@ -55,6 +56,12 @@ public class InMemoryCaseRepository {
             expectedDeliveryStartDate,
             expectedDeliveryEndDate,
             salesGroup,
+            null,
+            0,
+            null,
+            0,
+            0,
+            false,
             now,
             now);
     cases.put(id, record);
@@ -83,6 +90,7 @@ public class InMemoryCaseRepository {
             current.customerName(),
             current.customerContactId(),
             current.salesUserId(),
+            current.salesUserName(),
             status,
             status.label(),
             current.productName(),
@@ -94,6 +102,12 @@ public class InMemoryCaseRepository {
             current.expectedDeliveryStartDate(),
             current.expectedDeliveryEndDate(),
             current.salesGroup(),
+            current.currentQuoteVersionNo(),
+            current.quoteVersionCount(),
+            current.latestQuoteNo(),
+            current.latestProofRoundNo(),
+            current.reproofCount(),
+            current.firstProofDone(),
             current.createdAt(),
             Instant.now());
     cases.put(caseId, updated);

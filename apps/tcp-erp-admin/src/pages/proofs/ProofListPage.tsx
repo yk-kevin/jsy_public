@@ -23,7 +23,11 @@ export function ProofListPage() {
     { title: '案件番号', dataIndex: 'caseNo' },
     { title: '顧客名', dataIndex: 'customerName' },
     { title: '商品', dataIndex: 'productName' },
-    { title: '校正回数', render: () => '第2回' },
+    {
+      title: '校正回数',
+      render: (_: unknown, record: ProofListItem) =>
+        record.reproofCount && record.reproofCount > 0 ? `再校正 ${record.reproofCount}件` : record.roundNo ? `第${record.roundNo}回` : '未校正'
+    },
     { title: '希望納期', dataIndex: 'plannedDeliveryDate' },
     { title: 'ステータス', dataIndex: 'status', render: (status: string) => <StatusTag status={status} /> },
     { title: '営業担当', render: () => '—' },

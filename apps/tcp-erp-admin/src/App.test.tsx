@@ -776,6 +776,7 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      const parsedUrl = new URL(url, 'http://localhost');
       if (url.endsWith('/api/platform/v1/auth/login')) {
         return jsonResponse({ token: 'demo-token-1', user: adminUser });
       }
@@ -797,7 +798,7 @@ beforeEach(() => {
       if (url.includes('/api/core/v1/cases/by-no/')) {
         return jsonResponse(caseSummary);
       }
-      if (url.endsWith('/api/core/v1/cases')) {
+      if (parsedUrl.pathname === '/api/core/v1/cases') {
         return jsonResponse(caseSummaries);
       }
       if (url.endsWith('/api/core/v1/dashboard')) {
@@ -818,6 +819,50 @@ beforeEach(() => {
           return jsonResponse(template);
         }
         return jsonResponse({ message: 'not found' }, 404);
+      }
+      if (url.match(/\/api\/quote\/v1\/cost-grid-templates\/\d+$/) && init?.method === 'PATCH') {
+        const templateId = Number(url.match(/cost-grid-templates\/(\d+)$/)?.[1] ?? 0);
+        const input = JSON.parse(String(init.body ?? '{}'));
+        const source = costGridTemplateData.find((item) => item.templateVersionId === templateId) ?? costGridTemplateData[0];
+        const saved =
+          source.status === 'PUBLISHED'
+            ? {
+                ...source,
+                templateVersionId: Math.max(...costGridTemplateData.map((item) => item.templateVersionId)) + 1,
+                templateName: input.templateName ?? source.templateName,
+                productType: input.productType ?? source.productType,
+                versionNo: input.versionNo ?? 'draft',
+                status: 'DRAFT',
+                visibility: 'PRIVATE',
+                parentTemplateVersionId: source.templateVersionId,
+                ownerUserId: currentSessionUser().userId
+              }
+            : {
+                ...source,
+                templateName: input.templateName ?? source.templateName,
+                productType: input.productType ?? source.productType,
+                versionNo: input.versionNo ?? source.versionNo,
+                visibility: input.visibility ?? source.visibility
+              };
+        if (source.status === 'PUBLISHED') {
+          costGridTemplateData = [saved, ...costGridTemplateData];
+        } else {
+          costGridTemplateData = costGridTemplateData.map((item) => (item.templateVersionId === saved.templateVersionId ? saved : item));
+        }
+        const detail = JSON.parse(JSON.stringify(costGridTemplateDetailApi));
+        detail.template = saved;
+        for (const sheet of detail.sheets) {
+          const inputSheet = input.sheets?.find((item: { id: number }) => item.id === sheet.id);
+          if (!inputSheet) continue;
+          sheet.sheetName = inputSheet.sheetName ?? sheet.sheetName;
+          sheet.sheetRole = inputSheet.sheetRole ?? sheet.sheetRole;
+          for (const cell of sheet.cells) {
+            const inputCell = inputSheet.cells?.find((item: { id: number }) => item.id === cell.id);
+            if (inputCell) Object.assign(cell, inputCell);
+          }
+        }
+        detail.mappings = input.mappings ?? detail.mappings;
+        return jsonResponse(detail);
       }
       if (url.match(/\/api\/quote\/v1\/cost-grid-templates\/\d+$/)) {
         const templateId = Number(url.match(/cost-grid-templates\/(\d+)$/)?.[1] ?? 0);
@@ -1058,11 +1103,25 @@ afterEach(() => {
 });
 
 describe('App', () => {
-  it('renders the TCP SalesOne dashboard shell', () => {
+  it('renders the SalesOne dashboard shell', () => {
     render(<App />);
-    expect(screen.getAllByText('TCP SalesOne').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('SalesOne').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('販売管理システム').length).toBeGreaterThan(0);
     expect(screen.getAllByText('ダッシュボード').length).toBeGreaterThan(0);
     expect(screen.getByText('進行中案件フロー')).toBeTruthy();
+  });
+
+  it('collapses the sidebar menu to icon-only mode', () => {
+    const { container } = render(<App />);
+    expect(screen.getByPlaceholderText('メニュー検索')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'メニューを折りたたむ' }));
+    expect(container.querySelector('.app-sider-collapsed')).toBeTruthy();
+    expect(screen.queryByPlaceholderText('メニュー検索')).toBeNull();
+    expect(container.querySelector('.brand-copy')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'メニューを展開' }));
+    expect(container.querySelector('.app-sider-collapsed')).toBeNull();
+    expect(container.querySelector('.brand-copy')).toBeTruthy();
+    expect(screen.getByPlaceholderText('メニュー検索')).toBeTruthy();
   });
 
   it('navigates from dashboard KPI to filtered estimate list', async () => {
@@ -1498,17 +1557,28 @@ describe('App', () => {
     expect(screen.queryByText('御見積書出力')).toBeNull();
   });
 
-  it('shows cost grid template management and the read-only structure modal', async () => {
+  it('opens cost grid templates for editing and saves published templates as drafts', async () => {
     saveTestSession(testUser('ADMIN'));
     window.history.pushState({}, '', '/masters/cost-grid-templates');
     render(<App />);
     await waitFor(() => expect(screen.getAllByText('原価計算テンプレート').length).toBeGreaterThan(0));
-    fireEvent.click(screen.getAllByRole('button', { name: /構造/ })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /編集/ })[0]);
+    await waitFor(() => expect(window.location.pathname).toBe('/masters/cost-grid-templates/1'));
+    await waitFor(() => expect(screen.getByText('原価計算テンプレート詳細')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('計算ルール')).toBeTruthy());
+    expect(screen.getAllByText('項目').length).toBeGreaterThan(0);
+    expect(screen.getByLabelText('計算ルール')).toBeTruthy();
     await waitFor(() => expect(screen.getByText('输出映射')).toBeTruthy());
+    fireEvent.change(screen.getByLabelText('テンプレート名'), { target: { value: '編集済みテンプレート' } });
     fireEvent.click(screen.getByText(/10800 \(cost_quantity\)/));
-    await waitFor(() => expect(screen.getByText('=L8*L9')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('数量 = 柄数 × 各数量')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /草稿として保存/ }));
+    await waitFor(() => expect(window.location.pathname).toBe('/masters/cost-grid-templates/3'));
+    await waitFor(() => expect(screen.getByDisplayValue('編集済みテンプレート')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /一覧へ戻る/ }));
+    await waitFor(() => expect(window.location.pathname).toBe('/masters/cost-grid-templates'));
     fireEvent.click(screen.getByText(/公開待ち/));
-    await waitFor(() => expect(screen.getByText('個人テンプレート草稿')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('編集済みテンプレート')).toBeTruthy());
     const publishButtons = screen.getAllByRole('button', { name: /公開/ }) as HTMLButtonElement[];
     expect(publishButtons.some((button) => !button.disabled)).toBe(true);
   });

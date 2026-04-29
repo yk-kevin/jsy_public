@@ -67,6 +67,10 @@ body {
   padding: 0 18px;
 }
 
+.brand-copy {
+  min-width: 0;
+}
+
 .brand h4 {
   line-height: 1;
   margin: 0;
@@ -77,6 +81,33 @@ body {
   height: 42px;
   object-fit: contain;
   width: 42px;
+}
+
+.sider-collapse-button {
+  color: #344054;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.app-sider-collapsed .brand {
+  flex-direction: column;
+  gap: 4px;
+  height: 78px;
+  justify-content: center;
+  padding: 8px 0 6px;
+}
+
+.app-sider-collapsed .brand-logo-mark {
+  height: 34px;
+  width: 34px;
+}
+
+.app-sider-collapsed .sider-collapse-button {
+  margin-left: 0;
+}
+
+.menu-search {
+  padding: 0 12px 12px;
 }
 
 .app-header {
@@ -111,6 +142,12 @@ body {
 .app-content {
   background: #f7f8fa;
   padding: 24px;
+}
+
+.quick-action-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
 }
 
 .page {
@@ -335,12 +372,33 @@ body {
   text-align: center;
 }
 
+.case-flow-base span.is-done,
+.case-flow-branches span.is-done {
+  background: #f0fdf4;
+  border-color: #16a34a;
+  color: #166534;
+  font-weight: 700;
+}
+
 .case-flow-base span.is-active,
 .case-flow-branches span.is-active {
   background: #eff6ff;
   border-color: #2563eb;
   color: #174ea6;
   font-weight: 700;
+}
+
+.case-flow-base span.is-todo,
+.case-flow-branches span.is-todo {
+  background: #ffffff;
+  border-color: #d0d5dd;
+  color: #98a2b3;
+}
+
+.proof-summary-grid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .status-summary {
@@ -765,6 +823,131 @@ body {
   top: 16px;
 }
 
+.template-sheet-view {
+  display: grid;
+  gap: 12px;
+  max-width: calc(100vw - 320px);
+  min-width: 0;
+  overflow: hidden;
+  width: 100%;
+}
+
+.template-sheet-summary {
+  border: 1px solid #1f2937;
+  border-radius: 8px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  min-width: 0;
+  overflow: hidden;
+  width: 100%;
+}
+
+.template-sheet-summary > div {
+  align-items: center;
+  background: #fff200;
+  border-right: 1px solid #1f2937;
+  display: grid;
+  gap: 2px;
+  min-height: 50px;
+  padding: 8px 12px;
+}
+
+.template-sheet-summary > div:last-child {
+  border-right: 0;
+}
+
+.template-sheet-summary span {
+  color: #1f2937;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.template-sheet-summary strong {
+  color: #111827;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.template-sheet-meta-grid,
+.template-rule-grid {
+  align-items: center;
+  display: grid;
+  gap: 10px;
+}
+
+.template-sheet-meta-grid {
+  grid-template-columns: minmax(220px, 1fr) minmax(220px, 0.9fr) minmax(90px, 0.35fr) minmax(90px, 0.35fr);
+}
+
+.template-sheet-meta-grid label,
+.template-sheet-meta-grid > div,
+.template-rule-target {
+  display: grid;
+  gap: 6px;
+}
+
+.template-sheet-meta-grid span,
+.template-rule-target span {
+  color: #667085;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.template-rule-grid {
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+}
+
+.template-cost-sheet-table .ant-table {
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.template-cost-sheet-table {
+  min-width: 0;
+}
+
+.template-cost-sheet-table .ant-table-thead > tr > th {
+  background: #d9dde3;
+  border-color: #1f2937;
+  color: #111827;
+  font-size: 13px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.template-cost-sheet-table .ant-table-tbody > tr > td {
+  background: #ffffff;
+  border-color: #1f2937;
+  border-bottom-style: dotted;
+  padding: 0;
+}
+
+.template-sheet-cell {
+  align-items: center;
+  background: transparent;
+  border: 2px solid transparent;
+  color: #111827;
+  cursor: pointer;
+  display: flex;
+  gap: 6px;
+  justify-content: space-between;
+  min-height: 34px;
+  padding: 5px 8px;
+  text-align: left;
+  width: 100%;
+}
+
+.template-sheet-cell:hover,
+.template-sheet-cell-active {
+  background: #f8fffb;
+  border-color: #10b981;
+}
+
+.template-sheet-cell small {
+  color: #2563eb;
+  font-weight: 800;
+}
+
 .full-width {
   width: 100%;
 }
@@ -787,6 +970,15 @@ body {
 .cost-sheet-input-error:focus {
   background: #fff1f2;
   box-shadow: inset 0 0 0 1px #dc2626;
+}
+
+.cost-master-cell {
+  width: 100%;
+}
+
+.cost-master-cell .ant-select {
+  min-width: 0;
+  width: 100%;
 }
 
 .sheet-info-grid {

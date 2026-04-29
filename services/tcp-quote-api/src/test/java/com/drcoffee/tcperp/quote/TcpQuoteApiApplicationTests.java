@@ -300,10 +300,37 @@ class TcpQuoteApiApplicationTests {
     assertTrue(hasSheet(workbook, "本体(※8面に変更)"));
     assertTrue(hasSheet(workbook, "御見積書"));
     assertCellValue(workbook, "7500", "L10", "7500");
+    assertCellValue(workbook, "7500", "B13", "本体");
+    assertCellValue(workbook, "7500", "D13", "透明アクリル3mm厚");
+    assertCellValue(workbook, "7500", "G13", "200×120");
+    assertCellValue(workbook, "7500", "J13", "UVインクジェット4C＋白 / 0C");
+    assertCellValue(workbook, "7500", "Q13", "レーザーカット / トメ付き");
+    assertCellValue(workbook, "7500", "D16", "カード210g/㎡");
+    assertCellValue(workbook, "7500", "Q16", "断裁 / 裏スリット");
+    assertCellValue(workbook, "7500", "D17", "コピー用紙");
+    assertCellValue(workbook, "7500", "D19", "OPP #40 クリアヘッダー袋 CH-17");
     assertCellHasValueWithoutError(workbook, "7500", "Y1");
     assertCellHasValueWithoutError(workbook, "7500", "AJ43");
     assertCellHasValueWithoutError(workbook, "7500", "AA43");
     assertCellHasValueWithoutError(workbook, "7500", "AH1");
+    assertEquals(
+        4,
+        jdbcTemplate.queryForObject(
+            """
+            select count(*)
+            from platform_parts
+            where part_code in ('PART-BODY', 'PART-BACKING', 'PART-INSTRUCTION', 'PART-OPP')
+            """,
+            Integer.class));
+    assertEquals(
+        4,
+        jdbcTemplate.queryForObject(
+            """
+            select count(*)
+            from platform_materials
+            where material_code in ('MAT-ACRYLIC-3MM', 'MAT-CARD-210G', 'MAT-COPY-PAPER', 'MAT-OPP-40')
+            """,
+            Integer.class));
 
     mockMvc
         .perform(
@@ -579,6 +606,49 @@ class TcpQuoteApiApplicationTests {
                 .andExpect(jsonPath("$.template.status", is("DRAFT")))
                 .andReturn());
     assertTemplateCellFormula(draftDetail, "数量テンプレート", "Y1", "=L10*L1+R1");
+    assertTrue(draftDetail.get("mappings").size() > 0);
+
+    long draftSheetId = draftDetail.get("sheets").get(0).get("id").asLong();
+    long salesUnitPriceCellId = templateCell(draftDetail, "数量テンプレート", "L1").get("id").asLong();
+    JsonNode editedDraftDetail =
+        readJson(
+            mockMvc
+                .perform(
+                    patch("/api/quote/v1/cost-grid-templates/{templateVersionId}", draftTemplateId)
+                        .header("Authorization", salesBearerToken())
+                        .contentType("application/json")
+                        .content(
+                            """
+                            {
+                              "templateName": "編集済みテンプレート",
+                              "productType": "アクリルスタンド",
+                              "versionNo": "draft",
+                              "visibility": "PRIVATE",
+                              "sheets": [
+                                {
+                                  "id": %d,
+                                  "cells": [
+                                    {
+                                      "id": %d,
+                                      "cellRole": "input",
+                                      "valueType": "money",
+                                      "defaultValue": "399",
+                                      "editable": true,
+                                      "sensitive": false
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                            """
+                                .formatted(draftSheetId, salesUnitPriceCellId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.template.templateName", is("編集済みテンプレート")))
+                .andExpect(jsonPath("$.template.status", is("DRAFT")))
+                .andReturn());
+    JsonNode editedSalesUnitPriceCell = templateCell(editedDraftDetail, "数量テンプレート", "L1");
+    assertEquals("399", editedSalesUnitPriceCell.get("defaultValue").asText());
+    assertFalse(editedSalesUnitPriceCell.get("sensitive").asBoolean());
 
     mockMvc
         .perform(
@@ -626,6 +696,22 @@ class TcpQuoteApiApplicationTests {
                 .header("Authorization", otherSalesToken))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.template.status", is("PUBLISHED")));
+
+    JsonNode copiedDraft =
+        readJson(
+            mockMvc
+                .perform(
+                    patch("/api/quote/v1/cost-grid-templates/{templateVersionId}", draftTemplateId)
+                        .header("Authorization", otherSalesToken)
+                        .contentType("application/json")
+                        .content("{\"templateName\":\"公開版から草稿保存\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.template.templateName", is("公開版から草稿保存")))
+                .andExpect(jsonPath("$.template.status", is("DRAFT")))
+                .andExpect(jsonPath("$.template.visibility", is("PRIVATE")))
+                .andExpect(jsonPath("$.template.parentTemplateVersionId", is((int) draftTemplateId)))
+                .andReturn());
+    assertTrue(templateListContains(otherSalesToken, copiedDraft.get("template").get("templateVersionId").asLong()));
 
     JsonNode adminDraft =
         readJson(

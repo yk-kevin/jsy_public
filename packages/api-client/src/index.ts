@@ -29,10 +29,25 @@ export type CreateCaseInput = {
   productName: string;
   productCategory?: string;
   expectedQuantity?: number;
+  expectedQuantityCandidates?: number[];
+  styleCount?: number;
   expectedDeliveryDate?: string;
   expectedDeliveryStartDate?: string;
   expectedDeliveryEndDate?: string;
   salesGroup?: string;
+};
+
+export type UpdateCaseInput = CreateCaseInput & {
+  remark?: string;
+};
+
+export type CaseListFilters = {
+  statusGroup?: string;
+  caseNo?: string;
+  customer?: string;
+  deliveryStart?: string;
+  deliveryEnd?: string;
+  salesUserId?: number;
 };
 
 export type CreateQuoteInstructionInput = {
@@ -187,6 +202,23 @@ export type DashboardData = {
   todos: Array<{ no: string; title: string; ownerRole?: string; status: string }>;
   activities: Array<{ actor: string; action: string; color?: string; occurredAt: string }>;
   flowSteps: Array<{ title: string; detail: string; status: string }>;
+  flowRows?: Array<{
+    caseId: number;
+    caseNo: string;
+    customerName: string;
+    productName: string;
+    salesUserId?: number;
+    salesUserName?: string;
+    status: string;
+    statusLabel: string;
+    stepIndex: number;
+    proofRoundNo: number;
+    reproofCount: number;
+    firstProofDone: boolean;
+    pinned: boolean;
+  }>;
+  proofSummary?: { total: number; notStarted: number; firstProof: number; reproof: number };
+  currentUserId?: number;
 };
 
 export type PlatformCustomer = {
@@ -264,6 +296,104 @@ export type PlatformFactory = {
   status: string;
 };
 
+export type PlatformPart = {
+  partId: number;
+  partCode: string;
+  partName: string;
+  parentPartId?: number;
+  sortOrder: number;
+  status: string;
+  remark?: string;
+};
+
+export type PlatformMaterial = {
+  materialId: number;
+  materialCode: string;
+  materialName: string;
+  materialCategory?: string;
+  parentMaterialId?: number;
+  defaultUnit?: string;
+  sortOrder: number;
+  status: string;
+  remark?: string;
+};
+
+export type PlatformProcess = {
+  processId: number;
+  processCode: string;
+  processName: string;
+  processCategory?: string;
+  defaultUnit?: string;
+  status: string;
+  remark?: string;
+};
+
+export type PlatformSizeOption = {
+  sizeOptionId: number;
+  sizeCode: string;
+  sizeText: string;
+  verticalMm?: number;
+  horizontalMm?: number;
+  heightMm?: number;
+  status: string;
+  remark?: string;
+};
+
+export type PlatformPrintSpec = {
+  printSpecId: number;
+  printSpecCode: string;
+  printSpecText: string;
+  frontColor?: string;
+  backColor?: string;
+  status: string;
+  remark?: string;
+};
+
+export type PlatformPartMaterialOption = {
+  optionId: number;
+  optionCode: string;
+  partId: number;
+  partName: string;
+  materialId: number;
+  materialName: string;
+  materialCategory?: string;
+  defaultSizeOptionId?: number;
+  defaultSizeText?: string;
+  defaultPrintSpecId?: number;
+  defaultPrintSpecText?: string;
+  defaultProcessorName?: string;
+  defaultUnit?: string;
+  requiresSize: boolean;
+  requiresPrint: boolean;
+  requiresProcess: boolean;
+  defaultOrderQtyFormula?: string;
+  defaultUnitPrice?: number;
+  status: string;
+  remark?: string;
+  sizeOptions: PlatformSizeOption[];
+  printOptions: PlatformPrintSpec[];
+  processOptions: PlatformProcess[];
+};
+
+export type PlatformSupplierPrice = {
+  supplierPriceId: number;
+  supplierId: number;
+  supplierName: string;
+  partId?: number;
+  partName?: string;
+  materialId?: number;
+  materialName?: string;
+  processId?: number;
+  processName?: string;
+  unit: string;
+  currency: string;
+  unitPrice: number;
+  validFrom?: string;
+  validTo?: string;
+  status: string;
+  remark?: string;
+};
+
 export type PlatformFile = {
   fileId: number;
   bucketName: string;
@@ -308,7 +438,6 @@ export type EstimateDetail = {
     expectedQuantityCandidates?: number[];
     styleCount?: number;
     expectedDeliveryDate?: string;
-    salesUserName?: string;
   };
   versions: Array<{ quoteVersionId: number; versionNo: string; status: string; changedBy?: string; changeSummary?: string; createdAt?: string }>;
   currentVersion: { quoteVersionId: number; versionNo: string; status: string; changedBy?: string; changeSummary?: string; createdAt?: string };
@@ -372,12 +501,17 @@ export type CostSheetSummary = {
 
 export type CostRow = {
   id: number;
+  partId?: number;
   part: string;
+  materialId?: number;
   material?: string;
   size?: string;
   printColor?: string;
+  processId?: number;
   process?: string;
+  supplierId?: number;
   supplier?: string;
+  supplierPriceId?: number;
   orderQuantity: number;
   unitCost: number;
   amount: number;
@@ -403,25 +537,66 @@ export type GridTemplateDetail = {
   mappings?: GridTemplateOutputMapping[];
 };
 
+export type UpdateGridTemplateInput = {
+  templateName?: string;
+  productType?: string;
+  versionNo?: string;
+  visibility?: string;
+  sheets?: GridTemplateSheetUpdateInput[];
+  mappings?: GridTemplateOutputMappingUpdateInput[];
+};
+
+export type GridTemplateSheetUpdateInput = {
+  id: number;
+  sheetName?: string;
+  sheetRole?: string;
+  rows?: GridTemplateRowUpdateInput[];
+  columns?: GridTemplateColumnUpdateInput[];
+  cells?: GridTemplateCellUpdateInput[];
+};
+
+export type GridTemplateRowUpdateInput = {
+  id: number;
+  rowNo?: number;
+  label?: string;
+};
+
+export type GridTemplateColumnUpdateInput = {
+  id: number;
+  label?: string;
+  valueType?: string;
+};
+
+export type GridTemplateCellUpdateInput = {
+  id: number;
+  cellRole?: string;
+  valueType?: string;
+  defaultValue?: string;
+  formulaText?: string;
+  editable?: boolean;
+  sensitive?: boolean;
+};
+
+export type GridTemplateOutputMappingUpdateInput = {
+  mappingId: number;
+  targetScope?: string;
+  targetField?: string;
+  sourceSheetName?: string;
+  sourceCellRef?: string;
+  valueType?: string;
+  sensitive?: boolean;
+};
+
 export type GridTemplateOutputMapping = {
   mappingId: number;
-<<<<<<< HEAD
-  templateVersionId: number;
-  targetScope: string;
-  targetField: string;
-  sourceSheetName: string;
-  sourceCellRef: string;
-  valueType: string;
-  sensitive: boolean;
-  sortOrder: number;
-=======
+  templateVersionId?: number;
   targetScope: string;
   targetField: string;
   sourceSheetName?: string;
   sourceCellRef: string;
   valueType: string;
   sensitive: boolean;
->>>>>>> b46e9b30106e7fafd0a54f0c3269e143e88c0fd3
+  sortOrder?: number;
 };
 
 export type GridTemplateSheet = {
@@ -529,12 +704,9 @@ export type QuoteLine = {
   sourceSheetId?: number;
   sourceGridWorkbookId?: number;
   sourceGridSheetName?: string;
-<<<<<<< HEAD
   sourceQuantityCellRef?: string;
   sourceUnitPriceCellRef?: string;
   sourceAmountCellRef?: string;
-=======
->>>>>>> b46e9b30106e7fafd0a54f0c3269e143e88c0fd3
   enabled: boolean;
   spec?: string;
   quantity: number;
@@ -573,9 +745,6 @@ export type QuoteDocumentDraft = {
   backingSpecText?: string;
   assemblyMethodText?: string;
   remarks?: string;
-  sourceGridWorkbookId?: number;
-  sourceGridSheetName?: string;
-  sourceGridTemplateVersionId?: number;
   lines: QuoteLine[];
   recipient: QuoteRecipient;
   sendHistory?: QuoteSendHistory[];
@@ -591,6 +760,10 @@ export type ProofListItem = {
   status: string;
   assigneeName?: string;
   factoryName?: string;
+  roundNo?: number;
+  reproofCount?: number;
+  firstProofDone?: boolean;
+  reproofReasonTypes?: string;
 };
 
 export type ProofDetail = {
@@ -672,8 +845,15 @@ export class TcpApiClient {
     this.onUnauthorized = options.onUnauthorized;
   }
 
-  async listCases(): Promise<CaseSummary[]> {
-    return this.request('/api/core/v1/cases');
+  async listCases(filters: CaseListFilters = {}): Promise<CaseSummary[]> {
+    const params = new URLSearchParams();
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value) !== '') {
+        params.set(key, String(value));
+      }
+    });
+    const query = params.toString();
+    return this.request(`/api/core/v1/cases${query ? `?${query}` : ''}`);
   }
 
   async createCase(input: CreateCaseInput): Promise<CaseSummary> {
@@ -682,6 +862,18 @@ export class TcpApiClient {
       headers: jsonHeaders,
       body: JSON.stringify(input)
     });
+  }
+
+  async updateCase(caseId: number, input: UpdateCaseInput): Promise<CaseSummary> {
+    return this.request(`/api/core/v1/cases/${caseId}`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async copyCase(caseId: number): Promise<CaseSummary> {
+    return this.request(`/api/core/v1/cases/${caseId}/copy`, { method: 'POST' });
   }
 
   async getCase(caseId: number): Promise<CaseSummary> {
@@ -904,6 +1096,98 @@ export class TcpApiClient {
     });
   }
 
+  async listParts(): Promise<PlatformPart[]> {
+    return this.request('/api/platform/v1/masters/parts');
+  }
+
+  async createPart(input: Partial<PlatformPart> & { partName: string }): Promise<PlatformPart> {
+    return this.request('/api/platform/v1/masters/parts', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async listMaterials(): Promise<PlatformMaterial[]> {
+    return this.request('/api/platform/v1/masters/materials');
+  }
+
+  async createMaterial(input: Partial<PlatformMaterial> & { materialName: string }): Promise<PlatformMaterial> {
+    return this.request('/api/platform/v1/masters/materials', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async listProcesses(): Promise<PlatformProcess[]> {
+    return this.request('/api/platform/v1/masters/processes');
+  }
+
+  async createProcess(input: Partial<PlatformProcess> & { processName: string }): Promise<PlatformProcess> {
+    return this.request('/api/platform/v1/masters/processes', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async listSizeOptions(): Promise<PlatformSizeOption[]> {
+    return this.request('/api/platform/v1/masters/size-options');
+  }
+
+  async createSizeOption(input: Partial<PlatformSizeOption> & { sizeText: string }): Promise<PlatformSizeOption> {
+    return this.request('/api/platform/v1/masters/size-options', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async listPrintSpecs(): Promise<PlatformPrintSpec[]> {
+    return this.request('/api/platform/v1/masters/print-specs');
+  }
+
+  async createPrintSpec(input: Partial<PlatformPrintSpec> & { printSpecText: string }): Promise<PlatformPrintSpec> {
+    return this.request('/api/platform/v1/masters/print-specs', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async listPartMaterialOptions(): Promise<PlatformPartMaterialOption[]> {
+    return this.request('/api/platform/v1/masters/part-material-options');
+  }
+
+  async createPartMaterialOption(
+    input: Partial<PlatformPartMaterialOption> & {
+      partId: number;
+      materialId: number;
+      sizeOptionIds?: number[];
+      printSpecIds?: number[];
+      processIds?: number[];
+    }
+  ): Promise<PlatformPartMaterialOption> {
+    return this.request('/api/platform/v1/masters/part-material-options', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async listSupplierPrices(): Promise<PlatformSupplierPrice[]> {
+    return this.request('/api/platform/v1/masters/supplier-prices');
+  }
+
+  async createSupplierPrice(input: Partial<PlatformSupplierPrice> & { supplierId: number; unitPrice: number }): Promise<PlatformSupplierPrice> {
+    return this.request('/api/platform/v1/masters/supplier-prices', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
   async uploadFile(file: File, meta: { businessDomain?: string; businessType?: string; businessId?: string } = {}): Promise<PlatformFile> {
     const formData = new FormData();
     formData.append('file', file);
@@ -960,6 +1244,14 @@ export class TcpApiClient {
     return this.request(`/api/quote/v1/cost-grid-templates/${templateVersionId}`);
   }
 
+  async updateCostGridTemplate(templateVersionId: number, input: UpdateGridTemplateInput): Promise<GridTemplateDetail> {
+    return this.request(`/api/quote/v1/cost-grid-templates/${templateVersionId}`, {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
   async listQuoteVersions(caseId: number): Promise<QuoteVersion[]> {
     return this.request(`/api/quote/v1/cases/${caseId}/quote-versions`);
   }
@@ -973,13 +1265,9 @@ export class TcpApiClient {
   }
 
   async lockQuoteVersion(caseId: number, quoteVersionId: number): Promise<QuoteVersion> {
-<<<<<<< HEAD
-    return this.request(`/api/quote/v1/cases/${caseId}/quote-versions/${quoteVersionId}/lock`, { method: 'POST' });
-=======
     return this.request(`/api/quote/v1/cases/${caseId}/quote-versions/${quoteVersionId}/lock`, {
       method: 'POST'
     });
->>>>>>> b46e9b30106e7fafd0a54f0c3269e143e88c0fd3
   }
 
   async setCaseQuantityTiers(caseId: number, quantities: number[]): Promise<EstimateDetail['quantityTiers']> {
@@ -1036,14 +1324,6 @@ export class TcpApiClient {
 
   async getCaseCostWorkbook(caseId: number): Promise<CaseCostWorkbook> {
     return this.request(`/api/quote/v1/cases/${caseId}/cost-workbook`);
-  }
-
-  async recalculateCaseCostWorkbook(workbookId: number, input: { templateId?: number } = {}): Promise<CaseCostWorkbook> {
-    return this.request(`/api/quote/v1/cost-workbooks/${workbookId}/recalculate`, {
-      method: 'POST',
-      headers: jsonHeaders,
-      body: JSON.stringify(input)
-    });
   }
 
   async uploadCostExcel(caseId: number, file: File, templateId?: number): Promise<CaseCostWorkbook> {

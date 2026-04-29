@@ -45,6 +45,20 @@ const statusStepIndex: Record<string, number> = {
 
 type BusinessFlowOverviewProps = {
   cases: CaseSummary[];
+  flowRows?: Array<{
+    caseId: number;
+    caseNo: string;
+    customerName: string;
+    productName: string;
+    salesUserName?: string;
+    status: string;
+    statusLabel: string;
+    stepIndex: number;
+    proofRoundNo: number;
+    reproofCount: number;
+    firstProofDone: boolean;
+    pinned: boolean;
+  }>;
 };
 
 function currentIndex(caseItem: CaseSummary) {
@@ -61,13 +75,44 @@ function flowLabel(index: number) {
   return `量産ライン: ${flowSteps[index]}`;
 }
 
-export function BusinessFlowOverview({ cases }: BusinessFlowOverviewProps) {
+function stepClass(index: number, activeIndex: number) {
+  if (index < activeIndex) return 'is-done';
+  if (index === activeIndex) return 'is-active';
+  return 'is-todo';
+}
+
+function proofLabel(roundNo: number, reproofCount: number, firstProofDone: boolean) {
+  if (reproofCount > 0) return `再校正 ${reproofCount}件`;
+  if (roundNo > 1) return `第${roundNo}回`;
+  if (firstProofDone || roundNo === 1) return '第1回';
+  return '未校正';
+}
+
+export function BusinessFlowOverview({ cases, flowRows }: BusinessFlowOverviewProps) {
+  const rows =
+    flowRows?.map((row) => ({
+      ...row,
+      activeIndex: row.stepIndex,
+      proofLabel: proofLabel(row.proofRoundNo, row.reproofCount, row.firstProofDone)
+    })) ??
+    cases.map((caseItem) => ({
+      caseId: caseItem.caseId,
+      caseNo: caseItem.caseNo,
+      customerName: caseItem.customerName,
+      productName: caseItem.productName,
+      salesUserName: caseItem.salesUserName,
+      status: String(caseItem.status),
+      statusLabel: caseItem.statusLabel,
+      activeIndex: currentIndex(caseItem),
+      pinned: false,
+      proofLabel: proofLabel(caseItem.latestProofRoundNo ?? 0, caseItem.reproofCount ?? 0, Boolean(caseItem.firstProofDone))
+    }));
   return (
     <Card className="qf-card flow-overview-card" title="進行中案件フロー">
-      {cases.length ? (
+      {rows.length ? (
         <div className="case-flow-list">
-          {cases.map((caseItem) => {
-            const activeIndex = currentIndex(caseItem);
+          {rows.map((caseItem) => {
+            const activeIndex = caseItem.activeIndex;
             return (
               <div className="case-flow-row" key={caseItem.caseId}>
                 <div className="case-flow-header">
@@ -78,6 +123,8 @@ export function BusinessFlowOverview({ cases }: BusinessFlowOverviewProps) {
                     <span>{caseItem.customerName} / {caseItem.productName}</span>
                   </div>
                   <Space size={8}>
+                    {caseItem.pinned ? <Tag color="geekblue">自分の担当</Tag> : null}
+                    <Tag color={caseItem.proofLabel.startsWith('再校正') ? 'orange' : 'default'}>{caseItem.proofLabel}</Tag>
                     <Tag color="blue">{flowLabel(activeIndex)}</Tag>
                     <StatusTag status={caseItem.statusLabel} />
                   </Space>
@@ -85,20 +132,20 @@ export function BusinessFlowOverview({ cases }: BusinessFlowOverviewProps) {
                 <div className="case-flow-main">
                   <div className="case-flow-base" aria-label={`${caseItem.caseNo} 基本フロー`}>
                     {baseFlow.map((step, index) => (
-                      <span className={index <= activeIndex ? 'is-active' : ''} key={step}>{step}</span>
+                      <span className={stepClass(index, activeIndex)} key={step}>{step}</span>
                     ))}
                   </div>
                   <div className="case-flow-branches">
                     <div aria-label={`${caseItem.caseNo} 最終見積ライン`}>
                       {finalEstimateFlow.map((step, offset) => {
                         const index = baseFlow.length + offset;
-                        return <span className={index <= activeIndex ? 'is-active' : ''} key={step}>{step}</span>;
+                        return <span className={stepClass(index, activeIndex)} key={step}>{step}</span>;
                       })}
                     </div>
                     <div aria-label={`${caseItem.caseNo} 量産ライン`}>
                       {productionFlow.map((step, offset) => {
                         const index = baseFlow.length + finalEstimateFlow.length + offset;
-                        return <span className={index <= activeIndex ? 'is-active' : ''} key={step}>{step}</span>;
+                        return <span className={stepClass(index, activeIndex)} key={step}>{step}</span>;
                       })}
                     </div>
                   </div>

@@ -4,14 +4,17 @@ import {
   DatabaseOutlined,
   FileSearchOutlined,
   FormOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
   SearchOutlined,
   SettingOutlined,
+  ShoppingCartOutlined,
   UserOutlined
 } from '@ant-design/icons';
-import { Avatar, Badge, Button, DatePicker, Input, Layout, Menu, Space, Typography } from 'antd';
+import { Avatar, Badge, Button, DatePicker, Input, Layout, Menu, Space, Tooltip, Typography } from 'antd';
 import type { MenuProps } from 'antd';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { PlatformUser } from '@tcp/api-client';
 import { clearSession, loadSession, platformClient, saveUserToSession } from '../services/platformClient';
 import { canAccessMenu } from '../auth/permissions';
@@ -37,12 +40,40 @@ const menuItems: MenuProps['items'] = [
     children: [{ key: '/proofs', label: '校正依頼一覧' }]
   },
   {
+    key: 'final-estimates',
+    icon: <MenuUnfoldOutlined />,
+    label: '最終見積',
+    children: [
+      { key: '/final-estimates', label: '最終見積・受注' },
+      { key: '/production/instructions', label: '下版・生産連絡' },
+      { key: '/purchases/receivings', label: '仕入れ・入荷' }
+    ]
+  },
+  {
+    key: 'sales',
+    icon: <ShoppingCartOutlined />,
+    label: '受注・売上',
+    children: [
+      { key: '/sales/customer-orders', label: '顧客発注書受領' },
+      { key: '/sales/imports', label: '売上データ取込' }
+    ]
+  },
+  {
     key: 'masters',
     icon: <DatabaseOutlined />,
     label: 'マスタ管理',
     children: [
       { key: '/masters/customers', label: '顧客マスタ' },
       { key: '/masters/product-types', label: '商品タイプ' },
+      {
+        key: 'masters-cost',
+        label: '原価マスタ',
+        children: [
+          { key: '/masters/parts-materials', label: '部材・材料' },
+          { key: '/masters/supplier-prices', label: '供应商単価' },
+          { key: '/masters/cost-grid-templates', label: '原価計算テンプレート' }
+        ]
+      },
       { key: '/masters/factories', label: '工場・仕入先マスタ' }
     ]
   },
@@ -53,11 +84,6 @@ const menuItems: MenuProps['items'] = [
     children: [{ key: '/settings/users', label: 'ユーザー・権限設定' }]
   }
 ];
-
-const mastersMenu = menuItems.find((item) => item && 'key' in item && item.key === 'masters') as
-  | (NonNullable<MenuProps['items']>[number] & { children?: NonNullable<MenuProps['items']> })
-  | undefined;
-mastersMenu?.children?.push({ key: '/masters/cost-grid-templates', label: '原価計算テンプレート' });
 
 function filterMenuItems(items: NonNullable<MenuProps['items']>, user?: PlatformUser): MenuProps['items'] {
   return items
@@ -75,9 +101,35 @@ function filterMenuItems(items: NonNullable<MenuProps['items']>, user?: Platform
     .filter(Boolean) as MenuProps['items'];
 }
 
+function textOfLabel(label: unknown) {
+  if (typeof label === 'string') return label;
+  if (typeof label === 'number') return String(label);
+  return '';
+}
+
+function searchMenuItems(items: NonNullable<MenuProps['items']>, keyword: string): MenuProps['items'] {
+  const query = keyword.trim().toLowerCase();
+  if (!query) return items;
+  return items
+    .map((item) => {
+      if (!item || !('key' in item)) return item;
+      const children = 'children' in item && item.children ? searchMenuItems(item.children, keyword) : undefined;
+      const label = 'label' in item ? textOfLabel(item.label) : '';
+      const matched = label.toLowerCase().includes(query) || String(item.key).toLowerCase().includes(query);
+      if (children?.length || matched) {
+        return { ...item, children };
+      }
+      return null;
+    })
+    .filter(Boolean) as MenuProps['items'];
+}
+
 function selectedKey(pathname: string) {
   if (pathname === '/') {
     return '/dashboard';
+  }
+  if (pathname.startsWith('/masters/cost-grid-templates/')) {
+    return '/masters/cost-grid-templates';
   }
   return pathname;
 }
@@ -86,6 +138,12 @@ export function MainLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [currentUser, setCurrentUser] = useState<PlatformUser | undefined>(() => loadSession()?.user);
+  const [siderCollapsed, setSiderCollapsed] = useState(false);
+  const [menuSearch, setMenuSearch] = useState('');
+  const visibleMenuItems = useMemo(
+    () => searchMenuItems(filterMenuItems(menuItems ?? [], currentUser) ?? [], siderCollapsed ? '' : menuSearch),
+    [currentUser, menuSearch, siderCollapsed]
+  );
 
   useEffect(() => {
     const session = loadSession();
@@ -110,20 +168,49 @@ export function MainLayout() {
 
   return (
     <Layout className="app-layout">
-      <Sider width={240} className="app-sider">
+      <Sider width={240} collapsedWidth={72} collapsed={siderCollapsed} trigger={null} className={`app-sider${siderCollapsed ? ' app-sider-collapsed' : ''}`}>
         <div className="brand">
           <img src="/brand/tcp-customer-mark.png" alt="TOTAL CREATIVE PLANNING" className="brand-logo-mark" />
-          <div>
-            <Typography.Title level={4}>TCP SalesOne</Typography.Title>
-            <Typography.Text type="secondary">TCP販売管理システム</Typography.Text>
-          </div>
+          {!siderCollapsed ? (
+            <div className="brand-copy">
+              <Typography.Title level={4}>SalesOne</Typography.Title>
+              <Typography.Text type="secondary">販売管理システム</Typography.Text>
+            </div>
+          ) : null}
+          <Tooltip title={siderCollapsed ? 'メニューを展開' : 'メニューを折りたたむ'} placement="right">
+            <Button
+              aria-label={siderCollapsed ? 'メニューを展開' : 'メニューを折りたたむ'}
+              className="sider-collapse-button"
+              icon={siderCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+              size="small"
+              type="text"
+              onClick={() => setSiderCollapsed((current) => !current)}
+            />
+          </Tooltip>
         </div>
+        {!siderCollapsed ? (
+          <div className="menu-search">
+            <Input
+              size="small"
+              allowClear
+              prefix={<SearchOutlined />}
+              placeholder="メニュー検索"
+              value={menuSearch}
+              onChange={(event) => setMenuSearch(event.target.value)}
+            />
+          </div>
+        ) : null}
         <Menu
           mode="inline"
-          items={filterMenuItems(menuItems ?? [], currentUser)}
+          inlineCollapsed={siderCollapsed}
+          items={visibleMenuItems}
           selectedKeys={[selectedKey(location.pathname)]}
-          defaultOpenKeys={['estimates', 'proofs', 'final', 'sales', 'masters', 'settings']}
-          onClick={({ key }) => navigate(key)}
+          defaultOpenKeys={['estimates', 'proofs', 'final-estimates', 'sales', 'masters', 'masters-cost', 'settings']}
+          onClick={({ key }) => {
+            if (String(key).startsWith('/')) {
+              navigate(key);
+            }
+          }}
         />
       </Sider>
       <Layout>

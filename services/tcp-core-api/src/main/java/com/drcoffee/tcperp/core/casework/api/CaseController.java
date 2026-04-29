@@ -4,13 +4,16 @@ import com.drcoffee.tcperp.common.security.CurrentUser;
 import com.drcoffee.tcperp.core.casework.application.CaseService;
 import com.drcoffee.tcperp.core.casework.domain.CaseRecord;
 import jakarta.validation.Valid;
+import java.time.LocalDate;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -30,8 +33,16 @@ public class CaseController {
   }
 
   @GetMapping
-  public List<CaseRecord> list(CurrentUser user) {
-    return caseService.list(user);
+  public List<CaseRecord> list(
+      CurrentUser user,
+      @RequestParam(value = "statusGroup", required = false) String statusGroup,
+      @RequestParam(value = "caseNo", required = false) String caseNo,
+      @RequestParam(value = "customer", required = false) String customer,
+      @RequestParam(value = "deliveryStart", required = false) LocalDate deliveryStart,
+      @RequestParam(value = "deliveryEnd", required = false) LocalDate deliveryEnd,
+      @RequestParam(value = "salesUserId", required = false) Long salesUserId) {
+    return caseService.list(
+        user, new CaseListFilter(statusGroup, caseNo, customer, deliveryStart, deliveryEnd, salesUserId));
   }
 
   @GetMapping("/{caseId}")
@@ -48,5 +59,19 @@ public class CaseController {
   public CaseRecord transition(
       @PathVariable("caseId") long caseId, @Valid @RequestBody TransitionCaseRequest request) {
     return caseService.transition(caseId, request);
+  }
+
+  @PutMapping("/{caseId}")
+  public CaseRecord update(
+      @PathVariable("caseId") long caseId,
+      @Valid @RequestBody UpdateCaseRequest request,
+      CurrentUser user) {
+    return caseService.update(caseId, request, user);
+  }
+
+  @PostMapping("/{caseId}/copy")
+  @ResponseStatus(HttpStatus.CREATED)
+  public CaseRecord copy(@PathVariable("caseId") long caseId, CurrentUser user) {
+    return caseService.copy(caseId, user);
   }
 }

@@ -2,8 +2,10 @@ package com.drcoffee.tcperp.core.casework.application;
 
 import com.drcoffee.tcperp.common.domain.CaseStatus;
 import com.drcoffee.tcperp.common.security.CurrentUser;
+import com.drcoffee.tcperp.core.casework.api.CaseListFilter;
 import com.drcoffee.tcperp.core.casework.api.CreateCaseRequest;
 import com.drcoffee.tcperp.core.casework.api.TransitionCaseRequest;
+import com.drcoffee.tcperp.core.casework.api.UpdateCaseRequest;
 import com.drcoffee.tcperp.core.casework.domain.CaseRecord;
 import com.drcoffee.tcperp.core.casework.domain.CaseStatusHistory;
 import com.drcoffee.tcperp.core.casework.infrastructure.JdbcCaseRepository;
@@ -125,7 +127,11 @@ public class CaseService {
   }
 
   public List<CaseRecord> list(CurrentUser user) {
-    return repository.list(user);
+    return list(user, new CaseListFilter(null, null, null, null, null, null));
+  }
+
+  public List<CaseRecord> list(CurrentUser user, CaseListFilter filter) {
+    return repository.list(user, filter);
   }
 
   public CaseRecord get(long caseId) {
@@ -162,5 +168,45 @@ public class CaseService {
             request.remark(),
             Instant.now()));
     return updated;
+  }
+
+  public CaseRecord update(long caseId, UpdateCaseRequest request, CurrentUser user) {
+    CaseRecord current = repository.get(caseId);
+    if (current.status() != CaseStatus.INQUIRY_DRAFT
+        && current.status() != CaseStatus.WAITING_SPEC_INPUT
+        && current.status() != CaseStatus.WAITING_ESTIMATE) {
+      throw new IllegalArgumentException("Only draft or early estimate cases can be updated");
+    }
+    CaseRecord updated = repository.update(caseId, request, user);
+    repository.appendHistory(
+        new CaseStatusHistory(
+            repository.nextHistoryId(),
+            caseId,
+            user == null ? request.salesUserId() : user.userId(),
+            current.status(),
+            updated.status(),
+            "case updated",
+            "case",
+            String.valueOf(caseId),
+            request.remark(),
+            Instant.now()));
+    return updated;
+  }
+
+  public CaseRecord copy(long caseId, CurrentUser user) {
+    CaseRecord copied = repository.copy(caseId, user);
+    repository.appendHistory(
+        new CaseStatusHistory(
+            repository.nextHistoryId(),
+            copied.caseId(),
+            user == null ? copied.salesUserId() : user.userId(),
+            null,
+            copied.status(),
+            "case copied",
+            "case",
+            String.valueOf(caseId),
+            "Copied from " + caseId,
+            Instant.now()));
+    return copied;
   }
 }

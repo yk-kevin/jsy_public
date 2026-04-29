@@ -52,10 +52,10 @@ const PERMISSIONS: Record<Permission, RoleCode[]> = {
 
 const MENU_PATHS: Record<RoleCode, string[]> = {
   ADMIN: ['*'],
-  SALES: ['/dashboard', '/estimates', '/estimates/new', '/proofs', '/masters/cost-grid-templates'],
+  SALES: ['/dashboard', '/estimates', '/estimates/new', '/proofs', '/final-estimates', '/sales/customer-orders', '/masters/cost-grid-templates'],
   SALES_MANAGER: ['*'],
-  PREPRESS: ['/dashboard', '/proofs'],
-  FACTORY: ['/dashboard', '/proofs']
+  PREPRESS: ['/dashboard', '/proofs', '/masters/parts-materials'],
+  FACTORY: ['/dashboard', '/proofs', '/production/instructions']
 };
 
 export const NO_PERMISSION_TEXT = 'この操作を行う権限がありません';
