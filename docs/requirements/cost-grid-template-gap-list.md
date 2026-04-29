@@ -4,6 +4,8 @@
 
 現状の目的は `.xlsx` 解析ではなく、系统内の structured grid seed / 草稿として业务ロジックを沉淀すること。
 
+`helper_calculator` sheet は案件数量候補ではなく、Excel テンプレートに紐づく補助計算ルール sheet として扱う。行 key、列 key、セル位置、初期値、公式はテンプレート版の `sheets / rows / columns / cells` に保存し、案件 workbook へは数量候補とは独立して 1 sheet だけ継承する。
+
 ## P0: 見積金額に直接影響する行
 
 - 材料费: アクリル板、台紙、OPP、附属部材の数量・単価・発注数量。

@@ -16,36 +16,36 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/core/v1/cases")
-class CaseController {
+public class CaseController {
   private final CaseService caseService;
 
-  CaseController(CaseService caseService) {
+  public CaseController(CaseService caseService) {
     this.caseService = caseService;
   }
 
   @PostMapping
   @ResponseStatus(HttpStatus.CREATED)
-  CaseRecord create(@Valid @RequestBody CreateCaseRequest request) {
+  public CaseRecord create(@Valid @RequestBody CreateCaseRequest request) {
     return caseService.create(request);
   }
 
   @GetMapping
-  List<CaseRecord> list(CurrentUser user) {
+  public List<CaseRecord> list(CurrentUser user) {
     return caseService.list(user);
   }
 
   @GetMapping("/{caseId}")
-  CaseRecord get(@PathVariable("caseId") long caseId) {
+  public CaseRecord get(@PathVariable("caseId") long caseId) {
     return caseService.get(caseId);
   }
 
   @GetMapping("/by-no/{caseNo}")
-  CaseRecord getByNo(@PathVariable("caseNo") String caseNo) {
+  public CaseRecord getByNo(@PathVariable("caseNo") String caseNo) {
     return caseService.getByNo(caseNo);
   }
 
   @PostMapping("/{caseId}/transitions")
-  CaseRecord transition(
+  public CaseRecord transition(
       @PathVariable("caseId") long caseId, @Valid @RequestBody TransitionCaseRequest request) {
     return caseService.transition(caseId, request);
   }

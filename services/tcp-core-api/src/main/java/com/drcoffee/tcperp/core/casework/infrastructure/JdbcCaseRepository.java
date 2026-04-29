@@ -10,6 +10,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -31,6 +32,8 @@ public class JdbcCaseRepository {
       String productName,
       String productCategory,
       Integer expectedQuantity,
+      List<Integer> expectedQuantityCandidates,
+      Integer styleCount,
       LocalDate expectedDeliveryDate,
       LocalDate expectedDeliveryStartDate,
       LocalDate expectedDeliveryEndDate,
@@ -43,9 +46,9 @@ public class JdbcCaseRepository {
         """
         insert into core_cases
           (case_id, case_no, customer_id, customer_name, customer_contact_id, sales_user_id, status,
-           product_name, product_category, expected_quantity, expected_delivery_date,
+           product_name, product_category, expected_quantity, expected_quantity_candidates, style_count, expected_delivery_date,
            expected_delivery_start_date, expected_delivery_end_date, sales_group)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         id,
         caseNo,
@@ -57,6 +60,8 @@ public class JdbcCaseRepository {
         productName,
         productCategory,
         expectedQuantity,
+        serializeQuantities(expectedQuantityCandidates),
+        styleCount,
         expectedDeliveryDate == null ? null : Date.valueOf(expectedDeliveryDate),
         expectedDeliveryStartDate == null ? null : Date.valueOf(expectedDeliveryStartDate),
         expectedDeliveryEndDate == null ? null : Date.valueOf(expectedDeliveryEndDate),
@@ -68,7 +73,7 @@ public class JdbcCaseRepository {
     String base =
         """
         select case_id, case_no, customer_id, customer_name, customer_contact_id, sales_user_id, status,
-               product_name, product_category, expected_quantity, expected_delivery_date,
+               product_name, product_category, expected_quantity, expected_quantity_candidates, style_count, expected_delivery_date,
                expected_delivery_start_date, expected_delivery_end_date, sales_group,
                created_at, updated_at
         from core_cases
@@ -101,6 +106,7 @@ public class JdbcCaseRepository {
             """
             select case_id, case_no, customer_id, customer_name, customer_contact_id, sales_user_id, status,
                    product_name, product_category, expected_quantity, expected_delivery_date,
+                   expected_quantity_candidates, style_count,
                    expected_delivery_start_date, expected_delivery_end_date, sales_group,
                    created_at, updated_at
             from core_cases
@@ -120,6 +126,7 @@ public class JdbcCaseRepository {
             """
             select case_id, case_no, customer_id, customer_name, customer_contact_id, sales_user_id, status,
                    product_name, product_category, expected_quantity, expected_delivery_date,
+                   expected_quantity_candidates, style_count,
                    expected_delivery_start_date, expected_delivery_end_date, sales_group,
                    created_at, updated_at
             from core_cases
@@ -171,7 +178,7 @@ public class JdbcCaseRepository {
   }
 
   private CaseRecord mapCase(ResultSet rs, int rowNum) throws SQLException {
-    CaseStatus status = CaseStatus.valueOf(rs.getString("status"));
+    CaseStatus status = CaseStatus.fromStoredValue(rs.getString("status"));
     Date deliveryDate = rs.getDate("expected_delivery_date");
     Date deliveryStartDate = rs.getDate("expected_delivery_start_date");
     Date deliveryEndDate = rs.getDate("expected_delivery_end_date");
@@ -187,6 +194,8 @@ public class JdbcCaseRepository {
         rs.getString("product_name"),
         rs.getString("product_category"),
         nullableInteger(rs, "expected_quantity"),
+        parseQuantities(rs.getString("expected_quantity_candidates")),
+        nullableInteger(rs, "style_count"),
         deliveryDate == null ? null : deliveryDate.toLocalDate(),
         deliveryStartDate == null ? null : deliveryStartDate.toLocalDate(),
         deliveryEndDate == null ? null : deliveryEndDate.toLocalDate(),
@@ -203,6 +212,36 @@ public class JdbcCaseRepository {
   private static Integer nullableInteger(ResultSet rs, String column) throws SQLException {
     int value = rs.getInt(column);
     return rs.wasNull() ? null : value;
+  }
+
+  private static String serializeQuantities(List<Integer> values) {
+    if (values == null || values.isEmpty()) {
+      return null;
+    }
+    return values.stream()
+        .filter(value -> value != null && value > 0)
+        .distinct()
+        .map(String::valueOf)
+        .reduce((left, right) -> left + "," + right)
+        .orElse(null);
+  }
+
+  private static List<Integer> parseQuantities(String value) {
+    if (value == null || value.isBlank()) {
+      return List.of();
+    }
+    List<Integer> quantities = new ArrayList<>();
+    for (String segment : value.split(",")) {
+      try {
+        int quantity = Integer.parseInt(segment.trim());
+        if (quantity > 0 && !quantities.contains(quantity)) {
+          quantities.add(quantity);
+        }
+      } catch (NumberFormatException ignored) {
+        // Ignore legacy malformed segments and return the valid quantities.
+      }
+    }
+    return quantities;
   }
 
   private static Instant instant(ResultSet rs, String column) throws SQLException {

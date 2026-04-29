@@ -70,6 +70,7 @@ public class QuoteService {
         QuoteConfirmationDecision.PENDING,
         null,
         null);
+    repository.updateCaseStatus(document.caseId(), "ESTIMATE_PENDING_CUSTOMER_CONFIRMATION");
     return document;
   }
 

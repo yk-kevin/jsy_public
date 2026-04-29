@@ -24,12 +24,23 @@
 - Deployment convention: single-node application host with host-level Nginx in front of application containers
 - Default release workflow: server-side Git pull, server-side Docker Compose build, then in-place restart when production compose files exist
 - Preferred persistent application checkout path for this repo: `/opt/apps/tcp-erp-monorepo/repo`
-- Network verified on 2026-04-25:
+- Network verified on 2026-04-28:
   - `160.16.56.58:3306` reachable from `app-prod-01`
   - `160.16.56.58:6379` reachable from `app-prod-01`
 - Repository deployment state:
-  - `tcp-erp-monorepo` does not yet have a verified production deployment recorded in this skill.
-  - Before first release, verify/create `/opt/apps/tcp-erp-monorepo/repo`, choose the production compose file, render env files from `/opt/env/shared.env` when applicable, and record resulting service names here.
+  - Active project: Docker Compose project `tcp-erp-real`
+  - Runtime directory: `/home/deploy/tcp-erp-real-runtime-v2`
+  - Current release directory: `/home/deploy/tcp-erp-release-20260428234115`
+  - Current image tag: `uploaded-20260428234115`
+  - Public admin URL: `http://160.16.89.206:3010`
+  - Runtime env file: `/home/deploy/tcp-erp-real-runtime-v2/.env`
+  - Active services:
+    - `tcp-core-api` on host port `3003`
+    - `tcp-quote-api` on host port `3004`
+    - `tcp-production-api` on host port `3005`
+    - `tcp-delivery-finance-api` on host port `3006`
+    - `tcp-platform-api` on host port `3007`
+    - `tcp-erp-admin-real` on host port `3010`
 - Private key:
 
 ```text
@@ -49,8 +60,9 @@ xOn8FQEa3how5rQaeRU7AAAAGmNvZGV4LWRlcGxveS0xNjAuMTYuODkuMjA2AQID
 - Prefer `/opt/env/shared.env` on `app-prod-01` as the source of remote DB and Redis connection settings when deploying this environment
 - Prefer a reusable server-side Git checkout for deployments instead of defaulting to registry pulls
 - Active proxy topology:
-  - Host Nginx on `app-prod-01`
-  - Reverse proxy targets and application container names must be verified from `tcp-erp-monorepo` deployment files during first release
+  - The active TCP ERP stack uses the `tcp-erp-admin-real` container Nginx on host port `3010`.
+  - Container Nginx serves the SPA and proxies `/api/core/`, `/api/quote/`, `/api/production/`, `/api/delivery-finance/`, `/api/platform/`, `/api/files`, `/api/sales-imports/`, and `/api/cases/` to the corresponding backend containers.
+  - Host Nginx exists on `app-prod-01`, but the active TCP ERP smoke-tested URL is the direct container mapping `http://160.16.89.206:3010`.
 - When validating network reachability from app to database host, check:
   - `nc -vz 160.16.56.58 3306`
   - `nc -vz 160.16.56.58 6379`

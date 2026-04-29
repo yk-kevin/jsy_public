@@ -112,10 +112,10 @@ export function MainLayout() {
     <Layout className="app-layout">
       <Sider width={240} className="app-sider">
         <div className="brand">
-          <div className="brand-mark">QF</div>
+          <img src="/brand/tcp-customer-mark.png" alt="TOTAL CREATIVE PLANNING" className="brand-logo-mark" />
           <div>
-            <Typography.Title level={4}>QuoteFlow</Typography.Title>
-            <Typography.Text type="secondary">見積・校正・生産・売上</Typography.Text>
+            <Typography.Title level={4}>TCP SalesOne</Typography.Title>
+            <Typography.Text type="secondary">TCP販売管理システム</Typography.Text>
           </div>
         </div>
         <Menu

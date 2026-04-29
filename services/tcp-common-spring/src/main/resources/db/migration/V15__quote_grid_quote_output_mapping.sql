@@ -7,6 +7,7 @@ ALTER TABLE quote_document_drafts ADD COLUMN source_grid_sheet_name VARCHAR(120)
 ALTER TABLE quote_document_drafts ADD COLUMN source_grid_template_version_id BIGINT NULL;
 
 ALTER TABLE quote_document_draft_lines ADD COLUMN source_grid_workbook_id BIGINT NULL;
+ALTER TABLE quote_document_draft_lines ADD COLUMN source_grid_sheet_name VARCHAR(120) NULL;
 ALTER TABLE quote_document_draft_lines ADD COLUMN source_quantity_cell_ref VARCHAR(16) NULL;
 ALTER TABLE quote_document_draft_lines ADD COLUMN source_unit_price_cell_ref VARCHAR(16) NULL;
 ALTER TABLE quote_document_draft_lines ADD COLUMN source_amount_cell_ref VARCHAR(16) NULL;

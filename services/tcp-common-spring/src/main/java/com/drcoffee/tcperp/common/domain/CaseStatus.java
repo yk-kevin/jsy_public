@@ -44,4 +44,11 @@ public enum CaseStatus {
   public String label() {
     return label;
   }
+
+  public static CaseStatus fromStoredValue(String value) {
+    if ("ROUGH_QUOTE_PENDING_CUSTOMER_FEEDBACK".equals(value)) {
+      return ESTIMATE_PENDING_CUSTOMER_CONFIRMATION;
+    }
+    return CaseStatus.valueOf(value);
+  }
 }

@@ -29,7 +29,7 @@
         "whoami": "deploy",
         "hostname": "app-prod-01"
       },
-      "network_verified_on": "2026-04-25",
+      "network_verified_on": "2026-04-28",
       "reachable_services": [
         {
           "host": "160.16.56.58",
@@ -46,19 +46,61 @@
       "repository": {
         "name": "tcp-erp-monorepo",
         "preferred_checkout_path": "/opt/apps/tcp-erp-monorepo/repo",
-        "production_deployment_recorded": false,
+        "production_deployment_recorded": true,
+        "active_compose_project": "tcp-erp-real",
+        "active_runtime_dir": "/home/deploy/tcp-erp-real-runtime-v2",
+        "current_release_dir": "/home/deploy/tcp-erp-release-20260428234115",
+        "current_image_tag": "uploaded-20260428234115",
+        "public_admin_url": "http://160.16.89.206:3010",
         "expected_services": [
-          "tcp-erp-api",
-          "tcp-erp-admin",
-          "tcp-external-portal"
+          "tcp-core-api",
+          "tcp-quote-api",
+          "tcp-production-api",
+          "tcp-delivery-finance-api",
+          "tcp-platform-api",
+          "tcp-erp-admin-real"
         ],
-        "notes": "Verify production compose files, reverse proxy upstreams, container names, and smoke checks during first release."
+        "notes": "Current deploy flow uploads the local worktree to a timestamped /home/deploy/tcp-erp-release-* directory, rebuilds the tcp-erp-real compose project on the server, then runs smoke checks through port 3010."
       },
       "reverse_proxy": {
-        "type": "host-nginx",
-        "upstreams": []
+        "type": "container-nginx",
+        "public_port": 3010,
+        "upstreams": [
+          {
+            "path": "/api/core/",
+            "service": "tcp-core-api",
+            "port": 3003
+          },
+          {
+            "path": "/api/quote/",
+            "service": "tcp-quote-api",
+            "port": 3004
+          },
+          {
+            "path": "/api/production/",
+            "service": "tcp-production-api",
+            "port": 3005
+          },
+          {
+            "path": "/api/delivery-finance/",
+            "service": "tcp-delivery-finance-api",
+            "port": 3006
+          },
+          {
+            "path": "/api/platform/",
+            "service": "tcp-platform-api",
+            "port": 3007
+          }
+        ]
       },
-      "containers": []
+      "containers": [
+        "tcp-erp-real-tcp-core-api-1",
+        "tcp-erp-real-tcp-quote-api-1",
+        "tcp-erp-real-tcp-production-api-1",
+        "tcp-erp-real-tcp-delivery-finance-api-1",
+        "tcp-erp-real-tcp-platform-api-1",
+        "tcp-erp-real-tcp-erp-admin-real-1"
+      ]
     }
   },
   "relationships": [

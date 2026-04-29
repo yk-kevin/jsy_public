@@ -1,7 +1,8 @@
 import { ArrowRightOutlined, FileSearchOutlined, PlusOutlined } from '@ant-design/icons';
 import type { DashboardData } from '@tcp/api-client';
+import type { CaseSummary } from '@tcp/shared';
 import { Button, Card, Empty, Space, Timeline, message } from 'antd';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BusinessFlowOverview } from '../../components/BusinessFlowOverview';
 import { PageHeader } from '../../components/PageHeader';
@@ -12,13 +13,31 @@ import { platformClient } from '../../services/platformClient';
 export function DashboardPage() {
   const navigate = useNavigate();
   const [dashboard, setDashboard] = useState<DashboardData>();
+  const [cases, setCases] = useState<CaseSummary[]>([]);
 
   useEffect(() => {
     void platformClient
       .getDashboard()
       .then(setDashboard)
       .catch((caught) => message.error(caught instanceof Error ? caught.message : 'ダッシュボード取得に失敗しました'));
+    void platformClient
+      .listCases()
+      .then(setCases)
+      .catch((caught) => message.error(caught instanceof Error ? caught.message : '進行中案件の取得に失敗しました'));
   }, []);
+
+  const inProgressCases = useMemo(
+    () => cases.filter((item) => !['COMPLETED', 'LOST_OR_CANCELLED'].includes(String(item.status))),
+    [cases]
+  );
+  const kpiStatusGroup: Record<string, string> = {
+    進行中案件: 'inProgress',
+    概算待ち: 'estimatePending',
+    校正中: 'proofing',
+    最終見積待ち: 'finalEstimatePending',
+    顧客発注書未受領: 'customerOrderPending',
+    売上データ未取込: 'salesDataPending'
+  };
 
   return (
     <div className="page">
@@ -29,10 +48,21 @@ export function DashboardPage() {
       />
 
       <div className="kpi-grid">
-        {(dashboard?.kpis ?? []).map((item) => <KpiCard key={item.title} title={item.title} value={item.value} suffix="件" />)}
+        {(dashboard?.kpis ?? []).map((item) => {
+          const statusGroup = kpiStatusGroup[item.title];
+          return (
+            <KpiCard
+              key={item.title}
+              title={item.title}
+              value={item.value}
+              suffix="件"
+              onClick={statusGroup ? () => navigate(`/estimates?statusGroup=${statusGroup}`) : undefined}
+            />
+          );
+        })}
       </div>
 
-      <BusinessFlowOverview />
+      <BusinessFlowOverview cases={inProgressCases} />
 
       <div className="two-column">
         <div className="page">
@@ -64,9 +94,8 @@ export function DashboardPage() {
           </Card>
           <Card className="qf-card" title="クイックアクション">
             <Space wrap>
-              <Button>案件作成</Button>
               <Button>校正依頼</Button>
-              <Button>売上取込</Button>
+              <Button>売上データ出力</Button>
             </Space>
           </Card>
         </div>
