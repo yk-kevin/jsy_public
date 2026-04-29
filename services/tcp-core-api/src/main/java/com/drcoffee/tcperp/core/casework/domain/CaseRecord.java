@@ -3,6 +3,7 @@ package com.drcoffee.tcperp.core.casework.domain;
 import com.drcoffee.tcperp.common.domain.CaseStatus;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 
 public record CaseRecord(
     long caseId,
@@ -16,6 +17,8 @@ public record CaseRecord(
     String productName,
     String productCategory,
     Integer expectedQuantity,
+    List<Integer> expectedQuantityCandidates,
+    Integer styleCount,
     LocalDate expectedDeliveryDate,
     LocalDate expectedDeliveryStartDate,
     LocalDate expectedDeliveryEndDate,

@@ -182,9 +182,10 @@ public class JdbcQuoteRepository {
     List<QuoteDocument> records =
         jdbcTemplate.query(
             """
-            select quote_document_id, case_id, cost_calc_id, customer_name, product_name,
+            select quote_document_id, case_id, quote_version_id, cost_calc_id, customer_name, product_name,
                    spec_summary, quantity, unit_price, total_amount, status, confirmation_token,
-                   remark, created_at
+                   remark, source_grid_workbook_id, source_grid_sheet_name,
+                   source_grid_template_version_id, created_at
             from quote_documents
             where quote_document_id = ?
             """,
@@ -196,12 +197,20 @@ public class JdbcQuoteRepository {
     return records.getFirst();
   }
 
+  public void updateCaseStatus(long caseId, String status) {
+    jdbcTemplate.update(
+        "update core_cases set status = ?, updated_at = current_timestamp where case_id = ?",
+        status,
+        caseId);
+  }
+
   public List<QuoteDocument> listQuoteDocumentsByCase(long caseId) {
     return jdbcTemplate.query(
         """
-        select quote_document_id, case_id, cost_calc_id, customer_name, product_name,
+        select quote_document_id, case_id, quote_version_id, cost_calc_id, customer_name, product_name,
                spec_summary, quantity, unit_price, total_amount, status, confirmation_token,
-               remark, created_at
+               remark, source_grid_workbook_id, source_grid_sheet_name,
+               source_grid_template_version_id, created_at
         from quote_documents
         where case_id = ?
         order by quote_document_id desc
@@ -308,6 +317,7 @@ public class JdbcQuoteRepository {
     return new QuoteDocument(
         rs.getLong("quote_document_id"),
         rs.getLong("case_id"),
+        nullableLong(rs, "quote_version_id"),
         rs.getLong("cost_calc_id"),
         rs.getString("customer_name"),
         rs.getString("product_name"),
@@ -318,6 +328,9 @@ public class JdbcQuoteRepository {
         QuoteStatus.valueOf(rs.getString("status")),
         rs.getString("confirmation_token"),
         rs.getString("remark"),
+        nullableLong(rs, "source_grid_workbook_id"),
+        rs.getString("source_grid_sheet_name"),
+        nullableLong(rs, "source_grid_template_version_id"),
         instant(rs, "created_at"));
   }
 

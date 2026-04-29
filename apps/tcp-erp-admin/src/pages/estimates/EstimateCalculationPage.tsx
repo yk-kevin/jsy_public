@@ -1,16 +1,15 @@
 import {
   CheckCircleOutlined,
   CopyOutlined,
-  DownloadOutlined,
   FileExcelOutlined,
   FilePdfOutlined,
+  FileSearchOutlined,
   SaveOutlined,
-  SendOutlined,
-  UploadOutlined
+  SyncOutlined
 } from '@ant-design/icons';
-import type { CaseCostWorkbook, CostRow, CostSheet, CostTemplate, EstimateDetail, GridCell, GridRow, GridTemplate, GridWorkbook, QuoteDocumentDraft, QuoteVersion } from '@tcp/api-client';
-import type { MenuProps, TableColumnsType, UploadProps } from 'antd';
-import { Alert, Button, Card, Collapse, Descriptions, Dropdown, Empty, Input, Modal, Select, Space, Spin, Table, Tabs, Tag, Upload, message } from 'antd';
+import type { CaseCostWorkbook, CostRow, CostSheet, EstimateDetail, GridCell, GridRow, GridSheet, GridTemplate, GridWorkbook, QuoteDocumentDraft, QuoteVersion } from '@tcp/api-client';
+import type { MenuProps, TableColumnsType } from 'antd';
+import { Alert, Button, Card, Collapse, Descriptions, Dropdown, Empty, Input, Modal, Select, Space, Spin, Table, Tabs, Tag, message } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { can, currentUser, roleOf } from '../../auth/permissions';
@@ -33,21 +32,13 @@ const decimalYenFormatter = new Intl.NumberFormat('ja-JP', {
 type LoadingAction =
   | 'load'
   | 'draft'
-  | 'quote'
-  | 'upload'
-  | 'template'
-  | 'export'
+  | 'syncRules'
   | 'sheetSave'
   | 'sheetExport'
   | 'copy'
-  | 'pdf'
-  | 'send'
-  | 'feedback'
-  | 'proof'
   | 'grid'
   | 'gridSave'
   | 'gridTemplate'
-  | 'gridQuote'
   | 'round';
 
 type EditableCostRowField = keyof Pick<CostRow, 'orderQuantity' | 'unitCost' | 'part' | 'material' | 'size' | 'printColor' | 'process' | 'supplier' | 'note'>;
@@ -74,6 +65,12 @@ function statusColor(status?: string) {
   if (status === '確認待ち') {
     return 'warning';
   }
+  if (status === '編集中') {
+    return 'warning';
+  }
+  if (status === '未計算') {
+    return 'default';
+  }
   return 'processing';
 }
 
@@ -81,13 +78,69 @@ function rowText(value: string | undefined) {
   return value ?? '';
 }
 
+function defaultGridSheetName(workbook: GridWorkbook, sourceSheetName?: string) {
+  if (sourceSheetName && workbook.sheets.some((sheet) => sheet.sheetName === sourceSheetName)) {
+    return sourceSheetName;
+  }
+  return workbook.sheets.find((sheet) => sheet.sheetRole === 'cost_quantity')?.sheetName ?? workbook.sheets[0]?.sheetName;
+}
+
+function isCostQuantitySheet(sheet?: GridSheet) {
+  return sheet?.sheetRole === 'cost_quantity';
+}
+
+function formatQuoteVersionNo(versionNo?: string) {
+  return versionNo ? versionNo.toUpperCase() : '—';
+}
+
+function templateStatusLabel(status?: string) {
+  if (status === 'PUBLISHED') return '公開中';
+  if (status === 'DRAFT') return '草稿';
+  return displayValue(status);
+}
+
+function gridTemplateOptionLabel(template: GridTemplate) {
+  const templateVersionNo = template.versionNo ? template.versionNo.replace(/^v/i, '') : '—';
+  return `${template.templateName}（テンプレート版 ${templateVersionNo} / ${templateStatusLabel(template.status)}）`;
+}
+
+function quantitySheetLabel(sheetName?: string) {
+  if (!sheetName) return '—';
+  const quantity = Number(sheetName);
+  return Number.isFinite(quantity) ? numberFormatter.format(quantity) : sheetName;
+}
+
+function gridSheetDisplayName(sheet?: GridSheet, fallbackSheetName?: string) {
+  const sheetName = sheet?.sheetName ?? fallbackSheetName;
+  if (sheet?.sheetRole === 'cost_quantity') {
+    return `数量 ${quantitySheetLabel(sheetName)}`;
+  }
+  if (sheet?.sheetRole === 'helper_calculator') {
+    return sheetName ? `補助計算（${sheetName}）` : '補助計算';
+  }
+  if (sheet?.sheetRole === 'quote') {
+    return '御見積書';
+  }
+  return displayValue(sheetName);
+}
+
+function gridRuleLabel(sheet?: GridSheet) {
+  if (sheet?.sheetRole === 'cost_quantity') return '原価計算ルール';
+  if (sheet?.sheetRole === 'helper_calculator') return '補助計算ルール';
+  if (sheet?.sheetRole === 'quote') return '御見積書出力';
+  return '—';
+}
+
+function quotePreviewRoute(caseNo: string | undefined, quoteVersionId?: number) {
+  const query = quoteVersionId ? `?quoteVersionId=${quoteVersionId}` : '';
+  return `/estimates/${caseNo ?? ''}/quote-preview${query}`;
+}
+
 export function EstimateCalculationPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [caseId, setCaseId] = useState<number>();
   const [detail, setDetail] = useState<EstimateDetail>();
-  const [templates, setTemplates] = useState<CostTemplate[]>([]);
-  const [selectedTemplateId, setSelectedTemplateId] = useState<number>();
   const [workbook, setWorkbook] = useState<CaseCostWorkbook>();
   const [gridTemplates, setGridTemplates] = useState<GridTemplate[]>([]);
   const [quoteVersions, setQuoteVersions] = useState<QuoteVersion[]>([]);
@@ -100,10 +153,8 @@ export function EstimateCalculationPage() {
   const [gridCellDraft, setGridCellDraft] = useState<{ rawValue?: string; formulaText?: string }>({});
   const [saveGridTemplateOpen, setSaveGridTemplateOpen] = useState(false);
   const [gridTemplateNameDraft, setGridTemplateNameDraft] = useState('');
-  const [parsedExcel, setParsedExcel] = useState(false);
   const [activeSheetKeys, setActiveSheetKeys] = useState<string[]>([]);
   const [invalidCells, setInvalidCells] = useState<Record<string, boolean>>({});
-  const [feedbackResult, setFeedbackResult] = useState('承認待ち');
   const [loadingAction, setLoadingAction] = useState<LoadingAction>();
   const [error, setError] = useState('');
   const [workbookNotice, setWorkbookNotice] = useState('');
@@ -114,12 +165,20 @@ export function EstimateCalculationPage() {
   const canViewCosts = can('viewSensitiveCosts', user);
   const hasInvalidCell = Object.values(invalidCells).some(Boolean);
   const sheets = workbook?.sheets ?? [];
-  const recommendedSheet = sheets.find((sheet) => sheet.recommended) ?? sheets[0];
-  const currentQuoteDocument = detail?.quoteDocuments[0];
   const selectedQuoteVersion = quoteVersions.find((version) => version.quoteVersionId === activeQuoteVersionId) ?? detail?.currentVersion;
   const selectedGridTemplate = gridTemplates.find((template) => template.templateVersionId === gridWorkbook?.templateVersionId);
+  const selectedGridTemplateForCreation = gridTemplates.find((template) => template.templateVersionId === selectedGridTemplateId);
   const latestVersionDocument = detail?.quoteDocuments.find((document) => document.quoteVersionId === activeQuoteVersionId);
-  const quoteDraftOnSelectedRound = quoteDraft?.quoteVersionId === activeQuoteVersionId;
+  const selectedGridSheet = gridWorkbook?.sheets.find((sheet) => sheet.sheetName === selectedGridSheetName);
+
+  const applyCostWorkbookState = (next: CaseCostWorkbook, preferredOpenKeys = activeSheetKeys) => {
+    setWorkbook(next);
+    setWorkbookNotice('');
+    const availableKeys = new Set(next.sheets.map((sheet) => String(sheet.id)));
+    const stillOpen = preferredOpenKeys.filter((key) => availableKeys.has(key));
+    const defaultSheet = next.sheets.find((sheet) => sheet.recommended) ?? next.sheets[0];
+    setActiveSheetKeys(stillOpen.length ? stillOpen : defaultSheet ? [String(defaultSheet.id)] : []);
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -133,9 +192,8 @@ export function EstimateCalculationPage() {
       setWorkbookNotice('');
       try {
         const caseRecord = await platformClient.getCaseByNo(id);
-        const [loadedDetail, templateOptions, gridTemplateOptions, loadedQuoteVersions, loadedQuoteDraft] = await Promise.all([
+        const [loadedDetail, gridTemplateOptions, loadedQuoteVersions, loadedQuoteDraft] = await Promise.all([
           platformClient.getEstimateDetail(caseRecord.caseId),
-          platformClient.listCostTemplates(),
           platformClient.listCostGridTemplates(),
           platformClient.listQuoteVersions(caseRecord.caseId),
           platformClient.getQuoteDocumentDraft(caseRecord.caseId)
@@ -145,12 +203,9 @@ export function EstimateCalculationPage() {
         }
         setCaseId(caseRecord.caseId);
         setDetail(loadedDetail);
-        setTemplates(templateOptions);
         setGridTemplates(gridTemplateOptions);
         setQuoteVersions(loadedQuoteVersions);
         setQuoteDraft(loadedQuoteDraft);
-        const defaultTemplate = templateOptions.find((template) => template.isDefault) ?? templateOptions[0];
-        setSelectedTemplateId((current) => current ?? defaultTemplate?.id);
         const defaultGridTemplate = gridTemplateOptions.find((template) => template.status === 'PUBLISHED') ?? gridTemplateOptions[0];
         setSelectedGridTemplateId((current) => current ?? defaultGridTemplate?.templateVersionId);
         const currentQuoteVersion = loadedQuoteVersions.find((version) => version.status === '現行') ?? loadedQuoteVersions[0] ?? loadedDetail.currentVersion;
@@ -160,7 +215,7 @@ export function EstimateCalculationPage() {
             const loadedGridWorkbook = await platformClient.getGridWorkbookByVersion(caseRecord.caseId, currentQuoteVersion.quoteVersionId);
             if (mounted) {
               setGridWorkbook(loadedGridWorkbook);
-              setSelectedGridSheetName(loadedGridWorkbook.sheets[0]?.sheetName);
+              setSelectedGridSheetName(defaultGridSheetName(loadedGridWorkbook, loadedQuoteDraft.sourceGridSheetName));
               setSelectedGridCell(undefined);
               setGridCellDraft({});
             }
@@ -176,19 +231,23 @@ export function EstimateCalculationPage() {
 
         try {
           const loadedWorkbook = await platformClient.getCaseCostWorkbook(caseRecord.caseId);
+          let nextWorkbook = loadedWorkbook;
+          if (canViewCosts && loadedWorkbook.sheets.some((sheet) => sheet.status === '未計算')) {
+            try {
+              nextWorkbook = await platformClient.recalculateCaseCostWorkbook(loadedWorkbook.id, { templateId: loadedWorkbook.templateId });
+            } catch {
+              nextWorkbook = loadedWorkbook;
+            }
+          }
           if (!mounted) {
             return;
           }
-          setWorkbook(loadedWorkbook);
-          setParsedExcel(loadedWorkbook.status === 'parsed' || loadedWorkbook.status === 'saved');
-          const defaultSheet = loadedWorkbook.sheets.find((sheet) => sheet.recommended) ?? loadedWorkbook.sheets[0];
-          setActiveSheetKeys(defaultSheet ? [String(defaultSheet.id)] : []);
+          applyCostWorkbookState(nextWorkbook, []);
         } catch (caught) {
           if (!mounted) {
             return;
           }
           setWorkbook(undefined);
-          setParsedExcel(false);
           setActiveSheetKeys([]);
           setWorkbookNotice(caught instanceof Error ? caught.message : '原価計算データがまだ作成されていません。');
         }
@@ -201,7 +260,6 @@ export function EstimateCalculationPage() {
         setDetail(undefined);
         setWorkbook(undefined);
         setQuoteDraft(undefined);
-        setTemplates([]);
         setActiveSheetKeys([]);
       } finally {
         if (mounted) {
@@ -236,12 +294,21 @@ export function EstimateCalculationPage() {
     setGridCellDraft({});
     setLoadingAction('grid');
     try {
-      const next = await platformClient.getGridWorkbookByVersion(caseId, versionId);
+      const [next, nextDraft] = await Promise.all([
+        platformClient.getGridWorkbookByVersion(caseId, versionId),
+        platformClient.getQuoteDocumentDraftByVersion(caseId, versionId)
+      ]);
       setGridWorkbook(next);
-      setSelectedGridSheetName(next.sheets[0]?.sheetName);
+      setQuoteDraft(nextDraft);
+      setSelectedGridSheetName(defaultGridSheetName(next, nextDraft.sourceGridSheetName));
     } catch {
       setGridWorkbook(undefined);
       setSelectedGridSheetName(undefined);
+      try {
+        setQuoteDraft(await platformClient.getQuoteDocumentDraftByVersion(caseId, versionId));
+      } catch {
+        setQuoteDraft(undefined);
+      }
     } finally {
       setLoadingAction(undefined);
     }
@@ -256,9 +323,13 @@ export function EstimateCalculationPage() {
         }
         const created = await platformClient.createGridWorkbook(caseId, activeQuoteVersionId, { templateVersionId: selectedGridTemplateId });
         setGridWorkbook(created);
-        setSelectedGridSheetName(created.sheets[0]?.sheetName);
+        setSelectedGridSheetName(defaultGridSheetName(created, quoteDraft?.sourceGridSheetName));
         setSelectedGridCell(undefined);
         setGridCellDraft({});
+        if (workbook && canViewCosts) {
+          const nextWorkbook = await platformClient.recalculateCaseCostWorkbook(workbook.id, { templateId: workbook.templateId });
+          applyCostWorkbookState(nextWorkbook);
+        }
       },
       '計算グリッドを作成しました',
       '計算グリッドの作成に失敗しました'
@@ -280,7 +351,7 @@ export function EstimateCalculationPage() {
         setQuoteVersions(versions);
         await loadGridWorkbookForVersion(created.quoteVersionId);
         setDetail(await platformClient.getEstimateDetail(caseId));
-        setQuoteDraft(await platformClient.getQuoteDocumentDraft(caseId));
+        setQuoteDraft(await platformClient.getQuoteDocumentDraftByVersion(caseId, created.quoteVersionId));
       },
       '新しい見積ラウンドを作成しました',
       '見積ラウンドの作成に失敗しました'
@@ -351,24 +422,6 @@ export function EstimateCalculationPage() {
     );
   };
 
-  const generateGridQuoteDocument = async () => {
-    await runAction(
-      'gridQuote',
-      async () => {
-        if (!gridWorkbook || !selectedGridSheetName) {
-          throw new Error('見積に使う数量シートが選択されていません。');
-        }
-        await platformClient.generateQuoteDocumentFromGridWorkbook(gridWorkbook.id, { sheetName: selectedGridSheetName });
-        if (caseId) {
-          setDetail(await platformClient.getEstimateDetail(caseId));
-          setQuoteDraft(await platformClient.getQuoteDocumentDraft(caseId));
-        }
-      },
-      'Gridから概算見積書を生成しました',
-      'Grid概算見積書の生成に失敗しました'
-    );
-  };
-
   const requireWorkbook = () => {
     if (!workbook) {
       throw new Error('原価計算データがありません。');
@@ -388,65 +441,27 @@ export function EstimateCalculationPage() {
     );
   };
 
-  const generateEstimateQuote = async () => {
+  const exportWorkbook = async (sheetId: number) => {
     await runAction(
-      'quote',
-      async () => {
-        const current = requireWorkbook();
-        if (!caseId) {
-          throw new Error('案件IDが取得できません。');
-        }
-        await platformClient.generateEstimateQuoteFromWorkbook(current.id, { caseId, sheetId: recommendedSheet?.id });
-      },
-      '概算見積書を生成しました',
-      '概算見積書の生成に失敗しました'
-    );
-  };
-
-  const uploadProps: UploadProps = {
-    accept: '.xlsx',
-    showUploadList: false,
-    beforeUpload: (file) => {
-      void runAction(
-        'upload',
-        async () => {
-          if (!caseId) {
-            throw new Error('案件IDが取得できません。');
-          }
-          const uploaded = await platformClient.uploadCostExcel(caseId, file, selectedTemplateId);
-          setWorkbook(uploaded);
-          setParsedExcel(true);
-          setWorkbookNotice('');
-          const defaultSheet = uploaded.sheets.find((sheet) => sheet.recommended) ?? uploaded.sheets[0];
-          setActiveSheetKeys(defaultSheet ? [String(defaultSheet.id)] : []);
-        },
-        'Excelを解析しました',
-        'Excelアップロードに失敗しました'
-      );
-      return false;
-    }
-  };
-
-  const saveTemplate = async () => {
-    await runAction(
-      'template',
-      async () => {
-        const saved = await platformClient.saveAsCostTemplate(requireWorkbook().id);
-        setTemplates((current) => [...current.filter((item) => item.id !== saved.id), saved]);
-      },
-      'テンプレートとして保存しました',
-      'テンプレート保存に失敗しました'
-    );
-  };
-
-  const exportWorkbook = async (sheetId?: number) => {
-    await runAction(
-      sheetId ? 'sheetExport' : 'export',
+      'sheetExport',
       async () => {
         await platformClient.exportCaseCostExcel(requireWorkbook().id, sheetId);
       },
       'Excelを出力しました',
       'Excel出力に失敗しました'
+    );
+  };
+
+  const syncCostRules = async () => {
+    await runAction(
+      'syncRules',
+      async () => {
+        const current = requireWorkbook();
+        const next = await platformClient.recalculateCaseCostWorkbook(current.id, { templateId: current.templateId });
+        applyCostWorkbookState(next);
+      },
+      '計算ルールを同期しました',
+      '計算ルールの同期に失敗しました'
     );
   };
 
@@ -489,40 +504,6 @@ export function EstimateCalculationPage() {
       },
       '他の数量からコピーしました',
       '数量シートのコピーに失敗しました'
-    );
-  };
-
-  const registerFeedback = async () => {
-    await runAction(
-      'feedback',
-      async () => {
-        if (!caseId) {
-          throw new Error('案件IDが取得できません。');
-        }
-        const next = await platformClient.registerQuoteFeedback({
-          caseId,
-          quoteDocumentId: currentQuoteDocument?.quoteDocumentId,
-          decision: 'CONFIRMED'
-        });
-        setDetail(next);
-        setFeedbackResult('承認');
-      },
-      'フィードバックを登録しました',
-      'フィードバック登録に失敗しました'
-    );
-  };
-
-  const goToProof = async () => {
-    await runAction(
-      'proof',
-      async () => {
-        if (feedbackResult !== '承認') {
-          throw new Error('承認登録後に校正依頼へ進むことができます。');
-        }
-        navigate('/proofs');
-      },
-      '校正依頼一覧へ移動しました',
-      '校正依頼へ移動できませんでした'
     );
   };
 
@@ -671,11 +652,10 @@ export function EstimateCalculationPage() {
             <Button
               type="primary"
               icon={<FilePdfOutlined />}
-              loading={loadingAction === 'quote'}
-              disabled={Boolean(loadingAction) || hasInvalidCell || !workbook}
-              onClick={() => void generateEstimateQuote()}
+              disabled={Boolean(loadingAction) || hasInvalidCell || !activeQuoteVersionId}
+              onClick={() => navigate(quotePreviewRoute(id, activeQuoteVersionId))}
             >
-              概算見積書を生成
+              概算見積書生成設定へ
             </Button>
           </Space>
         }
@@ -686,61 +666,79 @@ export function EstimateCalculationPage() {
       <Spin spinning={loadingAction === 'load'}>
         {detail ? <CaseOverview detail={detail} /> : !error ? <Empty description="案件データがありません" /> : null}
 
-        <Card className="qf-card grid-workbook-card" title="Excelテンプレート計算グリッド">
+        <Card
+          className="qf-card grid-workbook-card"
+          title={
+            <Space size={8} className="grid-workbook-title" wrap>
+              <span>原価計算</span>
+              {selectedQuoteVersion?.versionNo ? <Tag color="blue">{formatQuoteVersionNo(selectedQuoteVersion.versionNo)}</Tag> : null}
+            </Space>
+          }
+        >
           <div className="cost-template-bar">
             <Space wrap>
+              <span className="field-label">使用テンプレート</span>
               <Select
                 className="cost-template-select"
                 value={selectedGridTemplateId}
-                placeholder="Gridテンプレートを選択"
+                placeholder="使用テンプレートを選択"
                 options={gridTemplates.map((template) => ({
                   value: template.templateVersionId,
-                  label: `${template.templateName} / ${template.versionNo} / ${template.status}`
+                  label: gridTemplateOptionLabel(template)
                 }))}
                 onChange={setSelectedGridTemplateId}
-                notFoundContent="Gridテンプレートがありません"
+                notFoundContent="使用できるテンプレートがありません"
               />
               <Button loading={loadingAction === 'grid'} disabled={!caseId || !activeQuoteVersionId || !selectedGridTemplateId || Boolean(gridWorkbook)} onClick={() => void createGridWorkbook()}>
-                テンプレートから作成
+                この版の計算表を作成
               </Button>
               <Button loading={loadingAction === 'round'} disabled={!caseId || Boolean(loadingAction)} onClick={() => void createQuoteRound()}>
-                新しい見積ラウンド
+                顧客修正版を作成
               </Button>
               <Button loading={loadingAction === 'gridTemplate'} disabled={!gridWorkbook || gridWorkbook.readonly || Boolean(loadingAction)} onClick={openSaveGridTemplateModal}>
-                テンプレート草稿として保存
+                計算表をテンプレート化
               </Button>
-              <Button type="primary" loading={loadingAction === 'gridQuote'} disabled={!gridWorkbook || gridWorkbook.readonly || Boolean(loadingAction)} onClick={() => void generateGridQuoteDocument()}>
-                Gridから概算見積書を生成
+              <Button
+                type="primary"
+                icon={<FileSearchOutlined />}
+                disabled={!activeQuoteVersionId}
+                onClick={() => navigate(quotePreviewRoute(id, activeQuoteVersionId))}
+              >
+                見積書生成設定へ
               </Button>
             </Space>
           </div>
           {quoteVersions.length ? (
-            <Tabs
-              className="quote-round-tabs"
-              activeKey={activeQuoteVersionId ? String(activeQuoteVersionId) : undefined}
-              items={quoteVersions.map((version) => ({
-                key: String(version.quoteVersionId),
-                label: (
-                  <Space size={6}>
-                    <span>{version.versionNo}</span>
-                    <Tag color={version.status === '現行' ? 'blue' : 'default'}>{version.status}</Tag>
-                  </Space>
-                )
-              }))}
-              onChange={(key) => void loadGridWorkbookForVersion(Number(key))}
-            />
+            <div className="quote-version-switcher">
+              <span className="field-label">原価計算版</span>
+              <Tabs
+                className="quote-round-tabs"
+                activeKey={activeQuoteVersionId ? String(activeQuoteVersionId) : undefined}
+                items={quoteVersions.map((version) => ({
+                  key: String(version.quoteVersionId),
+                  label: (
+                    <Space size={6}>
+                      <span>{formatQuoteVersionNo(version.versionNo)}</span>
+                      <Tag color={version.status === '現行' ? 'blue' : 'default'}>{version.status}</Tag>
+                    </Space>
+                  )
+                }))}
+                onChange={(key) => void loadGridWorkbookForVersion(Number(key))}
+              />
+            </div>
           ) : (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="見積ラウンドがありません" />
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="原価計算版がありません" />
           )}
           <QuoteRoundBindingSummary
             version={selectedQuoteVersion}
             workbook={gridWorkbook}
-            templateName={selectedGridTemplate?.templateName}
-            quoteDraft={quoteDraft}
-            quoteDraftOnSelectedRound={quoteDraftOnSelectedRound}
+            templateName={selectedGridTemplate?.templateName ?? selectedGridTemplateForCreation?.templateName}
             latestDocument={latestVersionDocument}
-            selectedSheetName={selectedGridSheetName}
+            selectedSheet={selectedGridSheet}
           />
+          {gridWorkbook && selectedGridSheet?.sheetRole === 'helper_calculator' ? (
+            <Alert showIcon type="info" title="補助計算ルールは計算補助用です。御見積書を生成するときは原価計算ルールを選択してください。" />
+          ) : null}
           <Spin spinning={loadingAction === 'grid' || loadingAction === 'gridSave'}>
             {gridWorkbook ? (
               <GridWorkbookPanel
@@ -759,7 +757,7 @@ export function EstimateCalculationPage() {
                 onSaveCell={() => void saveGridCell()}
               />
             ) : (
-              <Alert showIcon type="info" title="この見積ラウンドには計算グリッドがありません。" description="テンプレートを選択して作成してください。" />
+              <Alert showIcon type="info" title="この原価計算版には計算表がありません。" description="使用テンプレートを選択して作成してください。" />
             )}
           </Spin>
         </Card>
@@ -782,37 +780,17 @@ export function EstimateCalculationPage() {
           <Input value={gridTemplateNameDraft} placeholder="テンプレート名" onChange={(event) => setGridTemplateNameDraft(event.target.value)} />
         </Modal>
 
-        <Card className="qf-card" title="原価計算テンプレート">
-          <div className="cost-template-bar">
-            <Select
-              className="cost-template-select"
-              value={selectedTemplateId}
-              loading={loadingAction === 'load'}
-              placeholder="テンプレートを選択"
-              options={templates.map((template) => ({ value: template.id, label: template.name }))}
-              onChange={setSelectedTemplateId}
-              notFoundContent="テンプレートがありません"
-            />
-            <Space wrap>
-              <Upload {...uploadProps}>
-                <Button icon={<UploadOutlined />} loading={loadingAction === 'upload'} disabled={Boolean(loadingAction) || !caseId}>
-                  Excelアップロード
-                </Button>
-              </Upload>
-              <Button icon={<SaveOutlined />} loading={loadingAction === 'template'} disabled={Boolean(loadingAction) || !workbook} onClick={() => void saveTemplate()}>
-                テンプレート保存
+        <Card
+          className="qf-card quantity-workbench-card"
+          title="数量別原価計算"
+          extra={
+            canViewCosts ? (
+              <Button icon={<SyncOutlined />} loading={loadingAction === 'syncRules'} disabled={Boolean(loadingAction) || hasInvalidCell || !workbook} onClick={() => void syncCostRules()}>
+                計算ルールを同期
               </Button>
-              <Button icon={<DownloadOutlined />} loading={loadingAction === 'export'} disabled={Boolean(loadingAction) || !workbook} onClick={() => void exportWorkbook()}>
-                Excel出力
-              </Button>
-              <Tag color={parsedExcel ? 'success' : 'default'} icon={parsedExcel ? <CheckCircleOutlined /> : undefined}>
-                {parsedExcel ? 'Excel解析済み' : '未解析'}
-              </Tag>
-            </Space>
-          </div>
-        </Card>
-
-        <Card className="qf-card quantity-workbench-card" title="数量別原価計算">
+            ) : undefined
+          }
+        >
           {workbookNotice && !workbook ? <Alert showIcon type="info" title="原価計算データがありません" description={workbookNotice} /> : null}
           {sheets.length > 0 ? (
             <Collapse activeKey={activeSheetKeys} onChange={(keys) => setActiveSheetKeys(Array.isArray(keys) ? keys.map(String) : [String(keys)])} items={quantityItems} />
@@ -821,45 +799,6 @@ export function EstimateCalculationPage() {
           )}
         </Card>
 
-        {recommendedSheet ? (
-          <div className="customer-area-grid">
-            <Card className="qf-card" title="顧客提出用プレビュー">
-              <p className="muted">ここには顧客に表示できる内容のみを表示します。</p>
-              <Descriptions column={1} size="small">
-                <Descriptions.Item label="商品名">{displayValue(detail?.caseBrief.productName)}</Descriptions.Item>
-                <Descriptions.Item label="推奨数量">{numberFormatter.format(recommendedSheet.quantity)}</Descriptions.Item>
-                <Descriptions.Item label="単価">{yenFormatter.format(recommendedSheet.summary.unitPrice)}</Descriptions.Item>
-                <Descriptions.Item label="合計">{yenFormatter.format(recommendedSheet.summary.salesTotal)}</Descriptions.Item>
-                <Descriptions.Item label="見積有効期限">—</Descriptions.Item>
-              </Descriptions>
-              <Space className="customer-card-actions">
-                <Button icon={<FilePdfOutlined />} loading={loadingAction === 'pdf'} disabled={Boolean(loadingAction)} onClick={() => message.info('PDF出力は概算見積書生成画面で実行してください。')}>
-                  PDF出力
-                </Button>
-                <Button type="primary" icon={<SendOutlined />} loading={loadingAction === 'send'} disabled={Boolean(loadingAction)} onClick={() => message.info('顧客送信は概算見積書生成画面で実行してください。')}>
-                  顧客へ送信
-                </Button>
-              </Space>
-            </Card>
-
-            <Card className="qf-card" title="顧客フィードバック">
-              <Descriptions column={1} size="small">
-                <Descriptions.Item label="フィードバック結果">
-                  <Tag color={feedbackResult === '承認' ? 'success' : 'default'}>{feedbackResult}</Tag>
-                </Descriptions.Item>
-              </Descriptions>
-              <Alert showIcon type="info" title="承認登録後に「校正依頼へ進む」が有効になります。" />
-              <Space className="customer-card-actions">
-                <Button loading={loadingAction === 'feedback'} disabled={Boolean(loadingAction) || !caseId} onClick={() => void registerFeedback()}>
-                  フィードバックを登録
-                </Button>
-                <Button type="primary" loading={loadingAction === 'proof'} disabled={feedbackResult !== '承認' || Boolean(loadingAction)} onClick={() => void goToProof()}>
-                  校正依頼へ進む
-                </Button>
-              </Space>
-            </Card>
-          </div>
-        ) : null}
       </Spin>
     </div>
   );
@@ -869,47 +808,43 @@ function QuoteRoundBindingSummary({
   version,
   workbook,
   templateName,
-  quoteDraft,
-  quoteDraftOnSelectedRound,
   latestDocument,
-  selectedSheetName
+  selectedSheet
 }: {
   version?: QuoteVersion;
   workbook?: GridWorkbook;
   templateName?: string;
-  quoteDraft?: QuoteDocumentDraft;
-  quoteDraftOnSelectedRound: boolean;
   latestDocument?: EstimateDetail['quoteDocuments'][number];
-  selectedSheetName?: string;
+  selectedSheet?: GridSheet;
 }) {
+  const editable = Boolean(workbook && !workbook.readonly);
   return (
     <div className="grid-round-summary">
-      <Descriptions column={4} size="small" bordered>
-        <Descriptions.Item label="見積ラウンド">
+      <Descriptions column={3} size="small" bordered>
+        <Descriptions.Item label="原価計算版">
           <Space size={6}>
-            <span>{displayValue(version?.versionNo)}</span>
-            {version?.status ? <Tag color={version.status === '鐝捐' ? 'blue' : 'default'}>{version.status}</Tag> : null}
+            <span>{formatQuoteVersionNo(version?.versionNo)}</span>
+            {version?.status ? <Tag color={version.status === '現行' ? 'blue' : 'default'}>{version.status}</Tag> : null}
           </Space>
         </Descriptions.Item>
-        <Descriptions.Item label="変更理由">{displayValue(version?.changeSummary)}</Descriptions.Item>
-        <Descriptions.Item label="grid workbook">{workbook ? `#${workbook.id}` : '未作成'}</Descriptions.Item>
-        <Descriptions.Item label="template">{displayValue(templateName ?? (workbook ? `#${workbook.templateVersionId}` : undefined))}</Descriptions.Item>
-        <Descriptions.Item label="quote draft">
-          {quoteDraftOnSelectedRound && quoteDraft ? `#${quoteDraft.id ?? 'transient'} / version ${quoteDraft.quoteVersionId}` : '選択中ラウンドの草稿なし'}
+        <Descriptions.Item label="計算表">{workbook ? '作成済み' : '未作成'}</Descriptions.Item>
+        <Descriptions.Item label="使用テンプレート">{displayValue(templateName)}</Descriptions.Item>
+        <Descriptions.Item label="計算ルール">{gridRuleLabel(selectedSheet)}</Descriptions.Item>
+        <Descriptions.Item label="御見積書">{latestDocument ? '生成済み' : '未生成'}</Descriptions.Item>
+        <Descriptions.Item label="編集状態">{editable ? <Tag color="green">編集可</Tag> : <Tag>参照のみ</Tag>}</Descriptions.Item>
+        <Descriptions.Item label="変更理由" span={3}>
+          {displayValue(version?.changeSummary)}
         </Descriptions.Item>
-        <Descriptions.Item label="quote document">
-          {latestDocument ? `#${latestDocument.quoteDocumentId} / version ${latestDocument.quoteVersionId ?? '-'}` : '未生成'}
-        </Descriptions.Item>
-        <Descriptions.Item label="source sheet">{displayValue(selectedSheetName)}</Descriptions.Item>
-        <Descriptions.Item label="readonly">{workbook?.readonly ? <Tag>history</Tag> : <Tag color="green">editable</Tag>}</Descriptions.Item>
       </Descriptions>
-      {workbook?.readonly ? <Alert showIcon type="warning" title="履歴ラウンドは参照専用です。cell編集、テンプレート草稿保存、見積書生成はできません。" /> : null}
+      {workbook?.readonly ? <Alert showIcon type="warning" title="履歴版は参照専用です。セル編集、テンプレート化、御見積書生成はできません。" /> : null}
     </div>
   );
 }
 
 function CaseOverview({ detail }: { detail: EstimateDetail }) {
-  const quantities = detail.quantityTiers.map((tier) => tier.quantity);
+  const quantities = detail.caseBrief.expectedQuantityCandidates?.length
+    ? detail.caseBrief.expectedQuantityCandidates
+    : detail.quantityTiers.map((tier) => tier.quantity);
   return (
     <Card className="qf-card case-overview-card">
       <div className="case-overview-top">
@@ -924,9 +859,9 @@ function CaseOverview({ detail }: { detail: EstimateDetail }) {
         <Descriptions.Item label="商品" span={2}>
           {displayValue(detail.caseBrief.productName)}
         </Descriptions.Item>
-        <Descriptions.Item label="営業担当">—</Descriptions.Item>
+        <Descriptions.Item label="営業担当">{displayValue(detail.caseBrief.salesUserName)}</Descriptions.Item>
         <Descriptions.Item label="回答期限">{displayValue(detail.caseBrief.expectedDeliveryDate)}</Descriptions.Item>
-        <Descriptions.Item label="柄数">—</Descriptions.Item>
+        <Descriptions.Item label="柄数">{displayValue(detail.caseBrief.styleCount)}</Descriptions.Item>
         <Descriptions.Item label="数量候補" span={2}>
           {quantities.length ? quantities.map((quantity) => numberFormatter.format(quantity)).join(' / ') : '—'}
         </Descriptions.Item>
@@ -990,72 +925,66 @@ function GridWorkbookPanel({
   onChangeDraft: (draft: { rawValue?: string; formulaText?: string }) => void;
   onSaveCell: () => void;
 }) {
-  const selectedSheet = workbook.sheets.find((sheet) => sheet.sheetName === selectedSheetName) ?? workbook.sheets[0];
-  const cellMap = new Map(selectedSheet?.cells.map((cell) => [`${cell.rowKey}:${cell.columnKey}`, cell]) ?? []);
-  const columns: TableColumnsType<GridRow> = [
-    {
-      title: '行',
-      dataIndex: 'label',
-      fixed: 'left',
-      width: 150,
-      render: (_, row) => (
-        <div>
-          <strong>{row.label}</strong>
-          <div className="muted">R{row.rowNo}</div>
-        </div>
-      )
-    },
-    ...(selectedSheet?.columns.map((column) => ({
-      title: (
-        <div>
-          <strong>{column.columnRef}</strong>
-          <div className="muted">{column.label}</div>
-        </div>
-      ),
-      dataIndex: column.columnKey,
-      width: 148,
-      render: (_: unknown, row: GridRow) => {
-        const cell = cellMap.get(`${row.rowKey}:${column.columnKey}`);
-        if (!cell) {
-          return <span className="grid-empty-cell">—</span>;
+  const quantitySheets = workbook.sheets.filter((sheet) => sheet.sheetRole === 'cost_quantity');
+  const helperSheets = workbook.sheets.filter((sheet) => sheet.sheetRole === 'helper_calculator');
+  const selectedWorkbookSheet = workbook.sheets.find((sheet) => sheet.sheetName === selectedSheetName);
+  const selectedQuantitySheet = quantitySheets.find((sheet) => sheet.sheetName === selectedSheetName) ?? quantitySheets[0];
+  const selectedHelperSheet = helperSheets.find((sheet) => sheet.sheetName === selectedSheetName) ?? helperSheets[0];
+  const defaultRuleKey = quantitySheets.length ? 'quantity' : helperSheets.length ? 'helper' : undefined;
+  const activeRuleKey = selectedWorkbookSheet?.sheetRole === 'helper_calculator' && helperSheets.length ? 'helper' : defaultRuleKey;
+
+  const buildColumns = (sheet: GridSheet): TableColumnsType<GridRow> => {
+    const cellMap = new Map(sheet.cells.map((cell) => [`${cell.rowKey}:${cell.columnKey}`, cell]));
+    return [
+      {
+        title: '行',
+        dataIndex: 'label',
+        fixed: 'left',
+        width: 150,
+        render: (_, row) => (
+          <div>
+            <strong>{row.label}</strong>
+            <div className="muted">R{row.rowNo}</div>
+          </div>
+        )
+      },
+      ...sheet.columns.map((column) => ({
+        title: (
+          <div>
+            <strong>{column.columnRef}</strong>
+            <div className="muted">{column.label}</div>
+          </div>
+        ),
+        dataIndex: column.columnKey,
+        width: 148,
+        render: (_: unknown, row: GridRow) => {
+          const cell = cellMap.get(`${row.rowKey}:${column.columnKey}`);
+          if (!cell) {
+            return <span className="grid-empty-cell">—</span>;
+          }
+          const active = selectedCell?.id === cell.id;
+          const display = cell.calculatedValue ?? cell.rawValue ?? '—';
+          return (
+            <button type="button" className={active ? 'grid-cell grid-cell-active' : 'grid-cell'} onClick={() => onSelectCell(cell)}>
+              <span>{display}</span>
+              {cell.formulaText ? <small>fx</small> : null}
+              {cell.errorMessage ? <Tag color="error">ERR</Tag> : null}
+            </button>
+          );
         }
-        const active = selectedCell?.id === cell.id;
-        const display = cell.calculatedValue ?? cell.rawValue ?? '—';
-        return (
-          <button type="button" className={active ? 'grid-cell grid-cell-active' : 'grid-cell'} onClick={() => onSelectCell(cell)}>
-            <span>{display}</span>
-            {cell.formulaText ? <small>fx</small> : null}
-            {cell.errorMessage ? <Tag color="error">ERR</Tag> : null}
-          </button>
-        );
-      }
-    })) ?? [])
-  ];
+      }))
+    ];
+  };
 
-  if (!selectedSheet) {
-    return <Empty description="Grid sheetがありません" />;
-  }
-  const selectedCellCanEdit =
-    Boolean(selectedCell) && !workbook.readonly && selectedCell?.cellRole !== 'fixed';
-
-  return (
-    <div className="grid-workbook-panel">
-      <Tabs
-        activeKey={selectedSheet.sheetName}
-        items={workbook.sheets.map((sheet) => ({
-          key: sheet.sheetName,
-          label: (
-            <Space size={6}>
-              <span>{sheet.sheetName}</span>
-              <Tag>{sheet.sheetRole}</Tag>
-            </Space>
-          )
-        }))}
-        onChange={onSelectSheet}
-      />
-      {workbook.readonly ? <Alert showIcon type="warning" title="この見積ラウンドは履歴のため編集できません。" /> : null}
+  const renderGridSheet = (sheet?: GridSheet) => {
+    if (!sheet) {
+      return <Empty description="Grid sheetがありません" />;
+    }
+    const selectedCellCanEdit = Boolean(selectedCell) && !workbook.readonly && selectedCell?.cellRole !== 'fixed';
+    const scrollX = Math.max(900, sheet.columns.length * 148 + 150);
+    return (
       <div className="grid-workbook-layout">
-        <Table<GridRow> className="excel-like-table grid-workbook-table" rowKey="rowKey" columns={columns} dataSource={selectedSheet.rows} pagination={false} size="small" scroll={{ x: 1500 }} bordered />
+        <Table<GridRow> className="excel-like-table grid-workbook-table" rowKey="rowKey" columns={buildColumns(sheet)} dataSource={sheet.rows} pagination={false} size="small" scroll={{ x: scrollX }} bordered />
         <Card className="grid-cell-editor" size="small" title="セル設定">
           {selectedCell ? (
             <Space direction="vertical" size={12} className="full-width">
@@ -1090,6 +1019,93 @@ function GridWorkbookPanel({
           )}
         </Card>
       </div>
+    );
+  };
+
+  const ruleItems = [
+    quantitySheets.length
+      ? {
+          key: 'quantity',
+          label: '原価計算ルール',
+          children: (
+            <div className="grid-rule-section">
+              <Collapse
+                className="grid-rule-detail-collapse"
+                bordered={false}
+                destroyOnHidden
+                items={[
+                  {
+                    key: 'cost-rule-grid',
+                    label: 'Excel行列を表示',
+                    children: renderGridSheet(selectedQuantitySheet)
+                  }
+                ]}
+              />
+            </div>
+          )
+        }
+      : undefined,
+    helperSheets.length
+      ? {
+          key: 'helper',
+          label: (
+            <Space size={6}>
+              <span>補助計算ルール</span>
+              {helperSheets.length > 1 ? <Tag>{helperSheets.length}シート</Tag> : null}
+            </Space>
+          ),
+          children: (
+            <div className="grid-rule-section">
+              {helperSheets.length > 1 ? (
+                <div className="grid-sheet-switcher">
+                  <span className="field-label">補助シート</span>
+                  <Tabs
+                    size="small"
+                    activeKey={selectedHelperSheet?.sheetName}
+                    items={helperSheets.map((sheet) => ({
+                      key: sheet.sheetName,
+                      label: gridSheetDisplayName(sheet)
+                    }))}
+                    onChange={onSelectSheet}
+                  />
+                </div>
+              ) : null}
+              <Collapse
+                className="grid-rule-detail-collapse"
+                bordered={false}
+                destroyOnHidden
+                items={[
+                  {
+                    key: 'helper-rule-grid',
+                    label: '補助計算の行列を表示',
+                    children: renderGridSheet(selectedHelperSheet)
+                  }
+                ]}
+              />
+            </div>
+          )
+        }
+      : undefined
+  ].filter((item): item is NonNullable<(typeof item)> => Boolean(item));
+
+  if (!ruleItems.length || !activeRuleKey) {
+    return <Empty description="計算ルールがありません" />;
+  }
+
+  return (
+    <div className="grid-workbook-panel">
+      <Tabs
+        className="grid-rule-tabs"
+        activeKey={activeRuleKey}
+        items={ruleItems}
+        onChange={(key) => {
+          const target = key === 'helper' ? selectedHelperSheet : selectedQuantitySheet;
+          if (target) {
+            onSelectSheet(target.sheetName);
+          }
+        }}
+      />
+      {workbook.readonly ? <Alert showIcon type="warning" title="この原価計算版は履歴のため編集できません。" /> : null}
     </div>
   );
 }
@@ -1122,62 +1138,66 @@ function CostSheetPanel({
 
   return (
     <div className="cost-sheet-panel">
-      <div className="cost-sheet-toolbar">
-        <div>
-          <h3>原価計算シート（編集可能）</h3>
-          <p className="muted">前の数量からコピーして調整することができます。</p>
+      <div className="cost-sheet-scroll">
+        <div className="cost-sheet-inner">
+          <div className="cost-sheet-toolbar">
+            <div>
+              <h3>原価計算シート（編集可能）</h3>
+              <p className="muted">前の数量からコピーして調整することができます。</p>
+            </div>
+            <Space className="cost-sheet-actions" wrap>
+              <Button type="primary" icon={<SaveOutlined />} loading={loadingAction === 'sheetSave'} disabled={Boolean(loadingAction) || hasInvalidCell} onClick={() => void onSave(sheet)}>
+                この数量を保存
+              </Button>
+              <Dropdown
+                menu={{
+                  items: copyItems,
+                  onClick: ({ key }) => void onCopy(sheet, Number(key))
+                }}
+              >
+                <Button icon={<CopyOutlined />} loading={loadingAction === 'copy'} disabled={Boolean(loadingAction) || !copyItems.length}>
+                  他の数量からコピー
+                </Button>
+              </Dropdown>
+              <Button icon={<FileExcelOutlined />} loading={loadingAction === 'sheetExport'} disabled={Boolean(loadingAction)} onClick={() => onExport(sheet)}>
+                この数量をExcel出力
+              </Button>
+            </Space>
+          </div>
+
+          <Table<CostRow> className="excel-like-table" rowKey="id" columns={columns} dataSource={sheet.rows} pagination={false} size="small" scroll={{ x: 1520 }} sticky bordered />
+
+          <div className="sheet-info-grid">
+            <Card size="small" title="包装仕様">
+              {sheet.packaging.length ? (
+                <ul className="compact-list">
+                  {sheet.packaging.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              ) : (
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="—" />
+              )}
+            </Card>
+            <Card size="small" title="柄別内訳">
+              {sheet.patternBreakdown.length ? (
+                <ul className="compact-list">
+                  {sheet.patternBreakdown.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              ) : (
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="—" />
+              )}
+            </Card>
+            <Card size="small" title="計算チェック">
+              <Space align="start">
+                <CheckCircleOutlined className="check-ok" />
+                <span>{displayValue(sheet.calculationCheck?.message)}</span>
+              </Space>
+            </Card>
+          </div>
         </div>
-        <Space wrap>
-          <Button type="primary" icon={<SaveOutlined />} loading={loadingAction === 'sheetSave'} disabled={Boolean(loadingAction) || hasInvalidCell} onClick={() => void onSave(sheet)}>
-            この数量を保存
-          </Button>
-          <Dropdown
-            menu={{
-              items: copyItems,
-              onClick: ({ key }) => void onCopy(sheet, Number(key))
-            }}
-          >
-            <Button icon={<CopyOutlined />} loading={loadingAction === 'copy'} disabled={Boolean(loadingAction) || !copyItems.length}>
-              他の数量からコピー
-            </Button>
-          </Dropdown>
-          <Button icon={<FileExcelOutlined />} loading={loadingAction === 'sheetExport'} disabled={Boolean(loadingAction)} onClick={() => onExport(sheet)}>
-            この数量をExcel出力
-          </Button>
-        </Space>
-      </div>
-
-      <Table<CostRow> className="excel-like-table" rowKey="id" columns={columns} dataSource={sheet.rows} pagination={false} size="small" scroll={{ x: 1520 }} bordered />
-
-      <div className="sheet-info-grid">
-        <Card size="small" title="包装仕様">
-          {sheet.packaging.length ? (
-            <ul className="compact-list">
-              {sheet.packaging.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          ) : (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="—" />
-          )}
-        </Card>
-        <Card size="small" title="柄別内訳">
-          {sheet.patternBreakdown.length ? (
-            <ul className="compact-list">
-              {sheet.patternBreakdown.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          ) : (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="—" />
-          )}
-        </Card>
-        <Card size="small" title="計算チェック">
-          <Space align="start">
-            <CheckCircleOutlined className="check-ok" />
-            <span>{displayValue(sheet.calculationCheck?.message)}</span>
-          </Space>
-        </Card>
       </div>
     </div>
   );

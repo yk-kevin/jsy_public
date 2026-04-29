@@ -5,7 +5,7 @@ import { DashboardPage } from '../pages/dashboard/DashboardPage';
 import { EstimateCalculationPage } from '../pages/estimates/EstimateCalculationPage';
 import { EstimateCreatePage } from '../pages/estimates/EstimateCreatePage';
 import { EstimateListPage } from '../pages/estimates/EstimateListPage';
-import { EstimateQuotePreviewPage } from '../pages/estimates/EstimateQuotePreviewPage';
+import { EstimateQuoteDocumentPage, EstimateQuotePreviewPage } from '../pages/estimates/EstimateQuotePreviewPage';
 import { FinalEstimateOrderPage } from '../pages/finalEstimates/FinalEstimateOrderPage';
 import { ProductionInstructionPage } from '../pages/finalEstimates/ProductionInstructionPage';
 import { PurchaseReceivingPage } from '../pages/finalEstimates/PurchaseReceivingPage';
@@ -32,6 +32,7 @@ export function AppRoutes() {
           <Route path="/estimates/new" element={<EstimateCreatePage />} />
           <Route path="/estimates/:id/calculation" element={<EstimateCalculationPage />} />
           <Route path="/estimates/:id/quote-preview" element={<EstimateQuotePreviewPage />} />
+          <Route path="/estimates/:id/quote-document" element={<EstimateQuoteDocumentPage />} />
           <Route path="/proofs" element={<ProofListPage />} />
           <Route path="/proofs/:id" element={<ProofDetailPage />} />
           <Route path="/proofs/:id/receiving" element={<ProofReceivingPage />} />

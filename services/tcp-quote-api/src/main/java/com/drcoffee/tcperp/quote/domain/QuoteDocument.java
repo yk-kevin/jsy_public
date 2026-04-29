@@ -6,6 +6,7 @@ import java.time.Instant;
 public record QuoteDocument(
     long quoteDocumentId,
     long caseId,
+    Long quoteVersionId,
     long costCalculationId,
     String customerName,
     String productName,
@@ -16,4 +17,7 @@ public record QuoteDocument(
     QuoteStatus status,
     String confirmationToken,
     String remark,
+    Long sourceGridWorkbookId,
+    String sourceGridSheetName,
+    Long sourceGridTemplateVersionId,
     Instant createdAt) {}

@@ -1,5 +1,5 @@
 import { EyeOutlined, UploadOutlined } from '@ant-design/icons';
-import type { GridTemplate, GridTemplateCell, GridTemplateDetail } from '@tcp/api-client';
+import type { GridTemplate, GridTemplateCell, GridTemplateDetail, GridTemplateOutputMapping } from '@tcp/api-client';
 import type { TableColumnsType } from 'antd';
 import { Alert, Button, Descriptions, Empty, Modal, Space, Spin, Table, Tabs, Tag, message } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
@@ -179,6 +179,14 @@ function TemplateDetailModal({ detail, loading, onClose }: { detail?: GridTempla
     { title: 'editable', dataIndex: 'editable', width: 90, render: (value: boolean) => <Tag color={value ? 'blue' : 'default'}>{String(value)}</Tag> },
     { title: 'sensitive', dataIndex: 'sensitive', width: 100, render: (value: boolean) => <Tag color={value ? 'red' : 'default'}>{String(value)}</Tag> }
   ];
+  const mappingColumns: TableColumnsType<GridTemplateOutputMapping> = [
+    { title: 'target scope', dataIndex: 'targetScope', width: 170 },
+    { title: 'target field', dataIndex: 'targetField', width: 140 },
+    { title: 'source sheet', dataIndex: 'sourceSheetName', width: 160 },
+    { title: 'source cell', dataIndex: 'sourceCellRef', width: 120 },
+    { title: 'value type', dataIndex: 'valueType', width: 120 },
+    { title: 'sensitive', dataIndex: 'sensitive', width: 110, render: (value: boolean) => <Tag color={value ? 'red' : 'default'}>{String(value)}</Tag> }
+  ];
 
   return (
     <Modal title="テンプレート構造" open={Boolean(detail) || loading} width={1100} footer={null} onCancel={onClose}>
@@ -198,20 +206,31 @@ function TemplateDetailModal({ detail, loading, onClose }: { detail?: GridTempla
               <Descriptions.Item label="owner">{text(detail.template.ownerUserId)}</Descriptions.Item>
             </Descriptions>
             <Tabs
-              items={detail.sheets.map((sheet) => ({
-                key: sheet.sheetName,
-                label: `${sheet.sheetName} (${sheet.sheetRole})`,
-                children: (
-                  <Space orientation="vertical" size={12} style={{ width: '100%' }}>
-                    <Descriptions column={3} size="small">
-                      <Descriptions.Item label="rows">{sheet.rows.length}</Descriptions.Item>
-                      <Descriptions.Item label="columns">{sheet.columns.length}</Descriptions.Item>
-                      <Descriptions.Item label="cells">{sheet.cells.length}</Descriptions.Item>
-                    </Descriptions>
-                    <Table rowKey="id" size="small" columns={cellColumns} dataSource={sheet.cells} pagination={{ pageSize: 20 }} scroll={{ x: 1250 }} />
-                  </Space>
-                )
-              }))}
+              items={[
+                {
+                  key: 'output-mappings',
+                  label: '输出映射',
+                  children: (detail.mappings ?? []).length ? (
+                    <Table rowKey="mappingId" size="small" columns={mappingColumns} dataSource={detail.mappings ?? []} pagination={false} scroll={{ x: 900 }} />
+                  ) : (
+                    <Empty description="输出映射がありません" />
+                  )
+                },
+                ...detail.sheets.map((sheet) => ({
+                  key: sheet.sheetName,
+                  label: `${sheet.sheetName} (${sheet.sheetRole})`,
+                  children: (
+                    <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+                      <Descriptions column={3} size="small">
+                        <Descriptions.Item label="rows">{sheet.rows.length}</Descriptions.Item>
+                        <Descriptions.Item label="columns">{sheet.columns.length}</Descriptions.Item>
+                        <Descriptions.Item label="cells">{sheet.cells.length}</Descriptions.Item>
+                      </Descriptions>
+                      <Table rowKey="id" size="small" columns={cellColumns} dataSource={sheet.cells} pagination={{ pageSize: 20 }} scroll={{ x: 1250 }} />
+                    </Space>
+                  )
+                }))
+              ]}
             />
           </Space>
         ) : (

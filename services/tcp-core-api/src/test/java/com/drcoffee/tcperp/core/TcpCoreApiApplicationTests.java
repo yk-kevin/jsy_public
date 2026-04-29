@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -29,12 +30,30 @@ import org.springframework.test.web.servlet.MvcResult;
 class TcpCoreApiApplicationTests {
   @Autowired MockMvc mockMvc;
   @Autowired JwtService jwtService;
+  @Autowired JdbcTemplate jdbcTemplate;
   private final ObjectMapper objectMapper = new ObjectMapper();
 
   @Test
   void healthAndOpenApiAreAvailable() throws Exception {
     mockMvc.perform(get("/actuator/health")).andExpect(status().isOk());
     mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk());
+  }
+
+  @Test
+  void readsLegacyRoughQuoteCustomerFeedbackStatus() throws Exception {
+    jdbcTemplate.update(
+        """
+        insert into core_cases
+          (case_id, case_no, customer_name, sales_user_id, status, product_name, product_category)
+        values (9901, 'TEST-LEGACY-STATUS', 'Legacy Customer', 1,
+                'ROUGH_QUOTE_PENDING_CUSTOMER_FEEDBACK', 'Legacy Product', 'legacy')
+        """);
+
+    mockMvc
+        .perform(get("/api/core/v1/cases/{caseId}", 9901).header("Authorization", bearerToken()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status", is("ESTIMATE_PENDING_CUSTOMER_CONFIRMATION")))
+        .andExpect(jsonPath("$.statusLabel", is("概算报价待客户确认")));
   }
 
   @Test

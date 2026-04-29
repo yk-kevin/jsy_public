@@ -79,6 +79,7 @@ public class InMemoryQuoteRepository {
         new QuoteDocument(
             id,
             request.caseId(),
+            null,
             request.costCalculationId(),
             request.customerName(),
             request.productName(),
@@ -89,6 +90,9 @@ public class InMemoryQuoteRepository {
             status,
             token,
             request.remark(),
+            null,
+            null,
+            null,
             Instant.now());
     documents.put(id, document);
     return document;

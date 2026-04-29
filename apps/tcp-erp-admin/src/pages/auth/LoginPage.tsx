@@ -32,8 +32,11 @@ export function LoginPage() {
   return (
     <div className="login-page">
       <Card className="qf-card login-card">
-        <Typography.Title level={2}>QuoteFlow</Typography.Title>
-        <Typography.Text type="secondary">見積・校正・生産・売上システム</Typography.Text>
+        <div className="login-brand">
+          <img src="/brand/tcp-customer-logo.png" alt="TOTAL CREATIVE PLANNING" className="login-product-logo" />
+        </div>
+        <Typography.Title level={2}>TCP販売管理システム</Typography.Title>
+        <Typography.Text type="secondary">TCP SalesOne</Typography.Text>
         {error ? <Alert type="error" showIcon title={error} /> : null}
         <Form<LoginForm>
           layout="vertical"

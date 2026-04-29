@@ -103,6 +103,8 @@ public class CaseService {
             request.productName(),
             request.productCategory(),
             request.expectedQuantity(),
+            request.expectedQuantityCandidates(),
+            request.styleCount(),
             request.expectedDeliveryDate(),
             request.expectedDeliveryStartDate(),
             request.expectedDeliveryEndDate(),

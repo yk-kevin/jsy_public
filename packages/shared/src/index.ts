@@ -38,6 +38,8 @@ export type CaseSummary = {
   status: CaseStatus;
   statusLabel: string;
   expectedQuantity?: number;
+  expectedQuantityCandidates?: number[];
+  styleCount?: number;
   expectedDeliveryDate?: string;
   expectedDeliveryStartDate?: string;
   expectedDeliveryEndDate?: string;
@@ -81,6 +83,7 @@ export type CostCalculation = {
 export type QuoteDocument = {
   quoteDocumentId: number;
   caseId: number;
+  quoteVersionId?: number;
   costCalculationId: number;
   customerName: string;
   productName?: string;
@@ -91,6 +94,9 @@ export type QuoteDocument = {
   status: QuoteStatus;
   confirmationToken: string;
   remark?: string;
+  sourceGridWorkbookId?: number;
+  sourceGridSheetName?: string;
+  sourceGridTemplateVersionId?: number;
   createdAt?: string;
 };
 
