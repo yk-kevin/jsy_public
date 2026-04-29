@@ -294,7 +294,7 @@ class QuoteWorkflowController {
         token,
         keyHolder.getKey().longValue(),
         brief.caseId());
-    updateCaseStatus(brief.caseId(), "ROUGH_QUOTE_PENDING_CUSTOMER_FEEDBACK", "Grid概算見積書生成");
+    updateCaseStatus(brief.caseId(), "ESTIMATE_PENDING_CUSTOMER_CONFIRMATION", "Grid概算見積書生成");
     return quoteDocuments(brief.caseId()).getFirst();
   }
 
@@ -304,6 +304,23 @@ class QuoteWorkflowController {
     Long workbookId = costWorkbookIdByCase(caseId);
     if (workbookId == null) {
       throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Cost workbook not found");
+    }
+    return costWorkbook(workbookId, user);
+  }
+
+  @PostMapping("/cost-workbooks/{workbookId}/recalculate")
+  CaseCostWorkbookDto recalculateCostWorkbook(@PathVariable("workbookId") long workbookId, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    List<Long> sheetIds =
+        jdbcTemplate.query(
+            "select cost_sheet_id from quote_cost_sheets where cost_workbook_id = ?",
+            (rs, rowNum) -> rs.getLong("cost_sheet_id"),
+            workbookId);
+    if (sheetIds.isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Cost workbook sheets not found");
+    }
+    for (Long sheetId : sheetIds) {
+      recalculateSheet(sheetId);
     }
     return costWorkbook(workbookId, user);
   }
@@ -517,7 +534,7 @@ class QuoteWorkflowController {
         token,
         keyHolder.getKey().longValue(),
         brief.caseId());
-    updateCaseStatus(brief.caseId(), "ROUGH_QUOTE_PENDING_CUSTOMER_FEEDBACK", "概算見積書生成");
+    updateCaseStatus(brief.caseId(), "ESTIMATE_PENDING_CUSTOMER_CONFIRMATION", "概算見積書生成");
     return quoteDocuments(brief.caseId()).getFirst();
   }
 
@@ -593,6 +610,20 @@ class QuoteWorkflowController {
     return transientQuoteDraft(caseId, current.quoteVersionId());
   }
 
+  @GetMapping("/cases/{caseId}/quote-versions/{versionId}/quote-draft")
+  QuoteDocumentDraftDto quoteDocumentDraftByVersion(
+      @PathVariable("caseId") long caseId, @PathVariable("versionId") long versionId, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    if (quoteVersionCaseId(versionId) != caseId) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quote version belongs to another case");
+    }
+    List<QuoteDocumentDraftDto> drafts = quoteDraftsByCase(caseId, versionId);
+    if (!drafts.isEmpty()) {
+      return drafts.getFirst();
+    }
+    return transientQuoteDraft(caseId, versionId);
+  }
+
   @PutMapping("/cases/{caseId}/quote-draft")
   QuoteDocumentDraftDto saveQuoteDocumentDraft(
       @PathVariable("caseId") long caseId, @RequestBody QuoteDocumentDraftDto draft, CurrentUser user) {
@@ -658,7 +689,7 @@ class QuoteWorkflowController {
         String.valueOf(quoteDocumentId),
         user == null ? null : user.userId(),
         draftId);
-    updateCaseStatus(caseId, "ROUGH_QUOTE_PENDING_CUSTOMER_FEEDBACK", "Estimate quote generated");
+    updateCaseStatus(caseId, "ESTIMATE_PENDING_CUSTOMER_CONFIRMATION", "Estimate quote generated");
     return quoteDraftById(draftId);
   }
 
@@ -1875,7 +1906,7 @@ class QuoteWorkflowController {
     return jdbcTemplate.query(
         """
         select template_cell_id, row_key, column_key, cell_ref, cell_role, value_type,
-               default_value, formula_text, editable, sensitive_flag as sensitive
+               default_value, formula_text, editable, sensitive_flag
         from quote_cost_grid_template_cells
         where template_sheet_id = ?
         order by sort_order, cell_ref
@@ -1891,7 +1922,7 @@ class QuoteWorkflowController {
                 rs.getString("default_value"),
                 rs.getString("formula_text"),
                 rs.getBoolean("editable"),
-                rs.getBoolean("sensitive")),
+                rs.getBoolean("sensitive_flag")),
         templateSheetId);
   }
 
@@ -1994,7 +2025,7 @@ class QuoteWorkflowController {
     return jdbcTemplate.query(
         """
         select workbook_cell_id, row_key, column_key, cell_ref, cell_role, value_type,
-               raw_value, formula_text, calculated_value, error_message, editable, sensitive_flag as sensitive,
+               raw_value, formula_text, calculated_value, error_message, editable, sensitive_flag,
                overridden
         from quote_cost_grid_workbook_cells
         where workbook_sheet_id = ?
@@ -2013,7 +2044,7 @@ class QuoteWorkflowController {
                 rs.getString("calculated_value"),
                 rs.getString("error_message"),
                 rs.getBoolean("editable"),
-                rs.getBoolean("sensitive"),
+                rs.getBoolean("sensitive_flag"),
                 rs.getBoolean("overridden")),
         workbookSheetId);
   }

@@ -39,6 +39,8 @@
 3. `docker/docker-compose.remote.yml` 不应包含 MySQL service，也不应创建 MySQL volume。
 4. 远端默认数据库地址为 `160.16.56.58:3306`，可通过 `TCP_ERP_MYSQL_HOST` 和 `TCP_ERP_MYSQL_PORT` 覆盖。
 5. 本地开发环境可以继续使用 `docker/docker-compose.local.yml` 启动本机 MySQL。
+6. 本地所见必须与线上所见保持一致。凡是本地验证为正确的页面、模板、Excel/Grid 结构、sheet 名、字段标签、默认值和种子主数据，上线时必须使用同一份代码和同一套结构化种子/迁移数据部署；禁止在生产环境长期保留只在线上手工改出的模板或业务默认数据。
+7. 修复线上/本地不一致时，优先同步代码和迁移/种子来源，再处理已生成的历史实例数据；不要只靠临时 SQL 让某一条数据看起来正确。
 
 ## 2. 业务核心认知
 

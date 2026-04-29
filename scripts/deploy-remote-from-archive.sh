@@ -5,6 +5,7 @@ ARCHIVE="${1:-/tmp/tcp-erp-monorepo-deploy.tar.gz}"
 DEPLOY_ID="${DEPLOY_ID:-$(date +%Y%m%d%H%M%S)}"
 BUILD_DIR="${BUILD_DIR:-/tmp/tcp-erp-build-${DEPLOY_ID}}"
 RUNTIME_DIR="${RUNTIME_DIR:-/home/deploy/tcp-erp-runtime}"
+COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-tcp-erp-real}"
 
 TCP_ERP_DB_NAME="${TCP_ERP_DB_NAME:-tcp_erp}"
 TCP_ERP_DB_USERNAME="${TCP_ERP_DB_USERNAME:-tcp}"
@@ -78,6 +79,7 @@ write_runtime_config() {
     exit 1
   fi
   cp "$BUILD_DIR/docker/docker-compose.remote.yml" "$RUNTIME_DIR/compose.yml"
+  cp "$BUILD_DIR/docker/nginx-spa.conf" "$RUNTIME_DIR/nginx-spa.conf"
 
   cat >"$RUNTIME_DIR/.env" <<ENV
 TCP_ERP_IMAGE_TAG=${DEPLOY_ID}
@@ -92,7 +94,8 @@ ENV
 start_services() {
   log "start services"
   cd "$RUNTIME_DIR"
-  docker compose --env-file .env -f compose.yml up -d --force-recreate
+  docker compose --env-file .env -f compose.yml -p "$COMPOSE_PROJECT_NAME" down --remove-orphans
+  docker compose --env-file .env -f compose.yml -p "$COMPOSE_PROJECT_NAME" up -d --force-recreate
 }
 
 verify_services() {
@@ -106,16 +109,16 @@ verify_services() {
       fi
       sleep 5
     done
-    if [ "$ok" -ne 1 ]; then
+      if [ "$ok" -ne 1 ]; then
       log "health check failed on port ${port}"
-      docker compose --env-file "$RUNTIME_DIR/.env" -f "$RUNTIME_DIR/compose.yml" ps
+      docker compose --env-file "$RUNTIME_DIR/.env" -f "$RUNTIME_DIR/compose.yml" -p "$COMPOSE_PROJECT_NAME" ps
       exit 1
     fi
     log "port ${port} healthy"
   done
 
   log "verify frontend pages"
-  for port in 3008 3009 3010; do
+  for port in 3008 3010; do
     ok=0
     for _ in $(seq 1 30); do
       if curl -fsS "http://127.0.0.1:${port}/" >/dev/null; then
@@ -126,7 +129,7 @@ verify_services() {
     done
     if [ "$ok" -ne 1 ]; then
       log "frontend check failed on port ${port}"
-      docker compose --env-file "$RUNTIME_DIR/.env" -f "$RUNTIME_DIR/compose.yml" ps
+      docker compose --env-file "$RUNTIME_DIR/.env" -f "$RUNTIME_DIR/compose.yml" -p "$COMPOSE_PROJECT_NAME" ps
       exit 1
     fi
     log "port ${port} serving"
@@ -157,7 +160,6 @@ main() {
   log "deployment complete"
   log "admin: http://160.16.89.206:3010/"
   log "mobile: http://160.16.89.206:3008/"
-  log "external portal: http://160.16.89.206:3009/"
 }
 
 main "$@"

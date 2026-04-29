@@ -304,13 +304,31 @@ export type EstimateDetail = {
     productCategory?: string;
     status: string;
     expectedQuantity?: number;
+    expectedQuantityCandidates?: number[];
+    styleCount?: number;
     expectedDeliveryDate?: string;
+    salesUserName?: string;
   };
   versions: Array<{ quoteVersionId: number; versionNo: string; status: string; changedBy?: string; changeSummary?: string; createdAt?: string }>;
   currentVersion: { quoteVersionId: number; versionNo: string; status: string; changedBy?: string; changeSummary?: string; createdAt?: string };
   quantityTiers: Array<{ quantityTierId: number; quantity: number; unitPrice: number; amount: number; previousDiffRate?: string }>;
   costItems: Array<{ costItemId: number; itemCategory: string; vendorName?: string; amount: number; note?: string }>;
-  quoteDocuments: Array<{ quoteDocumentId: number; caseId: number; quoteVersionId?: number; customerName: string; productName: string; quantity?: number; unitPrice?: number; totalAmount: number; status: string; confirmationToken: string; remark?: string }>;
+  quoteDocuments: Array<{
+    quoteDocumentId: number;
+    caseId: number;
+    quoteVersionId?: number;
+    customerName: string;
+    productName: string;
+    quantity?: number;
+    unitPrice?: number;
+    totalAmount: number;
+    status: string;
+    confirmationToken: string;
+    remark?: string;
+    sourceGridWorkbookId?: number;
+    sourceGridSheetName?: string;
+    sourceGridTemplateVersionId?: number;
+  }>;
   feedback: Array<{ feedbackId: number; decision: string; comment?: string; registeredAt?: string }>;
 };
 
@@ -381,6 +399,17 @@ export type GridTemplate = {
 export type GridTemplateDetail = {
   template: GridTemplate;
   sheets: GridTemplateSheet[];
+  mappings?: GridTemplateOutputMapping[];
+};
+
+export type GridTemplateOutputMapping = {
+  mappingId: number;
+  targetScope: string;
+  targetField: string;
+  sourceSheetName?: string;
+  sourceCellRef: string;
+  valueType: string;
+  sensitive: boolean;
 };
 
 export type GridTemplateSheet = {
@@ -486,6 +515,8 @@ export type QuoteRecipient = {
 export type QuoteLine = {
   id?: number;
   sourceSheetId?: number;
+  sourceGridWorkbookId?: number;
+  sourceGridSheetName?: string;
   enabled: boolean;
   spec?: string;
   quantity: number;
@@ -521,6 +552,9 @@ export type QuoteDocumentDraft = {
   backingSpecText?: string;
   assemblyMethodText?: string;
   remarks?: string;
+  sourceGridWorkbookId?: number;
+  sourceGridSheetName?: string;
+  sourceGridTemplateVersionId?: number;
   lines: QuoteLine[];
   recipient: QuoteRecipient;
   sendHistory?: QuoteSendHistory[];
@@ -917,6 +951,12 @@ export class TcpApiClient {
     });
   }
 
+  async lockQuoteVersion(caseId: number, quoteVersionId: number): Promise<QuoteVersion> {
+    return this.request(`/api/quote/v1/cases/${caseId}/quote-versions/${quoteVersionId}/lock`, {
+      method: 'POST'
+    });
+  }
+
   async setCaseQuantityTiers(caseId: number, quantities: number[]): Promise<EstimateDetail['quantityTiers']> {
     return this.request(`/api/quote/v1/cases/${caseId}/quantity-tiers`, {
       method: 'PUT',
@@ -971,6 +1011,14 @@ export class TcpApiClient {
 
   async getCaseCostWorkbook(caseId: number): Promise<CaseCostWorkbook> {
     return this.request(`/api/quote/v1/cases/${caseId}/cost-workbook`);
+  }
+
+  async recalculateCaseCostWorkbook(workbookId: number, input: { templateId?: number } = {}): Promise<CaseCostWorkbook> {
+    return this.request(`/api/quote/v1/cost-workbooks/${workbookId}/recalculate`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
   }
 
   async uploadCostExcel(caseId: number, file: File, templateId?: number): Promise<CaseCostWorkbook> {
@@ -1039,6 +1087,10 @@ export class TcpApiClient {
 
   async getQuoteDocumentDraft(caseId: number): Promise<QuoteDocumentDraft> {
     return this.request(`/api/quote/v1/cases/${caseId}/quote-draft`);
+  }
+
+  async getQuoteDocumentDraftByVersion(caseId: number, quoteVersionId: number): Promise<QuoteDocumentDraft> {
+    return this.request(`/api/quote/v1/cases/${caseId}/quote-versions/${quoteVersionId}/quote-draft`);
   }
 
   async saveQuoteDocumentDraft(caseId: number, draft: QuoteDocumentDraft): Promise<QuoteDocumentDraft> {

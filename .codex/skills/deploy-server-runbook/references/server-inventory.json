@@ -15,9 +15,9 @@
       "role": "application-deployment",
       "address": "160.16.89.206",
       "deployment_target": true,
-      "deployment_convention": "tcp-erp-monorepo-on-single-node-app-host-with-host-nginx-and-external-db-redis",
-      "default_release_workflow": "server-git-pull-then-server-docker-compose-build-and-release",
-      "preferred_checkout_root": "/opt/apps/tcp-erp-monorepo/repo",
+      "deployment_convention": "tcp-erp-monorepo-on-single-node-app-host-with-container-nginx-and-external-db-redis",
+      "default_release_workflow": "upload-local-code-archive-to-temporary-repo-path-build-new-tagged-images-recreate-runtime-run-compose-project",
+      "upload_extract_path": "/opt/apps/tcp-erp-monorepo/repo",
       "ssh": {
         "user": "deploy",
         "port": 22,
@@ -42,29 +42,31 @@
           "port": 6379
         }
       ],
-      "remote_shared_env_path": "/opt/env/shared.env",
       "repository": {
         "name": "tcp-erp-monorepo",
-        "preferred_checkout_path": "/opt/apps/tcp-erp-monorepo/repo",
+        "temporary_upload_extract_path": "/opt/apps/tcp-erp-monorepo/repo",
         "production_deployment_recorded": true,
         "active_compose_project": "tcp-erp-real",
         "active_runtime_dir": "/home/deploy/tcp-erp-real-runtime-v2",
-        "current_release_dir": "/home/deploy/tcp-erp-release-20260428234115",
-        "current_image_tag": "uploaded-20260428234115",
+        "current_release_dir": "/home/deploy/tcp-erp-release-local-sync-20260429155054",
+        "current_image_tag": "local-sync-20260429155054",
         "public_admin_url": "http://160.16.89.206:3010",
+        "public_mobile_url": "http://160.16.89.206:3008",
         "expected_services": [
           "tcp-core-api",
           "tcp-quote-api",
           "tcp-production-api",
           "tcp-delivery-finance-api",
           "tcp-platform-api",
-          "tcp-erp-admin-real"
+          "tcp-erp-admin",
+          "tcp-erp-mobile"
         ],
-        "notes": "Current deploy flow uploads the local worktree to a timestamped /home/deploy/tcp-erp-release-* directory, rebuilds the tcp-erp-real compose project on the server, then runs smoke checks through port 3010."
+        "notes": "Default deploy flow uploads the current local code archive to /tmp, removes and recreates /opt/apps/tcp-erp-monorepo/repo, extracts the archive there, builds all images from that exact upload with one tag, stops tcp-erp-real services only after builds succeed, runs package-provided SQL/migrations, recreates /home/deploy/tcp-erp-real-runtime-v2 from the upload, starts compose project tcp-erp-real, validates ports and image tags, then removes /opt/apps/tcp-erp-monorepo/repo regardless of success or failure."
       },
       "reverse_proxy": {
         "type": "container-nginx",
         "public_port": 3010,
+        "mobile_public_port": 3008,
         "upstreams": [
           {
             "path": "/api/core/",
@@ -99,7 +101,8 @@
         "tcp-erp-real-tcp-production-api-1",
         "tcp-erp-real-tcp-delivery-finance-api-1",
         "tcp-erp-real-tcp-platform-api-1",
-        "tcp-erp-real-tcp-erp-admin-real-1"
+        "tcp-erp-real-tcp-erp-admin-1",
+        "tcp-erp-real-tcp-erp-mobile-1"
       ]
     }
   },
@@ -117,7 +120,7 @@
           "port": 6379
         }
       ],
-      "shared_env_path": "/opt/env/shared.env"
+      "shared_env_path": null
     }
   ]
 }
