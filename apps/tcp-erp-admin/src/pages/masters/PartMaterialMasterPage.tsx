@@ -1,4 +1,4 @@
-import type { PlatformMaterial, PlatformPart, PlatformPartMaterialOption, PlatformPrintSpec, PlatformProcess, PlatformSizeOption } from '@tcp/api-client';
+import type { PlatformFactory, PlatformMaterial, PlatformPart, PlatformPartMaterialOption, PlatformPrintSpec, PlatformProcess, PlatformSizeOption } from '@tcp/api-client';
 import { Button, Drawer, Form, Input, InputNumber, Select, Space, Switch, Table, Tabs, Tag, message } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { PageHeader } from '../../components/PageHeader';
@@ -10,6 +10,7 @@ export function PartMaterialMasterPage() {
   const [parts, setParts] = useState<PlatformPart[]>([]);
   const [materials, setMaterials] = useState<PlatformMaterial[]>([]);
   const [processes, setProcesses] = useState<PlatformProcess[]>([]);
+  const [processors, setProcessors] = useState<PlatformFactory[]>([]);
   const [sizeOptions, setSizeOptions] = useState<PlatformSizeOption[]>([]);
   const [printSpecs, setPrintSpecs] = useState<PlatformPrintSpec[]>([]);
   const [partMaterialOptions, setPartMaterialOptions] = useState<PlatformPartMaterialOption[]>([]);
@@ -17,10 +18,11 @@ export function PartMaterialMasterPage() {
   const [form] = Form.useForm();
 
   async function load() {
-    const [partRows, materialRows, processRows, sizeRows, printRows, optionRows] = await Promise.all([
+    const [partRows, materialRows, processRows, processorRows, sizeRows, printRows, optionRows] = await Promise.all([
       platformClient.listParts(),
       platformClient.listMaterials(),
       platformClient.listProcesses(),
+      platformClient.listFactories(),
       platformClient.listSizeOptions(),
       platformClient.listPrintSpecs(),
       platformClient.listPartMaterialOptions()
@@ -28,6 +30,7 @@ export function PartMaterialMasterPage() {
     setParts(partRows);
     setMaterials(materialRows);
     setProcesses(processRows);
+    setProcessors(processorRows.filter((processor) => processor.status === 'ACTIVE'));
     setSizeOptions(sizeRows);
     setPrintSpecs(printRows);
     setPartMaterialOptions(optionRows);
@@ -40,6 +43,7 @@ export function PartMaterialMasterPage() {
   const partOptions = useMemo(() => parts.map((part) => ({ value: part.partId, label: part.partName })), [parts]);
   const materialOptions = useMemo(() => materials.map((material) => ({ value: material.materialId, label: material.materialName })), [materials]);
   const processOptions = useMemo(() => processes.map((process) => ({ value: process.processId, label: process.processName })), [processes]);
+  const processorOptions = useMemo(() => processors.map((processor) => ({ value: processor.factoryId, label: processor.factoryName })), [processors]);
   const sizeSelectOptions = useMemo(() => sizeOptions.map((size) => ({ value: size.sizeOptionId, label: size.sizeText })), [sizeOptions]);
   const printSelectOptions = useMemo(() => printSpecs.map((print) => ({ value: print.printSpecId, label: print.printSpecText })), [printSpecs]);
 
@@ -78,6 +82,7 @@ export function PartMaterialMasterPage() {
         sizeOptionIds?: number[];
         printSpecIds?: number[];
         processIds?: number[];
+        processorIds?: number[];
       });
     }
     message.success('保存しました');
@@ -105,9 +110,21 @@ export function PartMaterialMasterPage() {
                   { title: 'サイズ', dataIndex: 'sizeOptions', render: (items: PlatformSizeOption[]) => <Space wrap>{items.map((item) => <Tag key={item.sizeOptionId}>{item.sizeText}</Tag>)}</Space> },
                   { title: '印刷色', dataIndex: 'printOptions', render: (items: PlatformPrintSpec[]) => <Space wrap>{items.map((item) => <Tag key={item.printSpecId}>{item.printSpecText}</Tag>)}</Space> },
                   { title: '加工', dataIndex: 'processOptions', render: (items: PlatformProcess[]) => <Space wrap>{items.map((item) => <Tag key={item.processId}>{item.processName}</Tag>)}</Space> },
-                  { title: '加工先', dataIndex: 'defaultProcessorName', width: 100 },
+                  {
+                    title: '加工方',
+                    dataIndex: 'processorOptions',
+                    render: (items: PlatformPartMaterialOption['processorOptions']) => (
+                      <Space wrap>
+                        {items.map((item) => (
+                          <Tag key={item.optionProcessorId}>
+                            {item.processorName}
+                            {item.unitPrice === undefined ? '' : ` / ${Number(item.unitPrice).toLocaleString()}`}
+                          </Tag>
+                        ))}
+                      </Space>
+                    )
+                  },
                   { title: '発注数量ルール', dataIndex: 'defaultOrderQtyFormula', width: 150 },
-                  { title: '単価', dataIndex: 'defaultUnitPrice', width: 90 },
                   { title: '状態', dataIndex: 'status', width: 90, render: (status: string) => <Tag color={status === 'ACTIVE' ? 'green' : 'default'}>{status}</Tag> }
                 ]}
                 dataSource={partMaterialOptions}
@@ -287,10 +304,9 @@ export function PartMaterialMasterPage() {
               <Form.Item label="可选印刷色" name="printSpecIds"><Select mode="multiple" allowClear showSearch optionFilterProp="label" options={printSelectOptions} /></Form.Item>
               <Form.Item label="默认印刷色" name="defaultPrintSpecId"><Select allowClear showSearch optionFilterProp="label" options={printSelectOptions} /></Form.Item>
               <Form.Item label="可选加工" name="processIds"><Select mode="multiple" allowClear showSearch optionFilterProp="label" options={processOptions} /></Form.Item>
-              <Form.Item label="加工先" name="defaultProcessorName"><Input /></Form.Item>
+              <Form.Item label="可选加工方" name="processorIds"><Select mode="multiple" allowClear showSearch optionFilterProp="label" options={processorOptions} /></Form.Item>
               <Form.Item label="默认单位" name="defaultUnit"><Input /></Form.Item>
-              <Form.Item label="発注数量ルール" name="defaultOrderQtyFormula"><Input placeholder="=L10+500" /></Form.Item>
-              <Form.Item label="默认単価" name="defaultUnitPrice"><InputNumber min={0} precision={4} style={{ width: '100%' }} /></Form.Item>
+              <Form.Item label="発注数量ルール" name="defaultOrderQtyFormula"><Input placeholder="订购数量+500" /></Form.Item>
               <Form.Item label="サイズ选择" name="requiresSize" valuePropName="checked"><Switch /></Form.Item>
               <Form.Item label="印刷色选择" name="requiresPrint" valuePropName="checked"><Switch /></Form.Item>
               <Form.Item label="加工选择" name="requiresProcess" valuePropName="checked"><Switch /></Form.Item>

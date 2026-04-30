@@ -21,6 +21,7 @@ import { canAccessMenu } from '../auth/permissions';
 
 const { Header, Sider, Content } = Layout;
 const { RangePicker } = DatePicker;
+const SIDER_COLLAPSED_STORAGE_KEY = 'tcp-erp.sider-collapsed';
 
 const menuItems: MenuProps['items'] = [
   { key: '/dashboard', icon: <DashboardOutlined />, label: 'ダッシュボード' },
@@ -138,7 +139,9 @@ export function MainLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [currentUser, setCurrentUser] = useState<PlatformUser | undefined>(() => loadSession()?.user);
-  const [siderCollapsed, setSiderCollapsed] = useState(false);
+  const [siderCollapsed, setSiderCollapsed] = useState(
+    () => window.localStorage.getItem(SIDER_COLLAPSED_STORAGE_KEY) === 'true'
+  );
   const [menuSearch, setMenuSearch] = useState('');
   const visibleMenuItems = useMemo(
     () => searchMenuItems(filterMenuItems(menuItems ?? [], currentUser) ?? [], siderCollapsed ? '' : menuSearch),
@@ -166,6 +169,12 @@ export function MainLayout() {
       });
   }, [navigate]);
 
+  useEffect(() => {
+    window.localStorage.setItem(SIDER_COLLAPSED_STORAGE_KEY, String(siderCollapsed));
+  }, [siderCollapsed]);
+
+  const toggleSiderCollapsed = () => setSiderCollapsed((current) => !current);
+
   return (
     <Layout className="app-layout">
       <Sider width={240} collapsedWidth={72} collapsed={siderCollapsed} trigger={null} className={`app-sider${siderCollapsed ? ' app-sider-collapsed' : ''}`}>
@@ -182,9 +191,8 @@ export function MainLayout() {
               aria-label={siderCollapsed ? 'メニューを展開' : 'メニューを折りたたむ'}
               className="sider-collapse-button"
               icon={siderCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-              size="small"
               type="text"
-              onClick={() => setSiderCollapsed((current) => !current)}
+              onClick={toggleSiderCollapsed}
             />
           </Tooltip>
         </div>

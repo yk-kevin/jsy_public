@@ -1,5 +1,15 @@
-import { ArrowLeftOutlined, EditOutlined, UploadOutlined } from '@ant-design/icons';
-import type { GridTemplate, GridTemplateCell, GridTemplateDetail, GridTemplateOutputMapping, GridTemplateRow, GridTemplateSheet, UpdateGridTemplateInput } from '@tcp/api-client';
+﻿import { ArrowLeftOutlined, DeleteOutlined, EditOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons';
+import type {
+  GridTemplate,
+  GridTemplateCell,
+  GridTemplateColumn,
+  GridTemplateDetail,
+  GridTemplateRow,
+  GridTemplateSheet,
+  PlatformPart,
+  PlatformPartMaterialOption,
+  UpdateGridTemplateInput
+} from '@tcp/api-client';
 import type { TableColumnsType } from 'antd';
 import { Alert, Button, Card, Descriptions, Empty, Input, Modal, Select, Space, Spin, Switch, Table, Tabs, Tag, message } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
@@ -9,20 +19,75 @@ import { PageHeader } from '../../components/PageHeader';
 import { platformClient } from '../../services/platformClient';
 
 const blank = '-';
-const cellRoleOptions = ['input', 'formula', 'fixed'].map((value) => ({ value, label: value }));
-const sheetRoleOptions = ['cost_quantity', 'helper_calculator', 'quote'].map((value) => ({ value, label: value }));
+const sheetRoleOptions = ['cost_quantity', 'helper_calculator', 'quote'].map((value) => ({
+  value,
+  label: value
+}));
 const valueTypeOptions = ['text', 'number', 'money', 'percent', 'date'].map((value) => ({ value, label: value }));
 const visibilityOptions = ['PRIVATE', 'PUBLIC'].map((value) => ({ value, label: value }));
-const manualRuleValue = '__MANUAL__';
-const customRuleValue = '__CUSTOM__';
-const calculationRuleOptions = [
-  { value: manualRuleValue, label: '手入力 / 固定値' },
-  { value: '=L8*L9', label: '数量 = 柄数 × 各数量' },
-  { value: '=AC13*AF13', label: '金額 = 発注数量 × 単価' },
-  { value: '=L10+(L8*20)', label: '発注数量 = 数量 + 予備数' },
-  { value: '=SUM(AH13:AI42)', label: '合計 = 明細金額合算' },
-  { value: '=(Y1-AJ43)/Y1', label: '利益率 = (売上 - 原価) ÷ 売上' }
+const columnSourceOptions = [
+  { value: 'manual', label: '手入力' },
+  { value: 'part_material', label: '部材・材料マスタ' },
+  { value: 'formula', label: '計算式' }
 ];
+const partMaterialSourceOptions = [
+  { value: 'partName', label: '部材' },
+  { value: 'materialName', label: '材料' },
+  { value: 'size', label: '尺寸' },
+  { value: 'print', label: '印刷色' },
+  { value: 'process', label: '加工' },
+  { value: 'processor', label: '加工方' },
+  { value: 'orderQtyFormula', label: '订购数量ルール' },
+  { value: 'unitPrice', label: '単価' }
+];
+const caseTemplateModules = [
+  {
+    role: 'spec_template',
+    switchLabel: '规格书模板',
+    tabLabel: '规格书模板',
+    sheetLabel: '仕様書テンプレート',
+    message: 'この原価計算テンプレートで启用する通用规格书模板',
+    description: '创建案件原价计算时会一并带入。包装式样、图片和附件说明作为案件单位资料维护，不参与数量别成本计算。'
+  },
+  {
+    role: 'style_detail_template',
+    switchLabel: '柄別内訳/数量模板',
+    tabLabel: '柄別内訳/数量',
+    sheetLabel: '柄別内訳 / 数量テンプレート',
+    message: '标准的柄別内訳・数量表を启用します',
+    description: '模板只维护标准字段 key。带入案件后按网页表格逐行添加、删除、编辑款式和数量。'
+  },
+  {
+    role: 'content_template',
+    switchLabel: 'セット内容/図柄模板',
+    tabLabel: 'セット内容/図柄',
+    sheetLabel: 'セット内容 / 図柄テンプレート',
+    message: '标准的セット内容・図柄モジュールを启用します',
+    description: '模板只维护标准字段 key。启用后会随原价计算模板带入案件，作为案件单位资料编辑，不参与数量别成本计算。'
+  }
+];
+const caseTemplateSheetRoles = caseTemplateModules.map((module) => module.role);
+const activeCaseTemplateSheetRoles = new Set(caseTemplateSheetRoles);
+const disabledCaseTemplateSheetRoles = new Set(caseTemplateSheetRoles.map((role) => `disabled_${role}`));
+const caseTemplateSheetRoleLabels: Record<string, string> = Object.fromEntries(caseTemplateModules.map((module) => [module.role, module.sheetLabel]));
+const nonCostGridSheetRoles = new Set([...activeCaseTemplateSheetRoles, ...disabledCaseTemplateSheetRoles]);
+
+function normalizeCaseTemplateSheetRole(sheetRole: string) {
+  return sheetRole.replace(/^disabled_/, '');
+}
+
+function isCaseTemplateSheet(sheet: GridTemplateSheet) {
+  return activeCaseTemplateSheetRoles.has(sheet.sheetRole) || disabledCaseTemplateSheetRoles.has(sheet.sheetRole);
+}
+
+function isActiveCaseTemplateSheet(sheet: GridTemplateSheet) {
+  return activeCaseTemplateSheetRoles.has(sheet.sheetRole);
+}
+
+function caseTemplateModuleForRole(sheetRole: string) {
+  const normalizedRole = normalizeCaseTemplateSheetRole(sheetRole);
+  return caseTemplateModules.find((module) => module.role === normalizedRole);
+}
 
 function statusColor(status: string) {
   if (status === 'PUBLISHED') {
@@ -45,32 +110,113 @@ function text(value?: string | number | null) {
   return String(value);
 }
 
-function cellDisplayValue(cell?: GridTemplateCell) {
-  if (!cell) {
-    return blank;
-  }
-  if (cell.defaultValue) {
-    return cell.defaultValue;
-  }
-  if (cell.formulaText) {
-    return '自動計算';
-  }
-  return blank;
-}
-
-function summaryValue(sheet: GridTemplateSheet, cellRef: string) {
-  return cellDisplayValue(sheet.cells.find((cell) => cell.cellRef === cellRef));
-}
-
-function selectedCalculationRule(formulaText?: string) {
-  if (!formulaText) {
-    return manualRuleValue;
-  }
-  return calculationRuleOptions.some((option) => option.value === formulaText) ? formulaText : customRuleValue;
-}
-
 function cloneDetail(detail: GridTemplateDetail): GridTemplateDetail {
   return JSON.parse(JSON.stringify(detail)) as GridTemplateDetail;
+}
+
+const packagingSpecFields = [
+  { rowKey: 'master_carton_quantity', label: '主箱入数', inputType: 'number', helper: '包装式样入力' },
+  { rowKey: 'outer_carton_quantity', label: '外箱入数', inputType: 'number', helper: '包装式样入力' },
+  { rowKey: 'delivery_document_type', label: '納品書', inputType: 'select', helper: '仮納品書 / 指定仮納品書 / 指定納品書' },
+  { rowKey: 'packaging_attachments', label: '添付資料', inputType: 'file', helper: '包装図・画像・補足資料' }
+];
+const setContentPatternFields = [{ rowKey: 'set_content_pattern_files', label: 'セット内容 / 図柄', inputType: 'file', helper: 'アップロード資料' }];
+
+function standardCaseTemplateSheets(): GridTemplateSheet[] {
+  const now = Date.now();
+  const formColumns: GridTemplateColumn[] = [
+    { id: -(now + 1), columnKey: 'A', columnRef: 'A', label: '入力フィールド', valueType: 'text', sourceType: 'manual', sourceField: '' },
+    { id: -(now + 2), columnKey: 'B', columnRef: 'B', label: '入力タイプ', valueType: 'text', sourceType: 'manual', sourceField: '' },
+    { id: -(now + 3), columnKey: 'C', columnRef: 'C', label: '画像枠', valueType: 'text', sourceType: 'manual', sourceField: '' },
+    { id: -(now + 4), columnKey: 'D', columnRef: 'D', label: '必須', valueType: 'text', sourceType: 'manual', sourceField: '' },
+    { id: -(now + 5), columnKey: 'E', columnRef: 'E', label: '備考', valueType: 'text', sourceType: 'manual', sourceField: '' }
+  ];
+  const makeFormSheet = (
+    offset: number,
+    sheetName: string,
+    sheetRole: string,
+    rowLabels: Array<{ rowKey: string; label: string; inputType?: string; helper?: string }>
+  ) => {
+    const rows: GridTemplateRow[] = rowLabels.map(({ rowKey, label }, index) => ({
+      id: -(now + offset + index + 1),
+      rowKey,
+      rowNo: index + 1,
+      label
+    }));
+    const cells: GridTemplateCell[] = rows.flatMap((row, rowIndex) =>
+      formColumns.map((column, columnIndex) => ({
+        id: -(now + offset + 100 + rowIndex * formColumns.length + columnIndex),
+        rowKey: row.rowKey,
+        columnKey: column.columnKey,
+        cellRef: `${column.columnRef}${row.rowNo}`,
+        cellRole: 'input',
+        valueType: column.valueType,
+        defaultValue:
+          column.columnKey === 'A'
+            ? row.label
+            : column.columnKey === 'B'
+              ? rowLabels.find((item) => item.rowKey === row.rowKey)?.inputType ?? (row.rowKey.includes('image') ? 'image' : 'text')
+              : '',
+        formulaText: '',
+        editable: true,
+        sensitive: false
+      }))
+    );
+    return {
+      id: -(now + offset),
+      sheetName,
+      sheetRole,
+      rows,
+      columns: formColumns.map((column, index) => ({ ...column, id: -(now + offset + 50 + index) })),
+      cells
+    };
+  };
+  const styleColumns: GridTemplateColumn[] = [
+    { id: -(now + 2101), columnKey: 'product_code', columnRef: 'A', label: '商品コード', valueType: 'text', sourceType: 'manual', sourceField: '' },
+    { id: -(now + 2102), columnKey: 'product_name', columnRef: 'B', label: '商品名', valueType: 'text', sourceType: 'manual', sourceField: '' },
+    { id: -(now + 2103), columnKey: 'sample_submit_quantity', columnRef: 'C', label: 'サンプル提出分', valueType: 'number', sourceType: 'manual', sourceField: '' },
+    { id: -(now + 2104), columnKey: 'sample_spare_quantity', columnRef: 'D', label: 'サンプル予備分', valueType: 'number', sourceType: 'manual', sourceField: '' },
+    { id: -(now + 2105), columnKey: 'delivery_quantity', columnRef: 'E', label: '納品数量', valueType: 'number', sourceType: 'manual', sourceField: '' },
+    { id: -(now + 2106), columnKey: 'delivery_spare_quantity', columnRef: 'F', label: '急変予備', valueType: 'number', sourceType: 'manual', sourceField: '' },
+    { id: -(now + 2107), columnKey: 'production_total_quantity', columnRef: 'G', label: '製造合計数量', valueType: 'number', sourceType: 'formula', sourceField: '' }
+  ];
+  const styleRows: GridTemplateRow[] = Array.from({ length: 8 }, (_, index) => ({
+    id: -(now + 2200 + index),
+    rowKey: `style_line_${index + 1}`,
+    rowNo: index + 1,
+    label: `明細${index + 1}`
+  }));
+  const styleCells: GridTemplateCell[] = styleRows.flatMap((row, rowIndex) =>
+    styleColumns.map((column, columnIndex) => {
+      const totalColumn = column.columnKey === 'production_total_quantity';
+      return {
+        id: -(now + 2300 + rowIndex * styleColumns.length + columnIndex),
+        rowKey: row.rowKey,
+        columnKey: column.columnKey,
+        cellRef: `${column.columnRef}${row.rowNo}`,
+        cellRole: totalColumn ? 'formula' : 'input',
+        valueType: column.valueType,
+        defaultValue: '',
+        formulaText: totalColumn ? `C${row.rowNo}+D${row.rowNo}+E${row.rowNo}+F${row.rowNo}` : '',
+        editable: !totalColumn,
+        sensitive: false
+      };
+    })
+  );
+  const styleDetailSheet: GridTemplateSheet = {
+    id: -(now + 2000),
+    sheetName: '柄別内訳・数量テンプレート',
+    sheetRole: 'style_detail_template',
+    rows: styleRows,
+    columns: styleColumns,
+    cells: styleCells
+  };
+
+  return [
+    makeFormSheet(1000, '包装仕様テンプレート', 'spec_template', packagingSpecFields),
+    styleDetailSheet,
+    makeFormSheet(3000, 'セット内容・図柄テンプレート', 'content_template', setContentPatternFields)
+  ];
 }
 
 function buildUpdateInput(detail: GridTemplateDetail): UpdateGridTemplateInput {
@@ -85,16 +231,24 @@ function buildUpdateInput(detail: GridTemplateDetail): UpdateGridTemplateInput {
       sheetRole: sheet.sheetRole,
       rows: sheet.rows.map((row) => ({
         id: row.id,
+        rowKey: row.rowKey,
         rowNo: row.rowNo,
         label: row.label
       })),
       columns: sheet.columns.map((column) => ({
         id: column.id,
+        columnKey: column.columnKey,
+        columnRef: column.columnRef,
         label: column.label,
-        valueType: column.valueType
+        valueType: column.valueType,
+        sourceType: column.sourceType ?? 'manual',
+        sourceField: column.sourceField ?? ''
       })),
       cells: sheet.cells.map((cell) => ({
         id: cell.id,
+        rowKey: cell.rowKey,
+        columnKey: cell.columnKey,
+        cellRef: cell.cellRef,
         cellRole: cell.cellRole,
         valueType: cell.valueType,
         defaultValue: cell.defaultValue ?? '',
@@ -113,6 +267,124 @@ function buildUpdateInput(detail: GridTemplateDetail): UpdateGridTemplateInput {
       sensitive: mapping.sensitive
     }))
   };
+}
+
+function cellFor(sheet: GridTemplateSheet, rowKey: string, columnKey: string) {
+  return sheet.cells.find((cell) => cell.rowKey === rowKey && cell.columnKey === columnKey);
+}
+
+function cellValue(sheet: GridTemplateSheet, rowKey: string, columnKey: string) {
+  const cell = cellFor(sheet, rowKey, columnKey);
+  return cell?.defaultValue || cell?.formulaText || '';
+}
+
+function columnSourceType(column: GridTemplateColumn) {
+  return column.sourceType ?? 'manual';
+}
+
+function columnSourceField(column: GridTemplateColumn) {
+  return column.sourceField ?? '';
+}
+
+function sourceColumn(sheet: GridTemplateSheet, sourceField: string) {
+  return sheet.columns.find((column) => columnSourceType(column) === 'part_material' && columnSourceField(column) === sourceField);
+}
+
+function processRoute(option: PlatformPartMaterialOption) {
+  return option.processOptions.map((process) => process.processName).join(' / ');
+}
+
+function defaultSizeText(option: PlatformPartMaterialOption) {
+  return option.defaultSizeText ?? option.sizeOptions[0]?.sizeText ?? '';
+}
+
+function defaultPrintText(option: PlatformPartMaterialOption) {
+  return option.defaultPrintSpecText ?? option.printOptions[0]?.printSpecText ?? '';
+}
+
+function defaultProcessorOption(option: PlatformPartMaterialOption) {
+  return option.processorOptions.find((processor) => processor.isDefault) ?? option.processorOptions[0];
+}
+
+function partMaterialValue(option: PlatformPartMaterialOption, sourceField?: string) {
+  if (sourceField === 'partName') return option.partName;
+  if (sourceField === 'materialName') return option.materialName;
+  if (sourceField === 'size') return defaultSizeText(option);
+  if (sourceField === 'print') return defaultPrintText(option);
+  if (sourceField === 'process') return processRoute(option);
+  if (sourceField === 'processor') return defaultProcessorOption(option)?.processorName ?? '';
+  if (sourceField === 'orderQtyFormula') return option.defaultOrderQtyFormula ?? '';
+  if (sourceField === 'unitPrice') {
+    const unitPrice = defaultProcessorOption(option)?.unitPrice;
+    return unitPrice === undefined ? '' : String(unitPrice);
+  }
+  return '';
+}
+
+function cellRoleForColumn(column: GridTemplateColumn) {
+  if (columnSourceType(column) === 'formula' || columnSourceField(column) === 'orderQtyFormula') {
+    return 'formula';
+  }
+  return 'input';
+}
+
+function optionForRow(sheet: GridTemplateSheet, rowKey: string, options: PlatformPartMaterialOption[]) {
+  const partColumn = sourceColumn(sheet, 'partName');
+  const materialColumn = sourceColumn(sheet, 'materialName');
+  const part = partColumn ? cellValue(sheet, rowKey, partColumn.columnKey) : '';
+  const material = materialColumn ? cellValue(sheet, rowKey, materialColumn.columnKey) : '';
+  return (
+    options.find((option) => option.partName === part && option.materialName === material) ??
+    options.find((option) => option.partName === part) ??
+    undefined
+  );
+}
+
+function partOptions(parts: PlatformPart[]) {
+  return parts.map((part) => ({ value: part.partName, label: part.partName }));
+}
+
+function processorPriceForRow(sheet: GridTemplateSheet, rowKey: string, option: PlatformPartMaterialOption, processorName: string) {
+  const processor = option.processorOptions.find((item) => item.processorName === processorName);
+  if (!processor) {
+    return undefined;
+  }
+  const sizeValue = sourceColumn(sheet, 'size') ? cellValue(sheet, rowKey, sourceColumn(sheet, 'size')!.columnKey) : '';
+  const printValue = sourceColumn(sheet, 'print') ? cellValue(sheet, rowKey, sourceColumn(sheet, 'print')!.columnKey) : '';
+  const processValue = sourceColumn(sheet, 'process') ? cellValue(sheet, rowKey, sourceColumn(sheet, 'process')!.columnKey) : '';
+  return (
+    processor.priceOptions.find(
+      (price) =>
+        (!price.sizeText || price.sizeText === sizeValue) &&
+        (!price.printSpecText || price.printSpecText === printValue) &&
+        (!price.processName || processValue.includes(price.processName))
+    ) ??
+    processor.priceOptions.find((price) => !price.sizeText && !price.printSpecText && !price.processName) ??
+    processor.priceOptions[0]
+  );
+}
+
+function excelColumnToNumber(columnRef: string) {
+  return columnRef
+    .toUpperCase()
+    .split('')
+    .reduce((total, char) => total * 26 + char.charCodeAt(0) - 64, 0);
+}
+
+function numberToExcelColumn(index: number) {
+  let value = index;
+  let column = '';
+  while (value > 0) {
+    const remainder = (value - 1) % 26;
+    column = String.fromCharCode(65 + remainder) + column;
+    value = Math.floor((value - 1) / 26);
+  }
+  return column || 'A';
+}
+
+function nextColumnRef(sheet: GridTemplateSheet) {
+  const maxColumn = sheet.columns.reduce((max, column) => Math.max(max, excelColumnToNumber(column.columnRef || column.columnKey)), 0);
+  return numberToExcelColumn(maxColumn + 1);
 }
 
 export function CostGridTemplateMasterPage() {
@@ -363,6 +635,8 @@ function TemplateEditor({ detail, saving, onSave }: { detail: GridTemplateDetail
   const [draft, setDraft] = useState<GridTemplateDetail>(() => cloneDetail(detail));
   const [activeSheetId, setActiveSheetId] = useState<number | undefined>(() => detail.sheets[0]?.id);
   const [selectedCellId, setSelectedCellId] = useState<number | undefined>(() => detail.sheets[0]?.cells[0]?.id);
+  const [parts, setParts] = useState<PlatformPart[]>([]);
+  const [partMaterialOptions, setPartMaterialOptions] = useState<PlatformPartMaterialOption[]>([]);
 
   useEffect(() => {
     const next = cloneDetail(detail);
@@ -370,6 +644,15 @@ function TemplateEditor({ detail, saving, onSave }: { detail: GridTemplateDetail
     setActiveSheetId(next.sheets[0]?.id);
     setSelectedCellId(next.sheets[0]?.cells[0]?.id);
   }, [detail]);
+
+  useEffect(() => {
+    void Promise.all([platformClient.listParts(), platformClient.listPartMaterialOptions()])
+      .then(([partRows, optionRows]) => {
+        setParts(partRows.filter((row) => row.status === 'ACTIVE'));
+        setPartMaterialOptions(optionRows.filter((row) => row.status === 'ACTIVE'));
+      })
+      .catch((caught) => message.error(caught instanceof Error ? caught.message : '部材・材料マスタを取得できませんでした。'));
+  }, []);
 
   const updateTemplate = (patch: Partial<GridTemplate>) => {
     setDraft((current) => ({ ...current, template: { ...current.template, ...patch } }));
@@ -382,6 +665,39 @@ function TemplateEditor({ detail, saving, onSave }: { detail: GridTemplateDetail
     }));
   };
 
+  const updateRow = (sheetId: number, rowKey: string, patch: Partial<GridTemplateRow>) => {
+    setDraft((current) => ({
+      ...current,
+      sheets: current.sheets.map((sheet) =>
+        sheet.id === sheetId ? { ...sheet, rows: sheet.rows.map((row) => (row.rowKey === rowKey ? { ...row, ...patch } : row)) } : sheet
+      )
+    }));
+  };
+
+  const setCaseTemplateModuleEnabled = (role: string, enabled: boolean) => {
+    setDraft((current) => {
+      const moduleSheets = current.sheets.filter((sheet) => normalizeCaseTemplateSheetRole(sheet.sheetRole) === role);
+      const sheets = moduleSheets.length
+        ? current.sheets
+        : [...current.sheets, ...standardCaseTemplateSheets().filter((sheet) => sheet.sheetRole === role)];
+      const nextSheets = sheets.map((sheet) => {
+        if (normalizeCaseTemplateSheetRole(sheet.sheetRole) !== role) {
+          return sheet;
+        }
+        return {
+          ...sheet,
+          sheetRole: enabled ? role : `disabled_${role}`
+        };
+      });
+      const nextActiveSheet = enabled
+        ? nextSheets.find((sheet) => sheet.sheetRole === role)
+        : nextSheets.find((sheet) => !isCaseTemplateSheet(sheet));
+      setActiveSheetId(nextActiveSheet?.id);
+      setSelectedCellId(nextActiveSheet?.cells[0]?.id);
+      return { ...current, sheets: nextSheets };
+    });
+  };
+
   const updateCell = (sheetId: number, cellId: number, patch: Partial<GridTemplateCell>) => {
     setDraft((current) => ({
       ...current,
@@ -391,62 +707,471 @@ function TemplateEditor({ detail, saving, onSave }: { detail: GridTemplateDetail
     }));
   };
 
-  const updateMapping = (mappingId: number, patch: Partial<GridTemplateOutputMapping>) => {
+  const updateCostTemplateCellByKey = (sheetId: number, rowKey: string, columnKey: string, patch: Partial<GridTemplateCell>) => {
     setDraft((current) => ({
       ...current,
-      mappings: (current.mappings ?? []).map((mapping) => (mapping.mappingId === mappingId ? { ...mapping, ...patch } : mapping))
+      sheets: current.sheets.map((sheet) =>
+        sheet.id === sheetId
+          ? {
+              ...sheet,
+              cells: sheet.cells.map((cell) => (cell.rowKey === rowKey && cell.columnKey === columnKey ? { ...cell, ...patch } : cell))
+            }
+          : sheet
+      )
     }));
   };
 
-  const mappingColumns: TableColumnsType<GridTemplateOutputMapping> = [
+  const updateLinkedPartMaterialCell = (sheetId: number, rowKey: string, columnKey: string, value: string) => {
+    setDraft((current) => ({
+      ...current,
+      sheets: current.sheets.map((sheet) => {
+        if (sheet.id !== sheetId) {
+          return sheet;
+        }
+        const nextSheet = {
+          ...sheet,
+          cells: sheet.cells.map((cell) => (cell.rowKey === rowKey && cell.columnKey === columnKey ? { ...cell, defaultValue: value } : cell))
+        };
+        const selectedOption = optionForRow(nextSheet, rowKey, partMaterialOptions);
+        const processorColumn = sourceColumn(nextSheet, 'processor');
+        const unitPriceColumn = sourceColumn(nextSheet, 'unitPrice');
+        if (!selectedOption || !processorColumn || !unitPriceColumn) {
+          return nextSheet;
+        }
+        const processorName = cellValue(nextSheet, rowKey, processorColumn.columnKey);
+        const selectedPrice = processorPriceForRow(nextSheet, rowKey, selectedOption, processorName);
+        return {
+          ...nextSheet,
+          cells: nextSheet.cells.map((cell) =>
+            cell.rowKey === rowKey && cell.columnKey === unitPriceColumn.columnKey
+              ? {
+                  ...cell,
+                  defaultValue: selectedPrice?.unitPrice === undefined ? '' : String(selectedPrice.unitPrice),
+                  formulaText: '',
+                  cellRole: 'input'
+                }
+              : cell
+          )
+        };
+      })
+    }));
+  };
+
+  const updateColumn = (sheetId: number, columnKey: string, patch: Partial<GridTemplateColumn>) => {
+    setDraft((current) => ({
+      ...current,
+      sheets: current.sheets.map((sheet) => {
+        if (sheet.id !== sheetId) {
+          return sheet;
+        }
+        const nextColumns = sheet.columns.map((column) => {
+          if (column.columnKey !== columnKey) {
+            return column;
+          }
+          const nextColumn = { ...column, ...patch };
+          if (patch.sourceType === 'manual') {
+            nextColumn.sourceField = '';
+          }
+          return nextColumn;
+        });
+        return {
+          ...sheet,
+          columns: nextColumns,
+          cells: sheet.cells.map((cell) => {
+            if (cell.columnKey !== columnKey) {
+              return cell;
+            }
+            const column = nextColumns.find((item) => item.columnKey === columnKey);
+            if (!column) {
+              return cell;
+            }
+            const nextRole = cellRoleForColumn(column);
+            const selectedOption = optionForRow({ ...sheet, columns: nextColumns }, cell.rowKey, partMaterialOptions);
+            const masterValue = columnSourceType(column) === 'part_material' && selectedOption ? partMaterialValue(selectedOption, columnSourceField(column)) : undefined;
+            return {
+              ...cell,
+              cellRole: nextRole,
+              valueType: column.valueType,
+              defaultValue: nextRole === 'formula' ? '' : masterValue ?? cell.defaultValue,
+              formulaText: nextRole === 'formula' ? masterValue ?? cell.formulaText : ''
+            };
+          })
+        };
+      })
+    }));
+  };
+
+  const addColumn = (sheetId: number) => {
+    setDraft((current) => ({
+      ...current,
+      sheets: current.sheets.map((sheet) => {
+        if (sheet.id !== sheetId) {
+          return sheet;
+        }
+        const columnRef = nextColumnRef(sheet);
+        const column: GridTemplateColumn = {
+          id: -Date.now(),
+          columnKey: columnRef,
+          columnRef,
+          label: '新規列',
+          valueType: 'text',
+          sourceType: 'manual',
+          sourceField: ''
+        };
+        const cells = sheet.rows.map((row, index) => ({
+          id: -(Date.now() + index + 1),
+          rowKey: row.rowKey,
+          columnKey: column.columnKey,
+          cellRef: `${column.columnRef}${row.rowNo}`,
+          cellRole: 'input',
+          valueType: column.valueType,
+          defaultValue: '',
+          formulaText: '',
+          editable: true,
+          sensitive: true
+        }));
+        return { ...sheet, columns: [...sheet.columns, column], cells: [...sheet.cells, ...cells] };
+      })
+    }));
+  };
+
+  const deleteColumn = (sheetId: number, columnKey: string) => {
+    setDraft((current) => ({
+      ...current,
+      sheets: current.sheets.map((sheet) =>
+        sheet.id === sheetId
+          ? {
+              ...sheet,
+              columns: sheet.columns.filter((column) => column.columnKey !== columnKey),
+              cells: sheet.cells.filter((cell) => cell.columnKey !== columnKey)
+            }
+          : sheet
+      )
+    }));
+  };
+
+  const applyPartMaterialOption = (sheetId: number, rowKey: string, option: PlatformPartMaterialOption) => {
+    setDraft((current) => ({
+      ...current,
+      sheets: current.sheets.map((sheet) =>
+        sheet.id === sheetId
+          ? {
+              ...sheet,
+              cells: sheet.cells.map((cell) => {
+                if (cell.rowKey !== rowKey) {
+                  return cell;
+                }
+                const column = sheet.columns.find((item) => item.columnKey === cell.columnKey);
+                if (!column || columnSourceType(column) !== 'part_material') {
+                  return cell;
+                }
+                const value = partMaterialValue(option, columnSourceField(column));
+                const role = cellRoleForColumn(column);
+                return {
+                  ...cell,
+                  defaultValue: role === 'formula' ? '' : value,
+                  formulaText: role === 'formula' ? value : '',
+                  cellRole: role,
+                  valueType: column.valueType,
+                  editable: true
+                };
+              })
+            }
+          : sheet
+      )
+    }));
+  };
+
+  const applyPartOnly = (sheetId: number, rowKey: string, partName: string) => {
+    setDraft((current) => ({
+      ...current,
+      sheets: current.sheets.map((sheet) =>
+        sheet.id === sheetId
+          ? {
+              ...sheet,
+              cells: sheet.cells.map((cell) => {
+                if (cell.rowKey !== rowKey) {
+                  return cell;
+                }
+                const column = sheet.columns.find((item) => item.columnKey === cell.columnKey);
+                if (!column || columnSourceType(column) !== 'part_material') {
+                  return cell;
+                }
+                const isPartColumn = columnSourceField(column) === 'partName';
+                return {
+                  ...cell,
+                  defaultValue: isPartColumn ? partName : '',
+                  formulaText: '',
+                  cellRole: 'input',
+                  valueType: column.valueType,
+                  editable: true
+                };
+              })
+            }
+          : sheet
+      )
+    }));
+  };
+
+  const applyProcessorOption = (sheetId: number, rowKey: string, processorName: string) => {
+    setDraft((current) => ({
+      ...current,
+      sheets: current.sheets.map((sheet) => {
+        if (sheet.id !== sheetId) {
+          return sheet;
+        }
+        const processorColumn = sourceColumn(sheet, 'processor');
+        const unitPriceColumn = sourceColumn(sheet, 'unitPrice');
+        const selectedPartMaterial = optionForRow(sheet, rowKey, partMaterialOptions);
+        const selectedPrice = selectedPartMaterial ? processorPriceForRow(sheet, rowKey, selectedPartMaterial, processorName) : undefined;
+        return {
+          ...sheet,
+          cells: sheet.cells.map((cell) => {
+            if (cell.rowKey !== rowKey) {
+              return cell;
+            }
+            if (processorColumn && cell.columnKey === processorColumn.columnKey) {
+              return { ...cell, defaultValue: processorName, formulaText: '', cellRole: 'input' };
+            }
+            if (unitPriceColumn && cell.columnKey === unitPriceColumn.columnKey) {
+              const unitPrice = selectedPrice?.unitPrice;
+              return { ...cell, defaultValue: unitPrice === undefined ? '' : String(unitPrice), formulaText: '', cellRole: 'input' };
+            }
+            return cell;
+          })
+        };
+      })
+    }));
+  };
+
+  const buildColumnDesignColumns = (sheet: GridTemplateSheet): TableColumnsType<GridTemplateColumn> => [
     {
-      title: 'target scope',
-      dataIndex: 'targetScope',
-      width: 190,
-      render: (_, mapping) => <Input value={mapping.targetScope} onChange={(event) => updateMapping(mapping.mappingId, { targetScope: event.target.value })} />
-    },
-    {
-      title: 'target field',
-      dataIndex: 'targetField',
-      width: 170,
-      render: (_, mapping) => <Input value={mapping.targetField} onChange={(event) => updateMapping(mapping.mappingId, { targetField: event.target.value })} />
-    },
-    {
-      title: 'source sheet',
-      dataIndex: 'sourceSheetName',
+      title: '列名',
+      dataIndex: 'label',
       width: 180,
-      render: (_, mapping) => <Input value={mapping.sourceSheetName ?? ''} onChange={(event) => updateMapping(mapping.mappingId, { sourceSheetName: event.target.value })} />
+      render: (_, column) => (
+        <Input value={column.label} onChange={(event) => updateColumn(sheet.id, column.columnKey, { label: event.target.value })} />
+      )
     },
     {
-      title: 'source cell',
-      dataIndex: 'sourceCellRef',
-      width: 150,
-      render: (_, mapping) => <Input value={mapping.sourceCellRef} onChange={(event) => updateMapping(mapping.mappingId, { sourceCellRef: event.target.value })} />
+      title: 'データ来源',
+      dataIndex: 'sourceType',
+      width: 170,
+      render: (_, column) => (
+        <Select
+          value={columnSourceType(column)}
+          options={columnSourceOptions}
+          onChange={(value) =>
+            updateColumn(sheet.id, column.columnKey, {
+              sourceType: value,
+              sourceField: value === 'part_material' ? column.sourceField || 'partName' : ''
+            })
+          }
+        />
+      )
     },
     {
-      title: 'value type',
+      title: '系统字段',
+      dataIndex: 'sourceField',
+      width: 200,
+      render: (_, column) => (
+        <Select
+          disabled={columnSourceType(column) !== 'part_material'}
+          value={columnSourceType(column) === 'part_material' ? columnSourceField(column) || 'partName' : undefined}
+          options={partMaterialSourceOptions}
+          onChange={(value) => updateColumn(sheet.id, column.columnKey, { sourceField: value })}
+        />
+      )
+    },
+    {
+      title: '値タイプ',
       dataIndex: 'valueType',
-      width: 150,
-      render: (_, mapping) => <Select value={mapping.valueType} options={valueTypeOptions} onChange={(value) => updateMapping(mapping.mappingId, { valueType: value })} />
+      width: 140,
+      render: (_, column) => <Select value={column.valueType} options={valueTypeOptions} onChange={(value) => updateColumn(sheet.id, column.columnKey, { valueType: value })} />
     },
     {
-      title: 'sensitive',
-      dataIndex: 'sensitive',
-      width: 110,
-      render: (_, mapping) => <Switch checked={mapping.sensitive} onChange={(checked) => updateMapping(mapping.mappingId, { sensitive: checked })} />
+      title: '操作',
+      key: 'actions',
+      width: 90,
+      render: (_, column) => (
+        <Button danger size="small" icon={<DeleteOutlined />} onClick={() => deleteColumn(sheet.id, column.columnKey)} aria-label={`删除${column.label}`} />
+      )
     }
   ];
 
   const buildExcelColumns = (sheet: GridTemplateSheet): TableColumnsType<GridTemplateRow> => {
     const cellMap = new Map(sheet.cells.map((cell) => [`${cell.rowKey}:${cell.columnKey}`, cell]));
+    const renderCostTemplateCell = (cell: GridTemplateCell, row: GridTemplateRow, column: GridTemplateColumn) => {
+      const selectedOption = optionForRow(sheet, row.rowKey, partMaterialOptions);
+      const partColumn = sourceColumn(sheet, 'partName');
+      const hasPartValue = Boolean(partColumn && cellValue(sheet, row.rowKey, partColumn.columnKey));
+      const partValue = partColumn ? cellValue(sheet, row.rowKey, partColumn.columnKey) : '';
+      const partScopedOptions = partValue ? partMaterialOptions.filter((option) => option.partName === partValue) : [];
+      const sourceType = columnSourceType(column);
+      const sourceField = columnSourceField(column);
+      const renderDirectInput = () => {
+        const directValue = cell.formulaText || cell.defaultValue || '';
+        const formulaColumn = columnSourceType(column) === 'formula';
+        return (
+          <Input.TextArea
+            className={selectedCellId === cell.id ? 'template-sheet-input template-sheet-input-active' : 'template-sheet-input'}
+            value={directValue}
+            placeholder={formulaColumn ? '例: 订购数量*単価' : cell.valueType === 'money' || cell.valueType === 'number' ? '0' : '-'}
+            autoSize={{ minRows: 1, maxRows: 3 }}
+            onFocus={() => setSelectedCellId(cell.id)}
+            onChange={(event) => {
+              const value = event.target.value;
+              const formulaValue = formulaColumn || value.startsWith('=');
+              updateCell(sheet.id, cell.id, {
+                defaultValue: formulaValue ? '' : value,
+                formulaText: formulaValue ? value : '',
+                cellRole: formulaValue ? 'formula' : 'input'
+              });
+            }}
+          />
+        );
+      };
+      if (row.rowKey !== 'summary' && sourceType === 'part_material' && sourceField === 'partName') {
+        return (
+          <Select
+            className="template-sheet-select"
+            showSearch
+            optionFilterProp="label"
+            placeholder="部材を選択"
+            value={cell.defaultValue || undefined}
+            options={partOptions(parts)}
+            onClick={() => setSelectedCellId(cell.id)}
+            onChange={(partName) => {
+              const option = partMaterialOptions.find((item) => item.partName === partName);
+              if (option) {
+                applyPartMaterialOption(sheet.id, row.rowKey, option);
+              } else {
+                applyPartOnly(sheet.id, row.rowKey, partName);
+              }
+            }}
+          />
+        );
+      }
+      if (row.rowKey !== 'summary' && sourceType === 'part_material' && sourceField === 'materialName') {
+        if (!selectedOption) {
+          return renderDirectInput();
+        }
+        return (
+          <Select
+            className="template-sheet-select"
+            showSearch
+            optionFilterProp="label"
+            placeholder="材料を選択"
+            disabled={!hasPartValue}
+            value={selectedOption?.optionId}
+            options={partScopedOptions.map((option) => ({
+              value: option.optionId,
+              label: option.materialName
+            }))}
+            onClick={() => setSelectedCellId(cell.id)}
+            onChange={(optionId) => {
+              const option = partMaterialOptions.find((item) => item.optionId === optionId);
+              if (option) {
+                applyPartMaterialOption(sheet.id, row.rowKey, option);
+              }
+            }}
+          />
+        );
+      }
+      if (row.rowKey !== 'summary' && sourceType === 'part_material' && sourceField === 'size') {
+        if (!selectedOption || selectedOption.sizeOptions.length === 0) {
+          return renderDirectInput();
+        }
+        return (
+          <Select
+            className="template-sheet-select"
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            disabled={!selectedOption}
+            placeholder="尺寸を選択"
+            value={cell.defaultValue || undefined}
+            options={(selectedOption?.sizeOptions ?? []).map((option) => ({
+              value: option.sizeText,
+              label: option.sizeText
+            }))}
+            onClick={() => setSelectedCellId(cell.id)}
+            onChange={(value) => updateLinkedPartMaterialCell(sheet.id, row.rowKey, column.columnKey, value ?? '')}
+          />
+        );
+      }
+      if (row.rowKey !== 'summary' && sourceType === 'part_material' && sourceField === 'print') {
+        if (!selectedOption || selectedOption.printOptions.length === 0) {
+          return renderDirectInput();
+        }
+        return (
+          <Select
+            className="template-sheet-select"
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            disabled={!selectedOption}
+            placeholder="印刷色を選択"
+            value={cell.defaultValue || undefined}
+            options={(selectedOption?.printOptions ?? []).map((option) => ({
+              value: option.printSpecText,
+              label: option.printSpecText
+            }))}
+            onClick={() => setSelectedCellId(cell.id)}
+            onChange={(value) => updateLinkedPartMaterialCell(sheet.id, row.rowKey, column.columnKey, value ?? '')}
+          />
+        );
+      }
+      if (row.rowKey !== 'summary' && sourceType === 'part_material' && sourceField === 'process') {
+        if (!selectedOption || selectedOption.processOptions.length === 0) {
+          return renderDirectInput();
+        }
+        const route = selectedOption ? processRoute(selectedOption) : '';
+        const options = Array.from(new Set([route, ...(selectedOption?.processOptions ?? []).map((option) => option.processName)].filter(Boolean)));
+        return (
+          <Select
+            className="template-sheet-select"
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            disabled={!selectedOption}
+            placeholder="加工を選択"
+            value={cell.defaultValue || undefined}
+            options={options.map((option) => ({ value: option, label: option }))}
+            onClick={() => setSelectedCellId(cell.id)}
+            onChange={(value) => updateLinkedPartMaterialCell(sheet.id, row.rowKey, column.columnKey, value ?? '')}
+          />
+        );
+      }
+      if (row.rowKey !== 'summary' && sourceType === 'part_material' && sourceField === 'processor') {
+        if (!selectedOption || selectedOption.processorOptions.length === 0) {
+          return renderDirectInput();
+        }
+        return (
+          <Select
+            className="template-sheet-select"
+            showSearch
+            optionFilterProp="label"
+            placeholder="加工方を選択"
+            value={cell.defaultValue || undefined}
+            options={selectedOption.processorOptions.map((processor) => {
+              const price = processorPriceForRow(sheet, row.rowKey, selectedOption, processor.processorName);
+              return {
+                value: processor.processorName,
+                label:
+                  price?.unitPrice === undefined
+                    ? processor.processorName
+                    : `${processor.processorName} / ${Number(price.unitPrice).toLocaleString()} ${price.currency ?? 'JPY'}`
+              };
+            })}
+            onClick={() => setSelectedCellId(cell.id)}
+            onChange={(value) => applyProcessorOption(sheet.id, row.rowKey, value)}
+          />
+        );
+      }
+      return renderDirectInput();
+    };
     return [
-      {
-        title: '項目',
-        dataIndex: 'label',
-        fixed: 'left',
-        width: 170,
-        render: (_, row) => <strong>{row.label}</strong>
-      },
       ...sheet.columns.map((column) => ({
         title: column.label,
         dataIndex: column.columnKey,
@@ -456,49 +1181,224 @@ function TemplateEditor({ detail, saving, onSave }: { detail: GridTemplateDetail
           if (!cell) {
             return <span className="grid-empty-cell">—</span>;
           }
-          const active = selectedCellId === cell.id;
-          const display = cellDisplayValue(cell);
-          return (
-            <button type="button" className={active ? 'template-sheet-cell template-sheet-cell-active' : 'template-sheet-cell'} onClick={() => setSelectedCellId(cell.id)}>
-              <span>{display}</span>
-              {cell.formulaText ? <small>計算</small> : null}
-            </button>
-          );
+          return renderCostTemplateCell(cell, row, column);
         }
       }))
     ];
   };
 
   const renderSheet = (sheet: GridTemplateSheet) => {
-    const selectedCell = sheet.cells.find((cell) => cell.id === selectedCellId);
-    const selectedRow = sheet.rows.find((row) => row.rowKey === selectedCell?.rowKey);
-    const selectedColumn = sheet.columns.find((column) => column.columnKey === selectedCell?.columnKey);
-    const selectedRule = selectedCalculationRule(selectedCell?.formulaText);
-    const selectedRuleOptions =
-      selectedRule === customRuleValue ? [{ value: customRuleValue, label: '既存ルール（移行中）' }, ...calculationRuleOptions] : calculationRuleOptions;
-    const scrollX = Math.max(920, sheet.columns.length * 160 + 170);
+    const scrollX = Math.max(920, sheet.columns.length * 160);
+    const caseModule = caseTemplateModuleForRole(sheet.sheetRole);
+    if (caseModule) {
+      const cellMap = new Map(sheet.cells.map((cell) => [`${cell.rowKey}:${cell.columnKey}`, cell]));
+      if (caseModule.role === 'spec_template') {
+        const fieldRows = packagingSpecFields.map((field) => {
+          const row = sheet.rows.find((item) => item.rowKey === field.rowKey);
+          return {
+            ...field,
+            title: row?.label ?? field.label,
+            onTitleChange: (value: string) => row && updateRow(sheet.id, row.rowKey, { label: value })
+          };
+        });
+        return (
+          <div className="template-module-config">
+            <section className="module-config-hero">
+              <div>
+                <span>{caseModule.tabLabel}</span>
+                <h3>{caseModule.sheetLabel}</h3>
+                <p>案件の包装式样は网页表单として入力します。数量、納品書区分、添付資料だけを标准化します。</p>
+              </div>
+              <Tag color="blue">启用后带入案件</Tag>
+            </section>
+            <section className="module-config-panel">
+              <div className="module-config-grid">
+                <label>
+                  <span>モジュール名</span>
+                  <Input value={sheet.sheetName} onChange={(event) => updateSheet(sheet.id, { sheetName: event.target.value })} />
+                </label>
+                <label>
+                  <span>用途</span>
+                  <Input value="包装仕様 / 納品書 / 添付資料" disabled />
+                </label>
+                <div>
+                  <span>标准 key</span>
+                  <strong>{fieldRows.length}</strong>
+                </div>
+                <div>
+                  <span>案件中显示</span>
+                  <strong>网页表单</strong>
+                </div>
+              </div>
+            </section>
+            <section className="packaging-template-preview">
+              <div className="module-section-title">
+                <span>包装仕様表单</span>
+                <strong>案件里直接按这个网页结构填写</strong>
+              </div>
+              <div className="packaging-template-form">
+                {fieldRows.slice(0, 2).map((field) => (
+                  <label key={field.rowKey}>
+                    <span>{field.inputType === 'number' ? '数量入力' : '入力'}</span>
+                    <Input value={field.title} onChange={(event) => field.onTitleChange(event.target.value)} />
+                  </label>
+                ))}
+                <label>
+                  <span>下拉选择</span>
+                  <Select
+                    value={fieldRows.find((field) => field.rowKey === 'delivery_document_type')?.title}
+                    options={[{ value: '納品書', label: '納品書' }]}
+                    disabled
+                  />
+                </label>
+              </div>
+              <div className="packaging-template-options">
+                <span>納品書选项</span>
+                <Tag>仮納品書</Tag>
+                <Tag>指定仮納品書</Tag>
+                <Tag>指定納品書</Tag>
+              </div>
+              <div className="packaging-template-upload">
+                <UploadOutlined />
+                <div>
+                  <strong>{fieldRows.find((field) => field.rowKey === 'packaging_attachments')?.title ?? '添付資料'}</strong>
+                  <span>案件中上传包装图、截图、PDF、PNG 等附件。</span>
+                </div>
+              </div>
+            </section>
+          </div>
+        );
+      }
+      if (caseModule.role === 'content_template') {
+        return (
+          <div className="template-module-config">
+            <section className="module-config-hero">
+              <div>
+                <span>{caseModule.tabLabel}</span>
+                <h3>{caseModule.sheetLabel}</h3>
+                <p>案件ではタイトルとアップロード枠だけを表示します。セット内容、図柄、画像、PDF などをまとめて添付します。</p>
+              </div>
+              <Tag color="blue">启用后带入案件</Tag>
+            </section>
+            <section className="module-config-panel">
+              <div className="module-config-grid">
+                <label>
+                  <span>モジュール名</span>
+                  <Input value={sheet.sheetName} onChange={(event) => updateSheet(sheet.id, { sheetName: event.target.value })} />
+                </label>
+                <label>
+                  <span>用途</span>
+                  <Input value="セット内容 / 図柄ファイル" disabled />
+                </label>
+                <div>
+                  <span>标准 key</span>
+                  <strong>1</strong>
+                </div>
+                <div>
+                  <span>案件中显示</span>
+                  <strong>标题 + 上传框</strong>
+                </div>
+              </div>
+            </section>
+            <section className="set-content-template-preview">
+              <h3>セット内容 / 図柄</h3>
+              <div className="set-content-template-upload">
+                <UploadOutlined />
+                <span>案件中在这个框里上传文件</span>
+              </div>
+            </section>
+          </div>
+        );
+      }
+      const fieldRows =
+        caseModule.role === 'style_detail_template'
+          ? sheet.columns.map((column) => ({
+              key: column.columnKey,
+              title: column.label,
+              type: column.valueType,
+              helper: column.sourceType === 'part_material' ? '主数据关联' : column.sourceType === 'formula' ? '自动计算' : '手输入',
+              onTitleChange: (value: string) => updateColumn(sheet.id, column.columnKey, { label: value }),
+              fixed: column.sourceType === 'formula'
+            }))
+          : sheet.rows.map((row) => ({
+              key: row.rowKey,
+              title: row.label,
+              type: cellMap.get(`${row.rowKey}:B`)?.defaultValue || 'text',
+              helper: cellMap.get(`${row.rowKey}:E`)?.defaultValue || '案件资料字段',
+              onTitleChange: (value: string) => updateRow(sheet.id, row.rowKey, { label: value }),
+              fixed: false
+            }));
+      return (
+        <div className="template-module-config">
+          <section className="module-config-hero">
+            <div>
+              <span>{caseModule.tabLabel}</span>
+              <h3>{caseModule.sheetLabel}</h3>
+              <p>{caseModule.description}</p>
+            </div>
+            <Tag color="blue">启用后带入案件</Tag>
+          </section>
+          <section className="module-config-panel">
+            <div className="module-config-grid">
+              <label>
+                <span>モジュール名</span>
+                <Input value={sheet.sheetName} onChange={(event) => updateSheet(sheet.id, { sheetName: event.target.value })} />
+              </label>
+              <label>
+                <span>用途</span>
+                <Input value={caseModule.sheetLabel} disabled />
+              </label>
+              <div>
+                <span>标准 key</span>
+                <strong>{fieldRows.length}</strong>
+              </div>
+              <div>
+                <span>案件中显示</span>
+                <strong>{caseModule.role === 'style_detail_template' ? '网页明细表' : '网页资料卡'}</strong>
+              </div>
+            </div>
+          </section>
+          <section className="module-config-fields">
+            <div className="module-section-title">
+              <span>标准字段</span>
+              <strong>{caseModule.role === 'style_detail_template' ? '案件里按行维护明细，不在这里预览表格' : '案件里按资料卡维护，不在这里预览表格'}</strong>
+            </div>
+            <div className="module-field-grid">
+              {fieldRows.map((field) => (
+                <article key={field.key} className="module-field-card">
+                  <div className="module-field-card-header">
+                    <code>{field.key}</code>
+                    <Tag>{field.type}</Tag>
+                  </div>
+                  <label>
+                    <span>显示名</span>
+                    <Input value={field.title} disabled={field.fixed} onChange={(event) => field.onTitleChange(event.target.value)} />
+                  </label>
+                  <div className="module-field-helper">
+                    <span>用途</span>
+                    <strong>{text(field.helper)}</strong>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        </div>
+      );
+    }
     return (
       <div className="template-sheet-view">
-        <div className="template-sheet-summary">
+        <div className="template-intent-panel">
           <div>
-            <span>売価</span>
-            <strong>{summaryValue(sheet, 'L1')}</strong>
+            <span>テンプレートの役割</span>
+            <strong>部材・材料・加工条件とセル値を保存</strong>
           </div>
           <div>
-            <span>別途費用</span>
-            <strong>{summaryValue(sheet, 'R1')}</strong>
+            <span>案件套用後</span>
+            <strong>数量を入れて金額ルールを再計算</strong>
           </div>
           <div>
-            <span>売上合計金額</span>
-            <strong>{summaryValue(sheet, 'Y1')}</strong>
-          </div>
-          <div>
-            <span>利益率</span>
-            <strong>{summaryValue(sheet, 'AH1')}</strong>
-          </div>
-          <div>
-            <span>通貨レート</span>
-            <strong>{summaryValue(sheet, 'AR1')}</strong>
+            <span>テンプレート外</span>
+            <strong>売価・利益率・顧客条件・日付・確認印</strong>
           </div>
         </div>
         <Card className="qf-card template-sheet-meta" size="small">
@@ -516,44 +1416,29 @@ function TemplateEditor({ detail, saving, onSave }: { detail: GridTemplateDetail
               <strong>{sheet.rows.length}</strong>
             </div>
             <div>
-              <span>項目数</span>
+              <span>セル数</span>
               <strong>{sheet.cells.length}</strong>
             </div>
           </div>
         </Card>
-        <Card className="qf-card template-rule-card" size="small" title="計算ルール">
-          {selectedCell ? (
-            <div className="template-rule-grid">
-              <div className="template-rule-target">
-                <span>対象項目</span>
-                <strong>
-                  {text(selectedRow?.label)} / {text(selectedColumn?.label)}
-                </strong>
-              </div>
-              <Select value={selectedCell.cellRole} options={cellRoleOptions} onChange={(value) => updateCell(sheet.id, selectedCell.id, { cellRole: value })} />
-              <Select value={selectedCell.valueType} options={valueTypeOptions} onChange={(value) => updateCell(sheet.id, selectedCell.id, { valueType: value })} />
-              <Input aria-label="初期値" value={selectedCell.defaultValue ?? ''} placeholder="初期値" onChange={(event) => updateCell(sheet.id, selectedCell.id, { defaultValue: event.target.value })} />
-              <Select
-                aria-label="計算ルール"
-                value={selectedRule}
-                options={selectedRuleOptions}
-                onChange={(value) => {
-                  if (value === customRuleValue) {
-                    return;
-                  }
-                  updateCell(sheet.id, selectedCell.id, { formulaText: value === manualRuleValue ? '' : value });
-                }}
-              />
-              <Space>
-                <span>editable</span>
-                <Switch checked={selectedCell.editable} onChange={(checked) => updateCell(sheet.id, selectedCell.id, { editable: checked })} />
-                <span>sensitive</span>
-                <Switch checked={selectedCell.sensitive} onChange={(checked) => updateCell(sheet.id, selectedCell.id, { sensitive: checked })} />
-              </Space>
-            </div>
-          ) : (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="編集するセルを選択してください" />
-          )}
+        <Card
+          className="qf-card template-column-card"
+          size="small"
+          title="列設計"
+          extra={
+            <Button size="small" icon={<PlusOutlined />} onClick={() => addColumn(sheet.id)}>
+              列を追加
+            </Button>
+          }
+        >
+          <Table<GridTemplateColumn>
+            rowKey="columnKey"
+            size="small"
+            columns={buildColumnDesignColumns(sheet)}
+            dataSource={sheet.columns}
+            pagination={false}
+            scroll={{ x: 780 }}
+          />
         </Card>
         <Table<GridTemplateRow>
           className="template-cost-sheet-table"
@@ -569,11 +1454,75 @@ function TemplateEditor({ detail, saving, onSave }: { detail: GridTemplateDetail
     );
   };
 
+  const costTemplateSheet =
+    draft.sheets.find((sheet) => sheet.sheetRole === 'cost_quantity') ??
+    draft.sheets.find((sheet) => !nonCostGridSheetRoles.has(sheet.sheetRole));
+  const caseTemplateSheets = draft.sheets.filter(isCaseTemplateSheet);
+  const activeCaseTemplateSheets = caseTemplateSheets.filter(isActiveCaseTemplateSheet);
+  const isCaseTemplateModuleEnabled = (role: string) => activeCaseTemplateSheets.some((sheet) => sheet.sheetRole === role);
+  const activeCaseTemplateSheetsByRole = (role: string) => activeCaseTemplateSheets.filter((sheet) => sheet.sheetRole === role);
+  const renderCaseTemplateModule = (role: string) => {
+    const module = caseTemplateModules.find((item) => item.role === role);
+    const sheets = activeCaseTemplateSheetsByRole(role);
+    return sheets.length ? (
+      <Space direction="vertical" size={16} style={{ width: '100%' }}>
+        <Alert
+          showIcon
+          type="info"
+          message={module?.message ?? '案件テンプレートを启用します'}
+          description={module?.description ?? '创建案件原价计算时会一并带入，作为案件单位资料维护。'}
+        />
+        {sheets.map((sheet) => (
+          <section key={sheet.id} className="template-case-section">
+            {renderSheet(sheet)}
+          </section>
+        ))}
+      </Space>
+    ) : (
+      <Empty description={`${module?.tabLabel ?? '案件模板'}未启用`} />
+    );
+  };
+  const templateTabs = [
+    ...(costTemplateSheet
+      ? [
+          {
+            key: String(costTemplateSheet.id),
+            label: `${costTemplateSheet.sheetName} (${costTemplateSheet.sheetRole})`,
+            children: renderSheet(costTemplateSheet)
+          }
+        ]
+      : []),
+    ...caseTemplateModules
+      .filter((module) => isCaseTemplateModuleEnabled(module.role))
+      .map((module) => ({
+        key: `case-template-${module.role}`,
+        label: module.tabLabel,
+        children: renderCaseTemplateModule(module.role)
+      }))
+  ];
+  const activeCaseTemplateSheet = activeCaseTemplateSheets.find((sheet) => sheet.id === activeSheetId);
+  const activeTemplateKey = activeCaseTemplateSheet
+    ? `case-template-${activeCaseTemplateSheet.sheetRole}`
+    : activeSheetId && activeSheetId === costTemplateSheet?.id
+      ? String(activeSheetId)
+      : templateTabs[0]?.key;
+
   return (
     <Space orientation="vertical" size={16} style={{ width: '100%' }}>
       <div className="qf-card">
         <Space orientation="vertical" size={16} style={{ width: '100%' }}>
           <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+            {caseTemplateModules.map((module) => (
+              <Space key={module.role}>
+                <span>{module.switchLabel}</span>
+                <Switch
+                  checked={isCaseTemplateModuleEnabled(module.role)}
+                  checkedChildren="启用"
+                  unCheckedChildren="停用"
+                  onChange={(checked) => setCaseTemplateModuleEnabled(module.role, checked)}
+                />
+              </Space>
+            ))}
             <Button type="primary" loading={saving} onClick={() => void onSave(draft)}>
               {draft.template.status === 'PUBLISHED' ? '草稿として保存' : '保存'}
             </Button>
@@ -599,29 +1548,17 @@ function TemplateEditor({ detail, saving, onSave }: { detail: GridTemplateDetail
         </Space>
       </div>
       <Tabs
-        activeKey={activeSheetId ? String(activeSheetId) : 'output-mappings'}
-        items={[
-          ...draft.sheets.map((sheet) => ({
-            key: String(sheet.id),
-            label: `${sheet.sheetName} (${sheet.sheetRole})`,
-            children: renderSheet(sheet)
-          })),
-          {
-            key: 'output-mappings',
-            label: '输出映射',
-            children: (draft.mappings ?? []).length ? (
-              <Table rowKey="mappingId" size="small" columns={mappingColumns} dataSource={draft.mappings ?? []} pagination={false} scroll={{ x: 950 }} />
-            ) : (
-              <Empty description="输出映射がありません" />
-            )
-          }
-        ]}
+        activeKey={activeTemplateKey}
+        items={templateTabs}
         onChange={(key) => {
-          if (key === 'output-mappings') {
-            setActiveSheetId(undefined);
+          if (key.startsWith('case-template-')) {
+            const role = key.replace('case-template-', '');
+            const sheet = activeCaseTemplateSheetsByRole(role)[0];
+            setActiveSheetId(sheet?.id);
+            setSelectedCellId(sheet?.cells[0]?.id);
             return;
           }
-          const sheet = draft.sheets.find((item) => item.id === Number(key));
+          const sheet = costTemplateSheet?.id === Number(key) ? costTemplateSheet : undefined;
           setActiveSheetId(sheet?.id);
           setSelectedCellId(sheet?.cells[0]?.id);
         }}

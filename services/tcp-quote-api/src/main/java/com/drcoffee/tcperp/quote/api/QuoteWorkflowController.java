@@ -16,6 +16,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -257,6 +258,30 @@ class QuoteWorkflowController {
         updateGridCell(workbookId, cell);
       }
     }
+    recalculateGridWorkbook(workbookId);
+    return gridWorkbook(workbookId);
+  }
+
+  @PostMapping("/grid-workbooks/{workbookId}/rows")
+  GridWorkbookDto addGridWorkbookRow(
+      @PathVariable("workbookId") long workbookId, @RequestBody GridWorkbookRowMutationInput input, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    if (gridWorkbook(workbookId).readonly()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "History quote round is read only");
+    }
+    addStyleDetailWorkbookRow(workbookId, input);
+    recalculateGridWorkbook(workbookId);
+    return gridWorkbook(workbookId);
+  }
+
+  @DeleteMapping("/grid-workbooks/{workbookId}/rows")
+  GridWorkbookDto deleteGridWorkbookRow(
+      @PathVariable("workbookId") long workbookId, @RequestBody GridWorkbookRowMutationInput input, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    if (gridWorkbook(workbookId).readonly()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "History quote round is read only");
+    }
+    deleteStyleDetailWorkbookRow(workbookId, input);
     recalculateGridWorkbook(workbookId);
     return gridWorkbook(workbookId);
   }
@@ -1966,7 +1991,7 @@ class QuoteWorkflowController {
   private List<GridTemplateColumnDto> gridTemplateColumns(long templateSheetId) {
     return jdbcTemplate.query(
         """
-        select template_column_id, column_key, column_ref, label, value_type
+        select template_column_id, column_key, column_ref, label, value_type, source_type, source_field
         from quote_cost_grid_template_columns
         where template_sheet_id = ?
         order by sort_order, column_ref
@@ -1977,7 +2002,9 @@ class QuoteWorkflowController {
                 rs.getString("column_key"),
                 rs.getString("column_ref"),
                 rs.getString("label"),
-                rs.getString("value_type")),
+                rs.getString("value_type"),
+                rs.getString("source_type"),
+                rs.getString("source_field")),
         templateSheetId);
   }
 
@@ -2111,8 +2138,8 @@ class QuoteWorkflowController {
     jdbcTemplate.update(
         """
         insert into quote_cost_grid_template_columns
-          (template_sheet_id, column_key, column_ref, label, value_type, sort_order)
-        select ?, column_key, column_ref, label, value_type, sort_order
+          (template_sheet_id, column_key, column_ref, label, value_type, source_type, source_field, sort_order)
+        select ?, column_key, column_ref, label, value_type, source_type, source_field, sort_order
         from quote_cost_grid_template_columns
         where template_sheet_id = ?
         """,
@@ -2185,6 +2212,10 @@ class QuoteWorkflowController {
     if (sheet == null || sheet.id() == null) {
       return;
     }
+    Long templateSheetId = resolveTemplateSheetId(templateVersionId, sheet);
+    if (templateSheetId == null) {
+      templateSheetId = createGridTemplateSheet(templateVersionId, sheet);
+    }
     jdbcTemplate.update(
         """
         update quote_cost_grid_template_sheets
@@ -2198,22 +2229,171 @@ class QuoteWorkflowController {
         sheet.sheetRole(),
         sheet.sheetRole(),
         sheet.sheetRole(),
-        sheet.id(),
+        templateSheetId,
         templateVersionId);
-    if (sheet.rows() != null) {
-      for (GridTemplateRowUpdateInput row : sheet.rows()) {
-        updateGridTemplateRow(sheet.id(), row);
+    boolean hasStructureUpdate = sheet.rows() != null || sheet.columns() != null || sheet.cells() != null;
+    if (hasStructureUpdate && (sheet.rows() == null || sheet.columns() == null || sheet.cells() == null)) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Template sheet updates require rows, columns, and cells");
+    }
+    if (hasStructureUpdate) {
+      replaceGridTemplateSheetStructure(templateSheetId, sheet);
+    }
+  }
+
+  private long createGridTemplateSheet(long templateVersionId, GridTemplateSheetUpdateInput sheet) {
+    if (sheet.sheetName() == null || sheet.sheetName().isBlank() || sheet.sheetRole() == null || sheet.sheetRole().isBlank()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Template sheet name and role are required");
+    }
+    Integer nextSortOrder =
+        jdbcTemplate.queryForObject(
+            """
+            select coalesce(max(sort_order), 0) + 10
+            from quote_cost_grid_template_sheets
+            where template_version_id = ?
+            """,
+            Integer.class,
+            templateVersionId);
+    KeyHolder keyHolder = new GeneratedKeyHolder();
+    jdbcTemplate.update(
+        connection -> {
+          var statement =
+              connection.prepareStatement(
+                  """
+                  insert into quote_cost_grid_template_sheets
+                    (template_version_id, sheet_name, sheet_role, sort_order)
+                  values (?, ?, ?, ?)
+                  """,
+                  new String[] {"template_sheet_id"});
+          statement.setLong(1, templateVersionId);
+          statement.setString(2, sheet.sheetName());
+          statement.setString(3, sheet.sheetRole());
+          statement.setInt(4, nextSortOrder == null ? 10 : nextSortOrder);
+          return statement;
+        },
+        keyHolder);
+    return keyHolder.getKey().longValue();
+  }
+
+  private Long resolveTemplateSheetId(long templateVersionId, GridTemplateSheetUpdateInput sheet) {
+    List<Long> direct =
+        jdbcTemplate.query(
+            """
+            select template_sheet_id
+            from quote_cost_grid_template_sheets
+            where template_sheet_id = ? and template_version_id = ?
+            """,
+            (rs, rowNum) -> rs.getLong("template_sheet_id"),
+            sheet.id(),
+            templateVersionId);
+    if (!direct.isEmpty()) {
+      return direct.getFirst();
+    }
+    String sheetRole = sheet.sheetRole();
+    if (sheetRole != null && !sheetRole.isBlank()) {
+      List<Long> byRole =
+          jdbcTemplate.query(
+              """
+              select template_sheet_id
+              from quote_cost_grid_template_sheets
+              where template_version_id = ? and sheet_role = ?
+              order by sort_order, template_sheet_id
+              limit 1
+              """,
+              (rs, rowNum) -> rs.getLong("template_sheet_id"),
+              templateVersionId,
+              sheetRole);
+      if (!byRole.isEmpty()) {
+        return byRole.getFirst();
       }
     }
-    if (sheet.columns() != null) {
-      for (GridTemplateColumnUpdateInput column : sheet.columns()) {
-        updateGridTemplateColumn(sheet.id(), column);
+    if (sheet.sheetName() != null && !sheet.sheetName().isBlank()) {
+      List<Long> byName =
+          jdbcTemplate.query(
+              """
+              select template_sheet_id
+              from quote_cost_grid_template_sheets
+              where template_version_id = ? and sheet_name = ?
+              order by sort_order, template_sheet_id
+              limit 1
+              """,
+              (rs, rowNum) -> rs.getLong("template_sheet_id"),
+              templateVersionId,
+              sheet.sheetName());
+      if (!byName.isEmpty()) {
+        return byName.getFirst();
       }
     }
-    if (sheet.cells() != null) {
-      for (GridTemplateCellUpdateInput cell : sheet.cells()) {
-        updateGridTemplateCell(sheet.id(), cell);
+    return null;
+  }
+
+  private void replaceGridTemplateSheetStructure(long templateSheetId, GridTemplateSheetUpdateInput sheet) {
+    jdbcTemplate.update("delete from quote_cost_grid_template_cells where template_sheet_id = ?", templateSheetId);
+    jdbcTemplate.update("delete from quote_cost_grid_template_rows where template_sheet_id = ?", templateSheetId);
+    jdbcTemplate.update("delete from quote_cost_grid_template_columns where template_sheet_id = ?", templateSheetId);
+    int rowSort = 10;
+    for (GridTemplateRowUpdateInput row : sheet.rows()) {
+      if (row == null || row.rowKey() == null || row.rowKey().isBlank()) {
+        continue;
       }
+      jdbcTemplate.update(
+          """
+          insert into quote_cost_grid_template_rows
+            (template_sheet_id, row_key, row_no, label, sort_order)
+          values (?, ?, ?, ?, ?)
+          """,
+          templateSheetId,
+          row.rowKey(),
+          row.rowNo() == null ? rowSort : row.rowNo(),
+          defaultString(row.label(), row.rowKey()),
+          rowSort);
+      rowSort += 10;
+    }
+    int columnSort = 10;
+    for (GridTemplateColumnUpdateInput column : sheet.columns()) {
+      if (column == null || column.columnKey() == null || column.columnKey().isBlank()) {
+        continue;
+      }
+      String columnRef = defaultString(column.columnRef(), column.columnKey());
+      jdbcTemplate.update(
+          """
+          insert into quote_cost_grid_template_columns
+            (template_sheet_id, column_key, column_ref, label, value_type, source_type, source_field, sort_order)
+          values (?, ?, ?, ?, ?, ?, ?, ?)
+          """,
+          templateSheetId,
+          column.columnKey(),
+          columnRef,
+          defaultString(column.label(), columnRef),
+          defaultString(column.valueType(), "text"),
+          defaultString(column.sourceType(), "manual"),
+          nullableString(column.sourceField()),
+          columnSort);
+      columnSort += 10;
+    }
+    int cellSort = 10;
+    for (GridTemplateCellUpdateInput cell : sheet.cells()) {
+      if (cell == null || cell.rowKey() == null || cell.columnKey() == null || cell.cellRef() == null) {
+        continue;
+      }
+      jdbcTemplate.update(
+          """
+          insert into quote_cost_grid_template_cells
+            (template_sheet_id, row_key, column_key, cell_ref, cell_role, value_type,
+             default_value, formula_text, editable, sensitive_flag, sort_order)
+          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          """,
+          templateSheetId,
+          cell.rowKey(),
+          cell.columnKey(),
+          cell.cellRef(),
+          defaultString(cell.cellRole(), "input"),
+          defaultString(cell.valueType(), "text"),
+          nullableString(cell.defaultValue()),
+          nullableString(cell.formulaText()),
+          cell.editable() == null || cell.editable(),
+          cell.sensitive() == null || cell.sensitive(),
+          cellSort);
+      cellSort += 10;
     }
   }
 
@@ -2506,7 +2686,8 @@ class QuoteWorkflowController {
       }
     }
     for (Map<String, Object> sheet : sheets) {
-      if ("cost_quantity".equals(String.valueOf(sheet.get("sheet_role")))) {
+      String sheetRole = String.valueOf(sheet.get("sheet_role"));
+      if ("cost_quantity".equals(sheetRole) || sheetRole.startsWith("disabled_")) {
         continue;
       }
       copyTemplateSheetToWorkbook(
@@ -2586,19 +2767,108 @@ class QuoteWorkflowController {
   }
 
   private void copyTemplateCells(long templateSheetId, long workbookSheetId) {
-    jdbcTemplate.update(
-        """
-        insert into quote_cost_grid_workbook_cells
-          (workbook_sheet_id, row_key, column_key, cell_ref, cell_role, value_type, raw_value,
-           formula_text, editable, sensitive_flag, sort_order)
-        select ?, row_key, column_key, cell_ref, cell_role, value_type, default_value,
-               formula_text, editable, sensitive_flag, sort_order
-        from quote_cost_grid_template_cells
-        where template_sheet_id = ?
-        """,
-        workbookSheetId,
-        templateSheetId);
+    List<GridTemplateRowDto> rows = gridTemplateRows(templateSheetId);
+    List<GridTemplateColumnDto> columns = gridTemplateColumns(templateSheetId);
+    int firstDetailRow =
+        rows.stream().filter(row -> !"summary".equals(row.rowKey())).mapToInt(GridTemplateRowDto::rowNo).min().orElse(0);
+    int lastDetailRow =
+        rows.stream().filter(row -> !"summary".equals(row.rowKey())).mapToInt(GridTemplateRowDto::rowNo).max().orElse(0);
+    List<Map<String, Object>> cells =
+        jdbcTemplate.queryForList(
+            """
+            select row_key, column_key, cell_ref, cell_role, value_type, default_value,
+                   formula_text, editable, sensitive_flag, sort_order
+            from quote_cost_grid_template_cells
+            where template_sheet_id = ?
+            order by sort_order, cell_ref
+            """,
+            templateSheetId);
+    for (Map<String, Object> cell : cells) {
+      String rowKey = (String) cell.get("row_key");
+      int rowNo =
+          rows.stream()
+              .filter(row -> row.rowKey().equals(rowKey))
+              .map(GridTemplateRowDto::rowNo)
+              .findFirst()
+              .orElse(0);
+      jdbcTemplate.update(
+          """
+          insert into quote_cost_grid_workbook_cells
+            (workbook_sheet_id, row_key, column_key, cell_ref, cell_role, value_type, raw_value,
+             formula_text, editable, sensitive_flag, sort_order)
+          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          """,
+          workbookSheetId,
+          cell.get("row_key"),
+          cell.get("column_key"),
+          cell.get("cell_ref"),
+          cell.get("cell_role"),
+          cell.get("value_type"),
+          cell.get("default_value"),
+          workbookFormulaText((String) cell.get("formula_text"), rowKey, rowNo, columns, firstDetailRow, lastDetailRow),
+          cell.get("editable"),
+          cell.get("sensitive_flag"),
+          cell.get("sort_order"));
+    }
   }
+
+  private String workbookFormulaText(
+      String templateFormula,
+      String rowKey,
+      int rowNo,
+      List<GridTemplateColumnDto> columns,
+      int firstDetailRow,
+      int lastDetailRow) {
+    if (templateFormula == null || templateFormula.isBlank()) {
+      return null;
+    }
+    String expression = templateFormula.trim();
+    if (expression.startsWith("=")) {
+      return expression;
+    }
+    String summaryFormula = summaryFormulaText(expression, columns, firstDetailRow, lastDetailRow);
+    if ("summary".equals(rowKey) && summaryFormula != null) {
+      return summaryFormula;
+    }
+    String converted = expression;
+    List<GridFormulaColumnToken> tokens = formulaColumnTokens(columns, rowNo);
+    tokens.sort((left, right) -> Integer.compare(right.token().length(), left.token().length()));
+    for (GridFormulaColumnToken token : tokens) {
+      converted = converted.replace(token.token(), token.cellRef());
+    }
+    return "=" + converted;
+  }
+
+  private String summaryFormulaText(
+      String expression, List<GridTemplateColumnDto> columns, int firstDetailRow, int lastDetailRow) {
+    if (!expression.startsWith("SUM(") || !expression.endsWith(")") || firstDetailRow <= 0 || lastDetailRow <= 0) {
+      return null;
+    }
+    String target = expression.substring(4, expression.length() - 1).trim();
+    for (GridTemplateColumnDto column : columns) {
+      if (target.equals(column.label()) || target.equals(column.columnKey()) || target.equals(column.columnRef())) {
+        return "=SUM(" + column.columnRef() + firstDetailRow + ":" + column.columnRef() + lastDetailRow + ")";
+      }
+    }
+    return null;
+  }
+
+  private List<GridFormulaColumnToken> formulaColumnTokens(List<GridTemplateColumnDto> columns, int rowNo) {
+    List<GridFormulaColumnToken> tokens = new ArrayList<>();
+    for (GridTemplateColumnDto column : columns) {
+      String cellRef = column.columnRef() + rowNo;
+      addFormulaColumnToken(tokens, column.label(), cellRef);
+    }
+    return tokens;
+  }
+
+  private void addFormulaColumnToken(List<GridFormulaColumnToken> tokens, String token, String cellRef) {
+    if (token != null && !token.isBlank()) {
+      tokens.add(new GridFormulaColumnToken(token, cellRef));
+    }
+  }
+
+  private record GridFormulaColumnToken(String token, String cellRef) {}
 
   private void updateGridCell(long workbookId, GridCellUpdateInput cell) {
     if (cell == null || cell.sheetName() == null || cell.cellRef() == null) {
@@ -2622,6 +2892,143 @@ class QuoteWorkflowController {
         workbookId,
         cell.sheetName(),
         cell.cellRef());
+  }
+
+  private void addStyleDetailWorkbookRow(long workbookId, GridWorkbookRowMutationInput input) {
+    long workbookSheetId = styleDetailWorkbookSheetId(workbookId, input);
+    int rowNo =
+        jdbcTemplate.queryForObject(
+            """
+            select coalesce(max(row_no), 0) + 1
+            from quote_cost_grid_workbook_rows
+            where workbook_sheet_id = ?
+            """,
+            Integer.class,
+            workbookSheetId);
+    String rowKey = "style_line_" + rowNo;
+    while (rowKeyExists(workbookSheetId, rowKey)) {
+      rowNo += 1;
+      rowKey = "style_line_" + rowNo;
+    }
+    String label = input.label() == null || input.label().isBlank() ? "明細" + rowNo : input.label().trim();
+    jdbcTemplate.update(
+        """
+        insert into quote_cost_grid_workbook_rows
+          (workbook_sheet_id, row_key, row_no, label, sort_order)
+        values (?, ?, ?, ?, ?)
+        """,
+        workbookSheetId,
+        rowKey,
+        rowNo,
+        label,
+        rowNo);
+
+    List<Map<String, Object>> columns =
+        jdbcTemplate.queryForList(
+            """
+            select column_key, column_ref, value_type, sort_order
+            from quote_cost_grid_workbook_columns
+            where workbook_sheet_id = ?
+            order by sort_order, column_ref
+            """,
+            workbookSheetId);
+    for (Map<String, Object> column : columns) {
+      String columnKey = String.valueOf(column.get("column_key"));
+      String columnRef = String.valueOf(column.get("column_ref"));
+      String formulaText = styleDetailFormula(columns, columnKey, rowNo);
+      jdbcTemplate.update(
+          """
+          insert into quote_cost_grid_workbook_cells
+            (workbook_sheet_id, row_key, column_key, cell_ref, cell_role, value_type,
+             raw_value, formula_text, editable, sensitive_flag, sort_order)
+          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          """,
+          workbookSheetId,
+          rowKey,
+          columnKey,
+          columnRef + rowNo,
+          formulaText == null ? "input" : "formula",
+          String.valueOf(column.get("value_type")),
+          null,
+          formulaText,
+          formulaText == null,
+          false,
+          rowNo * 100 + ((Number) column.get("sort_order")).intValue());
+    }
+  }
+
+  private void deleteStyleDetailWorkbookRow(long workbookId, GridWorkbookRowMutationInput input) {
+    long workbookSheetId = styleDetailWorkbookSheetId(workbookId, input);
+    if (input.rowKey() == null || input.rowKey().isBlank()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Row key is required");
+    }
+    jdbcTemplate.update(
+        "delete from quote_cost_grid_workbook_cells where workbook_sheet_id = ? and row_key = ?",
+        workbookSheetId,
+        input.rowKey());
+    jdbcTemplate.update(
+        "delete from quote_cost_grid_workbook_rows where workbook_sheet_id = ? and row_key = ?",
+        workbookSheetId,
+        input.rowKey());
+  }
+
+  private long styleDetailWorkbookSheetId(long workbookId, GridWorkbookRowMutationInput input) {
+    if (input == null || input.sheetName() == null || input.sheetName().isBlank()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sheet name is required");
+    }
+    List<Map<String, Object>> rows =
+        jdbcTemplate.queryForList(
+            """
+            select workbook_sheet_id, sheet_role
+            from quote_cost_grid_workbook_sheets
+            where grid_workbook_id = ? and sheet_name = ?
+            """,
+            workbookId,
+            input.sheetName());
+    if (rows.isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Grid sheet not found");
+    }
+    Map<String, Object> row = rows.get(0);
+    if (!"style_detail_template".equals(String.valueOf(row.get("sheet_role")))) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only style detail sheets support row mutations");
+    }
+    return ((Number) row.get("workbook_sheet_id")).longValue();
+  }
+
+  private boolean rowKeyExists(long workbookSheetId, String rowKey) {
+    Integer count =
+        jdbcTemplate.queryForObject(
+            """
+            select count(*)
+            from quote_cost_grid_workbook_rows
+            where workbook_sheet_id = ? and row_key = ?
+            """,
+            Integer.class,
+            workbookSheetId,
+            rowKey);
+    return count != null && count > 0;
+  }
+
+  private String styleDetailFormula(List<Map<String, Object>> columns, String columnKey, int rowNo) {
+    if (!"production_total_quantity".equals(columnKey)) {
+      return null;
+    }
+    String sampleSubmit = columnRef(columns, "sample_submit_quantity");
+    String sampleSpare = columnRef(columns, "sample_spare_quantity");
+    String delivery = columnRef(columns, "delivery_quantity");
+    String deliverySpare = columnRef(columns, "delivery_spare_quantity");
+    if (sampleSubmit == null || sampleSpare == null || delivery == null || deliverySpare == null) {
+      return null;
+    }
+    return sampleSubmit + rowNo + "+" + sampleSpare + rowNo + "+" + delivery + rowNo + "+" + deliverySpare + rowNo;
+  }
+
+  private String columnRef(List<Map<String, Object>> columns, String columnKey) {
+    return columns.stream()
+        .filter(column -> columnKey.equals(String.valueOf(column.get("column_key"))))
+        .map(column -> String.valueOf(column.get("column_ref")))
+        .findFirst()
+        .orElse(null);
   }
 
   private void recalculateGridWorkbook(long workbookId) {
@@ -2805,8 +3212,8 @@ class QuoteWorkflowController {
       jdbcTemplate.update(
           """
           insert into quote_cost_grid_template_columns
-            (template_sheet_id, column_key, column_ref, label, value_type, sort_order)
-          select ?, column_key, column_ref, label, value_type, sort_order
+            (template_sheet_id, column_key, column_ref, label, value_type, source_type, source_field, sort_order)
+          select ?, column_key, column_ref, label, value_type, 'manual', null, sort_order
           from quote_cost_grid_workbook_columns
           where workbook_sheet_id = ?
           """,
@@ -3313,7 +3720,14 @@ class QuoteWorkflowController {
 
   record GridTemplateRowDto(long id, String rowKey, int rowNo, String label) {}
 
-  record GridTemplateColumnDto(long id, String columnKey, String columnRef, String label, String valueType) {}
+  record GridTemplateColumnDto(
+      long id,
+      String columnKey,
+      String columnRef,
+      String label,
+      String valueType,
+      String sourceType,
+      String sourceField) {}
 
   record GridTemplateCellDto(
       long id,
@@ -3394,6 +3808,8 @@ class QuoteWorkflowController {
 
   record GridCellUpdateInput(String sheetName, String cellRef, String rawValue, String formulaText) {}
 
+  record GridWorkbookRowMutationInput(String sheetName, String rowKey, String label) {}
+
   record UpdateGridTemplateInput(
       String templateName,
       String productType,
@@ -3410,12 +3826,22 @@ class QuoteWorkflowController {
       List<GridTemplateColumnUpdateInput> columns,
       List<GridTemplateCellUpdateInput> cells) {}
 
-  record GridTemplateRowUpdateInput(Long id, Integer rowNo, String label) {}
+  record GridTemplateRowUpdateInput(Long id, String rowKey, Integer rowNo, String label) {}
 
-  record GridTemplateColumnUpdateInput(Long id, String label, String valueType) {}
+  record GridTemplateColumnUpdateInput(
+      Long id,
+      String columnKey,
+      String columnRef,
+      String label,
+      String valueType,
+      String sourceType,
+      String sourceField) {}
 
   record GridTemplateCellUpdateInput(
       Long id,
+      String rowKey,
+      String columnKey,
+      String cellRef,
       String cellRole,
       String valueType,
       String defaultValue,

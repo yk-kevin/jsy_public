@@ -222,31 +222,119 @@ const gridWorkbookApi = {
 
 const costGridTemplateDetailApi = {
   template: costGridTemplatesApi[0],
-  mappings: [
-    { mappingId: 1, templateVersionId: 1, targetScope: 'QUOTE_DOCUMENT', targetField: 'quantity', sourceSheetName: '__SELECTED__', sourceCellRef: 'L10', valueType: 'number', sensitive: false, sortOrder: 10 },
-    { mappingId: 2, templateVersionId: 1, targetScope: 'QUOTE_DOCUMENT', targetField: 'unitPrice', sourceSheetName: '__SELECTED__', sourceCellRef: 'L1', valueType: 'money', sensitive: false, sortOrder: 20 },
-    { mappingId: 3, templateVersionId: 1, targetScope: 'QUOTE_DOCUMENT', targetField: 'totalAmount', sourceSheetName: '__SELECTED__', sourceCellRef: 'Y1', valueType: 'money', sensitive: false, sortOrder: 30 }
-  ],
+  mappings: [],
   sheets: [
     {
       id: 1,
       sheetName: '10800',
       sheetRole: 'cost_quantity',
       rows: [
-        { id: 1, rowKey: 'quantity', rowNo: 10, label: '数量' },
-        { id: 2, rowKey: 'body', rowNo: 13, label: '本体' }
+        { id: 2, rowKey: 'body', rowNo: 13, label: '本体' },
+        { id: 3, rowKey: 'summary', rowNo: 43, label: '合計' }
       ],
       columns: [
-        { id: 1, columnKey: 'L', columnRef: 'L', label: '数量/単価', valueType: 'number' },
-        { id: 2, columnKey: 'AH', columnRef: 'AH', label: '金額', valueType: 'money' }
+        { id: 1, columnKey: 'B', columnRef: 'B', label: '部件', valueType: 'text' },
+        { id: 2, columnKey: 'D', columnRef: 'D', label: '材料', valueType: 'text' },
+        { id: 3, columnKey: 'G', columnRef: 'G', label: '尺寸', valueType: 'text' },
+        { id: 4, columnKey: 'J', columnRef: 'J', label: '印刷色', valueType: 'text' },
+        { id: 5, columnKey: 'Q', columnRef: 'Q', label: '加工', valueType: 'text' },
+        { id: 6, columnKey: 'R', columnRef: 'R', label: '加工方', valueType: 'text' },
+        { id: 7, columnKey: 'Y', columnRef: 'Y', label: '部件交期', valueType: 'text' },
+        { id: 8, columnKey: 'AC', columnRef: 'AC', label: '订购数量', valueType: 'number' },
+        { id: 9, columnKey: 'AF', columnRef: 'AF', label: '単価', valueType: 'money' },
+        { id: 10, columnKey: 'AH', columnRef: 'AH', label: '金額', valueType: 'money' },
+        { id: 11, columnKey: 'AJ', columnRef: 'AJ', label: '備考', valueType: 'text' },
+        { id: 12, columnKey: 'AR', columnRef: 'AR', label: 'チェック', valueType: 'text' }
       ],
       cells: [
-        { id: 1, rowKey: 'quantity', columnKey: 'L', cellRef: 'L10', cellRole: 'formula', valueType: 'number', formulaText: '=L8*L9', editable: false, sensitive: true },
-        { id: 2, rowKey: 'body', columnKey: 'AH', cellRef: 'AH13', cellRole: 'formula', valueType: 'money', formulaText: '=AC13*AF13', editable: false, sensitive: true }
+        { id: 1, rowKey: 'body', columnKey: 'B', cellRef: 'B13', cellRole: 'input', valueType: 'text', defaultValue: '本体', editable: true, sensitive: true },
+        { id: 2, rowKey: 'body', columnKey: 'D', cellRef: 'D13', cellRole: 'input', valueType: 'text', defaultValue: '透明アクリル3mm', editable: true, sensitive: true },
+        { id: 3, rowKey: 'body', columnKey: 'G', cellRef: 'G13', cellRole: 'input', valueType: 'text', defaultValue: 'W50×H70mm', editable: true, sensitive: true },
+        { id: 4, rowKey: 'body', columnKey: 'J', cellRef: 'J13', cellRole: 'input', valueType: 'text', defaultValue: '4C+白', editable: true, sensitive: true },
+        { id: 5, rowKey: 'body', columnKey: 'Q', cellRef: 'Q13', cellRole: 'input', valueType: 'text', defaultValue: 'UV印刷 / レーザーカット', editable: true, sensitive: true },
+        { id: 6, rowKey: 'body', columnKey: 'R', cellRef: 'R13', cellRole: 'input', valueType: 'text', defaultValue: '印西', editable: true, sensitive: true },
+        { id: 7, rowKey: 'body', columnKey: 'Y', cellRef: 'Y13', cellRole: 'input', valueType: 'text', editable: true, sensitive: true },
+        { id: 8, rowKey: 'body', columnKey: 'AC', cellRef: 'AC13', cellRole: 'input', valueType: 'number', editable: true, sensitive: true },
+        { id: 9, rowKey: 'body', columnKey: 'AF', cellRef: 'AF13', cellRole: 'input', valueType: 'money', defaultValue: '228.48', editable: true, sensitive: true },
+        { id: 10, rowKey: 'body', columnKey: 'AH', cellRef: 'AH13', cellRole: 'formula', valueType: 'money', formulaText: '订购数量*単価', editable: true, sensitive: true },
+        { id: 11, rowKey: 'body', columnKey: 'AJ', cellRef: 'AJ13', cellRole: 'input', valueType: 'text', editable: true, sensitive: true },
+        { id: 12, rowKey: 'body', columnKey: 'AR', cellRef: 'AR13', cellRole: 'input', valueType: 'text', editable: true, sensitive: true },
+        { id: 13, rowKey: 'summary', columnKey: 'B', cellRef: 'B43', cellRole: 'input', valueType: 'text', defaultValue: '合計', editable: true, sensitive: true },
+        { id: 14, rowKey: 'summary', columnKey: 'AH', cellRef: 'AH43', cellRole: 'formula', valueType: 'money', formulaText: 'SUM(金額)', editable: true, sensitive: true }
       ]
     }
   ]
 };
+
+let lastCostGridTemplateUpdateInput:
+  | {
+      sheets?: Array<{
+        rows?: unknown[];
+        columns?: unknown[];
+        cells?: Array<{ cellRef?: string; formulaText?: string }>;
+      }>;
+    }
+  | undefined;
+
+const partMaterialOptionsApi = [
+  {
+    optionId: 1,
+    optionCode: 'PMO-BODY-ACRYLIC',
+    partId: 1,
+    partName: '本体',
+    materialId: 1,
+    materialName: '透明アクリル3mm',
+    materialCategory: 'アクリル',
+    defaultSizeOptionId: 1,
+    defaultSizeText: 'W50×H70mm',
+    defaultPrintSpecId: 1,
+    defaultPrintSpecText: '4C+白',
+    defaultProcessorName: '印西',
+    defaultUnit: '枚',
+    requiresSize: true,
+    requiresPrint: true,
+    requiresProcess: true,
+    defaultOrderQtyFormula: '=L10+(L8*20)',
+    defaultUnitPrice: 228.48,
+    status: 'ACTIVE',
+    sizeOptions: [{ sizeOptionId: 1, sizeCode: 'SIZE-50-70', sizeText: 'W50×H70mm', status: 'ACTIVE' }],
+    printOptions: [{ printSpecId: 1, printSpecCode: 'PRINT-4C-W', printSpecText: '4C+白', status: 'ACTIVE' }],
+    processOptions: [
+      { processId: 1, processCode: 'PROC-UV', processName: 'UV印刷', status: 'ACTIVE' },
+      { processId: 2, processCode: 'PROC-CUT', processName: 'レーザーカット', status: 'ACTIVE' }
+    ],
+    processorOptions: [
+      {
+        optionProcessorId: 1,
+        processorId: 1,
+        processorName: '印西',
+        supplierPriceId: 1,
+        unit: '枚',
+        currency: 'JPY',
+        unitPrice: 228.48,
+        isDefault: true,
+        status: 'ACTIVE',
+        priceOptions: [
+          {
+            supplierPriceId: 1,
+            sizeOptionId: 1,
+            sizeText: 'W50×H70mm',
+            printSpecId: 1,
+            printSpecText: '4C+白',
+            unit: '枚',
+            currency: 'JPY',
+            unitPrice: 228.48
+          }
+        ]
+      }
+    ]
+  }
+];
+
+const partsApi = [
+  { partId: 1, partCode: 'PART-BODY', partName: '本体', sortOrder: 10, status: 'ACTIVE' },
+  { partId: 2, partCode: 'PART-INSPECTION', partName: '検品代', sortOrder: 20, status: 'ACTIVE' }
+];
 
 const proofDetail = {
   main: {
@@ -728,6 +816,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   saveTestSession();
+  lastCostGridTemplateUpdateInput = undefined;
   let customerOrderReceived = false;
   let finalConfirmed = false;
   let productionStatus = '生産連絡済み';
@@ -795,6 +884,12 @@ beforeEach(() => {
       if (url.endsWith('/api/platform/v1/users')) {
         return jsonResponse(platformUsers);
       }
+      if (url.endsWith('/api/platform/v1/masters/part-material-options')) {
+        return jsonResponse(partMaterialOptionsApi);
+      }
+      if (url.endsWith('/api/platform/v1/masters/parts')) {
+        return jsonResponse(partsApi);
+      }
       if (url.includes('/api/core/v1/cases/by-no/')) {
         return jsonResponse(caseSummary);
       }
@@ -823,6 +918,7 @@ beforeEach(() => {
       if (url.match(/\/api\/quote\/v1\/cost-grid-templates\/\d+$/) && init?.method === 'PATCH') {
         const templateId = Number(url.match(/cost-grid-templates\/(\d+)$/)?.[1] ?? 0);
         const input = JSON.parse(String(init.body ?? '{}'));
+        lastCostGridTemplateUpdateInput = input;
         const source = costGridTemplateData.find((item) => item.templateVersionId === templateId) ?? costGridTemplateData[0];
         const saved =
           source.status === 'PUBLISHED'
@@ -1527,30 +1623,37 @@ describe('App', () => {
     window.history.pushState({}, '', '/estimates/QF-2025-00568/calculation');
     render(<App />);
     await waitFor(() => expect(screen.getAllByText('数量別原価計算・概算見積ワークベンチ').length).toBeGreaterThan(0));
-    expect(screen.getAllByText('原価計算シート（編集可能）').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('利益率').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('数量別原価計算').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('計算済み').length).toBeGreaterThan(0);
+    expect(screen.queryByText('列')).toBeNull();
+    expect(screen.queryByText('明細行')).toBeNull();
+    expect(screen.queryByText('計算セル')).toBeNull();
   });
 
-  it('syncs calculation rules for the legacy quantity cost workbook', async () => {
+  it('shows quantity calculations from the applied grid workbook', async () => {
     saveTestSession(testUser('SALES_MANAGER'));
     window.history.pushState({}, '', '/estimates/QF-2025-00568/calculation');
     render(<App />);
-    await waitFor(() => expect(screen.getByRole('button', { name: /計算ルールを同期/ })).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: /計算ルールを同期/ }));
-    await waitFor(() => expect(screen.getAllByText('計算完了').length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getAllByText('数量別原価計算').length).toBeGreaterThan(0));
+    expect(screen.getAllByText('数量：10,800').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('計算済み').length).toBeGreaterThan(0);
+    expect(screen.queryByText('TCP API request failed: 403')).toBeNull();
   });
 
-  it('shows the cost calculation version summary on the estimate calculation page', async () => {
+  it('shows the applied template summary on the estimate calculation page', async () => {
     saveTestSession(testUser('SALES_MANAGER'));
     window.history.pushState({}, '', '/estimates/QF-2025-00568/calculation');
     render(<App />);
-    await waitFor(() => expect(screen.getAllByText('原価計算版').length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getAllByText('原価計算').length).toBeGreaterThan(0));
+    expect(screen.queryByText('原価計算版')).toBeNull();
+    expect(screen.queryByText('顧客修正版を作成')).toBeNull();
     expect(screen.getAllByText('計算表').length).toBeGreaterThan(0);
     expect(screen.getAllByText('作成済み').length).toBeGreaterThan(0);
     expect(screen.getAllByText('使用テンプレート').length).toBeGreaterThan(0);
     expect(screen.getAllByText('計算ルール').length).toBeGreaterThan(0);
     expect(screen.getAllByText('原価計算ルール').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Excel行列を表示').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Excel行列を表示')).toBeNull();
+    expect(screen.queryByText(/^R\d+$/)).toBeNull();
     expect(screen.queryByText('数量インスタンス')).toBeNull();
     expect(screen.getAllByText('御見積書').length).toBeGreaterThan(0);
     expect(screen.getAllByText('生成済み').length).toBeGreaterThan(0);
@@ -1565,14 +1668,22 @@ describe('App', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /編集/ })[0]);
     await waitFor(() => expect(window.location.pathname).toBe('/masters/cost-grid-templates/1'));
     await waitFor(() => expect(screen.getByText('原価計算テンプレート詳細')).toBeTruthy());
-    await waitFor(() => expect(screen.getByText('計算ルール')).toBeTruthy());
-    expect(screen.getAllByText('項目').length).toBeGreaterThan(0);
-    expect(screen.getByLabelText('計算ルール')).toBeTruthy();
-    await waitFor(() => expect(screen.getByText('输出映射')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('テンプレート外')).toBeTruthy());
+    expect(screen.queryByText('対象項目')).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: '項目' })).toBeNull();
+    expect(screen.queryByText('输出映射')).toBeNull();
     fireEvent.change(screen.getByLabelText('テンプレート名'), { target: { value: '編集済みテンプレート' } });
     fireEvent.click(screen.getByText(/10800 \(cost_quantity\)/));
-    await waitFor(() => expect(screen.getByText('数量 = 柄数 × 各数量')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('テンプレート外')).toBeTruthy());
+    expect(screen.queryByText('利益率 = (売上 - 原価) ÷ 売上')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /草稿として保存/ }));
+    await waitFor(() => expect(lastCostGridTemplateUpdateInput?.sheets?.[0]?.rows?.length ?? 0).toBeGreaterThan(0));
+    const savedSheet = lastCostGridTemplateUpdateInput?.sheets?.[0];
+    expect(savedSheet?.columns?.length ?? 0).toBeGreaterThan(0);
+    expect(savedSheet?.cells?.length ?? 0).toBeGreaterThan(0);
+    const savedAmountFormula = savedSheet?.cells?.find((cell) => cell.cellRef === 'AH13')?.formulaText;
+    expect(savedAmountFormula).toBeTruthy();
+    expect(savedAmountFormula?.startsWith('=')).toBe(false);
     await waitFor(() => expect(window.location.pathname).toBe('/masters/cost-grid-templates/3'));
     await waitFor(() => expect(screen.getByDisplayValue('編集済みテンプレート')).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: /一覧へ戻る/ }));

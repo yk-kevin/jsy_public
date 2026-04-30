@@ -48,8 +48,8 @@
         "production_deployment_recorded": true,
         "active_compose_project": "tcp-erp-real",
         "active_runtime_dir": "/home/deploy/tcp-erp-real-runtime-v2",
-        "current_release_dir": "/home/deploy/tcp-erp-release-local-sync-20260429155054",
-        "current_image_tag": "local-sync-20260429155054",
+        "current_release_dir": null,
+        "current_image_tag": "local-upload-20260430083640-da715b7",
         "public_admin_url": "http://160.16.89.206:3010",
         "public_mobile_url": "http://160.16.89.206:3008",
         "expected_services": [

@@ -33,8 +33,8 @@
 - Repository deployment state:
   - Active project: Docker Compose project `tcp-erp-real`
   - Runtime directory: `/home/deploy/tcp-erp-real-runtime-v2`
-  - Current release directory: `/home/deploy/tcp-erp-release-local-sync-20260429155054`
-  - Current image tag: `local-sync-20260429155054`
+  - Current release directory: none; deployed from temporary upload cleaned after release
+  - Current image tag: `local-upload-20260430083640-da715b7`
   - Public admin URL: `http://160.16.89.206:3010`
   - Runtime env file: `/home/deploy/tcp-erp-real-runtime-v2/.env`
   - Active services:

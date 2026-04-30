@@ -541,6 +541,12 @@ class PlatformMasterController {
         null,
         "platform_part_material_process_options",
         "process_id");
+    insertOptionLinks(
+        optionId,
+        input.processorIds(),
+        null,
+        "platform_part_material_processors",
+        "processor_id");
     return getPartMaterialOption(optionId);
   }
 
@@ -549,13 +555,18 @@ class PlatformMasterController {
     return jdbcTemplate.query(
         """
         select p.supplier_price_id, p.supplier_id, f.factory_name as supplier_name,
+               p.part_material_option_id, o.option_code,
                p.part_id, part.part_name, p.material_id, m.material_name,
+               p.size_option_id, size.size_text, p.print_spec_id, print.print_spec_text,
                p.process_id, proc.process_name, p.unit, p.currency, p.unit_price,
                p.valid_from, p.valid_to, p.status, p.remark
         from platform_supplier_prices p
         join platform_factories f on f.factory_id = p.supplier_id
+        left join platform_part_material_options o on o.option_id = p.part_material_option_id
         left join platform_parts part on part.part_id = p.part_id
         left join platform_materials m on m.material_id = p.material_id
+        left join platform_size_options size on size.size_option_id = p.size_option_id
+        left join platform_print_specs print on print.print_spec_id = p.print_spec_id
         left join platform_processes proc on proc.process_id = p.process_id
         order by p.supplier_price_id desc
         """,
@@ -572,22 +583,25 @@ class PlatformMasterController {
               connection.prepareStatement(
                   """
                   insert into platform_supplier_prices
-                    (supplier_id, part_id, material_id, process_id, unit, currency, unit_price,
+                    (supplier_id, part_material_option_id, part_id, material_id, size_option_id, print_spec_id, process_id, unit, currency, unit_price,
                      valid_from, valid_to, status, remark)
-                  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                   """,
                   Statement.RETURN_GENERATED_KEYS);
           statement.setLong(1, input.supplierId());
-          statement.setObject(2, input.partId());
-          statement.setObject(3, input.materialId());
-          statement.setObject(4, input.processId());
-          statement.setString(5, defaultValue(input.unit(), "pcs"));
-          statement.setString(6, defaultValue(input.currency(), "JPY"));
-          statement.setBigDecimal(7, input.unitPrice() == null ? BigDecimal.ZERO : input.unitPrice());
-          statement.setDate(8, input.validFrom() == null ? null : Date.valueOf(input.validFrom()));
-          statement.setDate(9, input.validTo() == null ? null : Date.valueOf(input.validTo()));
-          statement.setString(10, defaultValue(input.status(), "ACTIVE"));
-          statement.setString(11, input.remark());
+          statement.setObject(2, input.partMaterialOptionId());
+          statement.setObject(3, input.partId());
+          statement.setObject(4, input.materialId());
+          statement.setObject(5, input.sizeOptionId());
+          statement.setObject(6, input.printSpecId());
+          statement.setObject(7, input.processId());
+          statement.setString(8, defaultValue(input.unit(), "pcs"));
+          statement.setString(9, defaultValue(input.currency(), "JPY"));
+          statement.setBigDecimal(10, input.unitPrice() == null ? BigDecimal.ZERO : input.unitPrice());
+          statement.setDate(11, input.validFrom() == null ? null : Date.valueOf(input.validFrom()));
+          statement.setDate(12, input.validTo() == null ? null : Date.valueOf(input.validTo()));
+          statement.setString(13, defaultValue(input.status(), "ACTIVE"));
+          statement.setString(14, input.remark());
           return statement;
         },
         keyHolder);
@@ -709,13 +723,18 @@ class PlatformMasterController {
     return jdbcTemplate.queryForObject(
         """
         select p.supplier_price_id, p.supplier_id, f.factory_name as supplier_name,
+               p.part_material_option_id, o.option_code,
                p.part_id, part.part_name, p.material_id, m.material_name,
+               p.size_option_id, size.size_text, p.print_spec_id, print.print_spec_text,
                p.process_id, proc.process_name, p.unit, p.currency, p.unit_price,
                p.valid_from, p.valid_to, p.status, p.remark
         from platform_supplier_prices p
         join platform_factories f on f.factory_id = p.supplier_id
+        left join platform_part_material_options o on o.option_id = p.part_material_option_id
         left join platform_parts part on part.part_id = p.part_id
         left join platform_materials m on m.material_id = p.material_id
+        left join platform_size_options size on size.size_option_id = p.size_option_id
+        left join platform_print_specs print on print.print_spec_id = p.print_spec_id
         left join platform_processes proc on proc.process_id = p.process_id
         where p.supplier_price_id = ?
         """,
@@ -865,7 +884,8 @@ class PlatformMasterController {
         rs.getString("remark"),
         sizeOptionsFor(optionId),
         printSpecsFor(optionId),
-        processesForOption(optionId));
+        processesForOption(optionId),
+        processorsForOption(optionId));
   }
 
   private SupplierPriceDto supplierPrice(ResultSet rs, int rowNum) throws SQLException {
@@ -875,10 +895,16 @@ class PlatformMasterController {
         rs.getLong("supplier_price_id"),
         rs.getLong("supplier_id"),
         rs.getString("supplier_name"),
+        rs.getObject("part_material_option_id", Long.class),
+        rs.getString("option_code"),
         rs.getObject("part_id", Long.class),
         rs.getString("part_name"),
         rs.getObject("material_id", Long.class),
         rs.getString("material_name"),
+        rs.getObject("size_option_id", Long.class),
+        rs.getString("size_text"),
+        rs.getObject("print_spec_id", Long.class),
+        rs.getString("print_spec_text"),
         rs.getObject("process_id", Long.class),
         rs.getString("process_name"),
         rs.getString("unit"),
@@ -957,6 +983,88 @@ class PlatformMasterController {
         """,
         this::process,
         optionId);
+  }
+
+  private List<PartMaterialProcessorOptionDto> processorsForOption(long optionId) {
+    return jdbcTemplate.query(
+        """
+        select x.option_processor_id, x.processor_id, f.factory_name as processor_name,
+               p.supplier_price_id, p.unit, p.currency, p.unit_price,
+               x.is_default, x.status, x.remark
+        from platform_part_material_processors x
+        join platform_factories f on f.factory_id = x.processor_id
+        left join platform_supplier_prices p
+          on p.part_material_option_id = x.option_id
+         and p.supplier_id = x.processor_id
+         and p.status = 'ACTIVE'
+         and (p.valid_from is null or p.valid_from <= CURRENT_DATE)
+         and (p.valid_to is null or p.valid_to >= CURRENT_DATE)
+         and p.supplier_price_id = (
+           select p2.supplier_price_id
+           from platform_supplier_prices p2
+           where p2.part_material_option_id = x.option_id
+             and p2.supplier_id = x.processor_id
+             and p2.status = 'ACTIVE'
+             and (p2.valid_from is null or p2.valid_from <= CURRENT_DATE)
+             and (p2.valid_to is null or p2.valid_to >= CURRENT_DATE)
+           order by p2.valid_from desc, p2.supplier_price_id desc
+           limit 1
+         )
+        where x.option_id = ?
+        order by x.is_default desc, x.sort_order, f.factory_name
+        """,
+        (rs, rowNum) ->
+            new PartMaterialProcessorOptionDto(
+                rs.getLong("option_processor_id"),
+                rs.getLong("processor_id"),
+                rs.getString("processor_name"),
+                rs.getObject("supplier_price_id", Long.class),
+                rs.getString("unit"),
+                rs.getString("currency"),
+                rs.getBigDecimal("unit_price"),
+                rs.getBoolean("is_default"),
+                rs.getString("status"),
+                rs.getString("remark"),
+                priceOptionsForProcessor(optionId, rs.getLong("processor_id"))),
+        optionId);
+  }
+
+  private List<PartMaterialPriceOptionDto> priceOptionsForProcessor(long optionId, long processorId) {
+    return jdbcTemplate.query(
+        """
+        select p.supplier_price_id, p.size_option_id, size.size_text, p.print_spec_id, print.print_spec_text,
+               p.process_id, proc.process_name, p.unit, p.currency, p.unit_price, p.valid_from, p.valid_to
+        from platform_supplier_prices p
+        left join platform_size_options size on size.size_option_id = p.size_option_id
+        left join platform_print_specs print on print.print_spec_id = p.print_spec_id
+        left join platform_processes proc on proc.process_id = p.process_id
+        where p.part_material_option_id = ?
+          and p.supplier_id = ?
+          and p.status = 'ACTIVE'
+          and (p.valid_from is null or p.valid_from <= CURRENT_DATE)
+          and (p.valid_to is null or p.valid_to >= CURRENT_DATE)
+        order by p.size_option_id is null, size.size_text, p.print_spec_id is null, print.print_spec_text,
+                 p.process_id is null, proc.process_name, p.valid_from desc, p.supplier_price_id desc
+        """,
+        (rs, rowNum) -> {
+          Date validFrom = rs.getDate("valid_from");
+          Date validTo = rs.getDate("valid_to");
+          return new PartMaterialPriceOptionDto(
+              rs.getLong("supplier_price_id"),
+              rs.getObject("size_option_id", Long.class),
+              rs.getString("size_text"),
+              rs.getObject("print_spec_id", Long.class),
+              rs.getString("print_spec_text"),
+              rs.getObject("process_id", Long.class),
+              rs.getString("process_name"),
+              rs.getString("unit"),
+              rs.getString("currency"),
+              rs.getBigDecimal("unit_price"),
+              validFrom == null ? null : validFrom.toLocalDate(),
+              validTo == null ? null : validTo.toLocalDate());
+        },
+        optionId,
+        processorId);
   }
 
   private void insertOptionLinks(
@@ -1151,12 +1259,16 @@ class PlatformMasterController {
       String remark,
       List<Long> sizeOptionIds,
       List<Long> printSpecIds,
-      List<Long> processIds) {}
+      List<Long> processIds,
+      List<Long> processorIds) {}
 
   record SupplierPriceInput(
       long supplierId,
+      Long partMaterialOptionId,
       Long partId,
       Long materialId,
+      Long sizeOptionId,
+      Long printSpecId,
       Long processId,
       String unit,
       String currency,
@@ -1320,16 +1432,50 @@ class PlatformMasterController {
       String remark,
       List<SizeOptionDto> sizeOptions,
       List<PrintSpecDto> printOptions,
-      List<ProcessDto> processOptions) {}
+      List<ProcessDto> processOptions,
+      List<PartMaterialProcessorOptionDto> processorOptions) {}
+
+  record PartMaterialProcessorOptionDto(
+      long optionProcessorId,
+      long processorId,
+      String processorName,
+      Long supplierPriceId,
+      String unit,
+      String currency,
+      BigDecimal unitPrice,
+      boolean isDefault,
+      String status,
+      String remark,
+      List<PartMaterialPriceOptionDto> priceOptions) {}
+
+  record PartMaterialPriceOptionDto(
+      long supplierPriceId,
+      Long sizeOptionId,
+      String sizeText,
+      Long printSpecId,
+      String printSpecText,
+      Long processId,
+      String processName,
+      String unit,
+      String currency,
+      BigDecimal unitPrice,
+      LocalDate validFrom,
+      LocalDate validTo) {}
 
   record SupplierPriceDto(
       long supplierPriceId,
       long supplierId,
       String supplierName,
+      Long partMaterialOptionId,
+      String optionCode,
       Long partId,
       String partName,
       Long materialId,
       String materialName,
+      Long sizeOptionId,
+      String sizeText,
+      Long printSpecId,
+      String printSpecText,
       Long processId,
       String processName,
       String unit,

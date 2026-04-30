@@ -373,16 +373,52 @@ export type PlatformPartMaterialOption = {
   sizeOptions: PlatformSizeOption[];
   printOptions: PlatformPrintSpec[];
   processOptions: PlatformProcess[];
+  processorOptions: PlatformPartMaterialProcessorOption[];
+};
+
+export type PlatformPartMaterialProcessorOption = {
+  optionProcessorId: number;
+  processorId: number;
+  processorName: string;
+  supplierPriceId?: number;
+  unit?: string;
+  currency?: string;
+  unitPrice?: number;
+  isDefault: boolean;
+  status: string;
+  remark?: string;
+  priceOptions: PlatformPartMaterialPriceOption[];
+};
+
+export type PlatformPartMaterialPriceOption = {
+  supplierPriceId: number;
+  sizeOptionId?: number;
+  sizeText?: string;
+  printSpecId?: number;
+  printSpecText?: string;
+  processId?: number;
+  processName?: string;
+  unit: string;
+  currency: string;
+  unitPrice: number;
+  validFrom?: string;
+  validTo?: string;
 };
 
 export type PlatformSupplierPrice = {
   supplierPriceId: number;
   supplierId: number;
   supplierName: string;
+  partMaterialOptionId?: number;
+  optionCode?: string;
   partId?: number;
   partName?: string;
   materialId?: number;
   materialName?: string;
+  sizeOptionId?: number;
+  sizeText?: string;
+  printSpecId?: number;
+  printSpecText?: string;
   processId?: number;
   processName?: string;
   unit: string;
@@ -556,19 +592,27 @@ export type GridTemplateSheetUpdateInput = {
 };
 
 export type GridTemplateRowUpdateInput = {
-  id: number;
+  id?: number;
+  rowKey?: string;
   rowNo?: number;
   label?: string;
 };
 
 export type GridTemplateColumnUpdateInput = {
-  id: number;
+  id?: number;
+  columnKey?: string;
+  columnRef?: string;
   label?: string;
   valueType?: string;
+  sourceType?: string;
+  sourceField?: string;
 };
 
 export type GridTemplateCellUpdateInput = {
-  id: number;
+  id?: number;
+  rowKey?: string;
+  columnKey?: string;
+  cellRef?: string;
   cellRole?: string;
   valueType?: string;
   defaultValue?: string;
@@ -621,6 +665,8 @@ export type GridTemplateColumn = {
   columnRef: string;
   label: string;
   valueType: string;
+  sourceType?: string;
+  sourceField?: string;
 };
 
 export type GridTemplateCell = {
@@ -1167,6 +1213,7 @@ export class TcpApiClient {
       sizeOptionIds?: number[];
       printSpecIds?: number[];
       processIds?: number[];
+      processorIds?: number[];
     }
   ): Promise<PlatformPartMaterialOption> {
     return this.request('/api/platform/v1/masters/part-material-options', {
@@ -1299,6 +1346,22 @@ export class TcpApiClient {
       method: 'PATCH',
       headers: jsonHeaders,
       body: JSON.stringify({ cells })
+    });
+  }
+
+  async addGridWorkbookRow(workbookId: number, input: { sheetName: string; label?: string }): Promise<GridWorkbook> {
+    return this.request(`/api/quote/v1/grid-workbooks/${workbookId}/rows`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async deleteGridWorkbookRow(workbookId: number, input: { sheetName: string; rowKey: string }): Promise<GridWorkbook> {
+    return this.request(`/api/quote/v1/grid-workbooks/${workbookId}/rows`, {
+      method: 'DELETE',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
     });
   }
 
