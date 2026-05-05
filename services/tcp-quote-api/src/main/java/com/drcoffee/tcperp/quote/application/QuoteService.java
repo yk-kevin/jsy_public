@@ -39,15 +39,26 @@ public class QuoteService {
   }
 
   public CostCalculation createCostCalculation(CostCalculationRequest request) {
+    BigDecimal salesUnitPrice = yenAmount(request.salesUnitPrice());
+    BigDecimal costTotal = yenAmount(request.costTotal());
     BigDecimal salesAmount =
-        request.salesUnitPrice().multiply(BigDecimal.valueOf(request.quantityTier()));
-    BigDecimal grossProfit = salesAmount.subtract(request.costTotal());
+        yenAmount(salesUnitPrice.multiply(BigDecimal.valueOf(request.quantityTier())));
+    BigDecimal grossProfit = yenAmount(salesAmount.subtract(costTotal));
     BigDecimal grossMarginRate =
         salesAmount.signum() == 0
             ? BigDecimal.ZERO
             : grossProfit.divide(salesAmount, 4, RoundingMode.HALF_UP);
     return repository.createCostCalculation(
-        request, salesAmount, grossProfit, grossMarginRate, QuoteStatus.CALCULATED);
+        new CostCalculationRequest(
+            request.caseId(),
+            request.quoteInstructionId(),
+            request.quantityTier(),
+            salesUnitPrice,
+            costTotal),
+        salesAmount,
+        grossProfit,
+        grossMarginRate,
+        QuoteStatus.CALCULATED);
   }
 
   public List<QuoteDocument> listQuoteDocumentsByCase(long caseId) {
@@ -84,5 +95,9 @@ public class QuoteService {
 
   public QuoteConfirmation respond(String token, QuoteConfirmationResponseRequest request) {
     return repository.updateConfirmation(token, request.decision(), request.comment());
+  }
+
+  private static BigDecimal yenAmount(BigDecimal amount) {
+    return amount == null ? BigDecimal.ZERO : amount.setScale(0, RoundingMode.HALF_UP);
   }
 }

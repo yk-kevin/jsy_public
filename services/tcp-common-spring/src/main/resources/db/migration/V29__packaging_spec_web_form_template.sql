@@ -28,36 +28,39 @@ WHERE s.sheet_role = 'spec_template'
   );
 
 UPDATE quote_cost_grid_template_columns c
-JOIN quote_cost_grid_template_sheets s ON s.template_sheet_id = c.template_sheet_id
-SET c.label = CASE c.column_key
+SET label = CASE c.column_key
       WHEN 'A' THEN '入力フィールド'
       WHEN 'B' THEN '入力タイプ'
       WHEN 'C' THEN '画像枠'
       WHEN 'D' THEN '必須'
       WHEN 'E' THEN '入力値'
-      ELSE c.label
+      ELSE label
     END,
-    c.value_type = 'text',
-    c.sort_order = CASE c.column_key
+    value_type = 'text',
+    sort_order = CASE c.column_key
       WHEN 'A' THEN 1
       WHEN 'B' THEN 2
       WHEN 'C' THEN 3
       WHEN 'D' THEN 4
       WHEN 'E' THEN 5
-      ELSE c.sort_order
+      ELSE sort_order
     END
-WHERE s.sheet_role = 'spec_template'
-  AND c.column_key IN ('A', 'B', 'C', 'D', 'E');
+WHERE c.column_key IN ('A', 'B', 'C', 'D', 'E')
+  AND EXISTS (
+    SELECT 1 FROM quote_cost_grid_template_sheets s
+    WHERE s.template_sheet_id = c.template_sheet_id
+      AND s.sheet_role = 'spec_template'
+  );
 
-DELETE c
-FROM quote_cost_grid_template_cells c
-JOIN quote_cost_grid_template_sheets s ON s.template_sheet_id = c.template_sheet_id
-WHERE s.sheet_role = 'spec_template';
+DELETE FROM quote_cost_grid_template_cells
+WHERE template_sheet_id IN (
+  SELECT template_sheet_id FROM quote_cost_grid_template_sheets WHERE sheet_role = 'spec_template'
+);
 
-DELETE r
-FROM quote_cost_grid_template_rows r
-JOIN quote_cost_grid_template_sheets s ON s.template_sheet_id = r.template_sheet_id
-WHERE s.sheet_role = 'spec_template';
+DELETE FROM quote_cost_grid_template_rows
+WHERE template_sheet_id IN (
+  SELECT template_sheet_id FROM quote_cost_grid_template_sheets WHERE sheet_role = 'spec_template'
+);
 
 INSERT INTO quote_cost_grid_template_rows
   (template_sheet_id, row_key, row_no, label, sort_order)
@@ -117,36 +120,39 @@ WHERE s.sheet_role = 'spec_template'
   );
 
 UPDATE quote_cost_grid_workbook_columns c
-JOIN quote_cost_grid_workbook_sheets s ON s.workbook_sheet_id = c.workbook_sheet_id
-SET c.label = CASE c.column_key
+SET label = CASE c.column_key
       WHEN 'A' THEN '入力フィールド'
       WHEN 'B' THEN '入力タイプ'
       WHEN 'C' THEN '画像枠'
       WHEN 'D' THEN '必須'
       WHEN 'E' THEN '入力値'
-      ELSE c.label
+      ELSE label
     END,
-    c.value_type = 'text',
-    c.sort_order = CASE c.column_key
+    value_type = 'text',
+    sort_order = CASE c.column_key
       WHEN 'A' THEN 1
       WHEN 'B' THEN 2
       WHEN 'C' THEN 3
       WHEN 'D' THEN 4
       WHEN 'E' THEN 5
-      ELSE c.sort_order
+      ELSE sort_order
     END
-WHERE s.sheet_role = 'spec_template'
-  AND c.column_key IN ('A', 'B', 'C', 'D', 'E');
+WHERE c.column_key IN ('A', 'B', 'C', 'D', 'E')
+  AND EXISTS (
+    SELECT 1 FROM quote_cost_grid_workbook_sheets s
+    WHERE s.workbook_sheet_id = c.workbook_sheet_id
+      AND s.sheet_role = 'spec_template'
+  );
 
-DELETE c
-FROM quote_cost_grid_workbook_cells c
-JOIN quote_cost_grid_workbook_sheets s ON s.workbook_sheet_id = c.workbook_sheet_id
-WHERE s.sheet_role = 'spec_template';
+DELETE FROM quote_cost_grid_workbook_cells
+WHERE workbook_sheet_id IN (
+  SELECT workbook_sheet_id FROM quote_cost_grid_workbook_sheets WHERE sheet_role = 'spec_template'
+);
 
-DELETE r
-FROM quote_cost_grid_workbook_rows r
-JOIN quote_cost_grid_workbook_sheets s ON s.workbook_sheet_id = r.workbook_sheet_id
-WHERE s.sheet_role = 'spec_template';
+DELETE FROM quote_cost_grid_workbook_rows
+WHERE workbook_sheet_id IN (
+  SELECT workbook_sheet_id FROM quote_cost_grid_workbook_sheets WHERE sheet_role = 'spec_template'
+);
 
 INSERT INTO quote_cost_grid_workbook_rows
   (workbook_sheet_id, row_key, row_no, label, sort_order)

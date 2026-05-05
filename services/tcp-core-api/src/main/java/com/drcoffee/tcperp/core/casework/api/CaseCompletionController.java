@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
-@RequestMapping("/api/cases")
+@RequestMapping("/api/core/v1/cases")
 class CaseCompletionController {
   private final JdbcTemplate jdbcTemplate;
 
@@ -26,11 +26,14 @@ class CaseCompletionController {
   CaseCompletionDto checks(@PathVariable("caseId") long caseId) {
     List<CaseCompletionCheckDto> checks =
         List.of(
+            check("工厂出荷完了", factoryShipmentDone(caseId), "工場の出荷完了が記録済みであること"),
+            check("入荷/直送确认済み", receivingOrDirectConfirmed(caseId), "入荷確認または直送・納品確認が保存済みであること"),
+            check("発注書内容最終確認済み", purchaseOrderFinalConfirmed(caseId), "発注書内容の最終確認が完了していること"),
             check("仕入側完成", purchaseDone(caseId), "仕入データ取込が完了していること"),
             check("売上側完成", salesDone(caseId), "売上データ取込が完了していること"),
             check("顧客発注書受領済み", customerOrderReceived(caseId), "顧客発注書が受領済みであること"),
             check("最終見積确认済み", finalEstimateConfirmed(caseId), "最終見積の顧客確認が登録済みであること"),
-            check("必要文件已关联", requiredFilesLinked(caseId), "業務ファイルが1件以上関連付け済みであること"));
+            check("必要文件已关联", requiredFilesLinked(caseId), "仕様書、発注書、顧客発注書、売上取込文件が関連付け済みであること"));
     boolean canComplete = checks.stream().allMatch(CaseCompletionCheckDto::passed);
     String status =
         jdbcTemplate.queryForObject("select status from core_cases where case_id = ?", String.class, caseId);
@@ -76,6 +79,29 @@ class CaseCompletionController {
     return exists("select count(*) from delivery_purchase_imports where case_id = ? and import_status = '取込済み'", caseId);
   }
 
+  private boolean factoryShipmentDone(long caseId) {
+    return exists(
+        """
+        select count(*)
+        from production_status_history
+        where case_id = ? and to_status in ('SHIPPED', '出荷済み')
+        """,
+        caseId)
+        || exists("select count(*) from core_cases where case_id = ? and status in ('SHIPPED', 'RECEIVED', 'WAITING_PURCHASE_POSTING', 'WAITING_FINAL_ESTIMATE', 'FINAL_ESTIMATE_PENDING_CUSTOMER_FEEDBACK', 'CUSTOMER_ORDER_NOT_RECEIVED', 'SALES_DATA_NOT_IMPORTED', 'POSTED', 'COMPLETED')", caseId);
+  }
+
+  private boolean receivingOrDirectConfirmed(long caseId) {
+    return exists(
+        "select count(*) from delivery_receiving_confirmations where case_id = ? and status = 'CONFIRMED'",
+        caseId);
+  }
+
+  private boolean purchaseOrderFinalConfirmed(long caseId) {
+    return exists(
+        "select count(*) from delivery_purchase_order_confirmations where case_id = ? and status = 'CONFIRMED'",
+        caseId);
+  }
+
   private boolean salesDone(long caseId) {
     return exists("select count(*) from delivery_sales_imports where case_id = ? and import_status = '取込済み'", caseId);
   }
@@ -89,7 +115,36 @@ class CaseCompletionController {
   }
 
   private boolean requiredFilesLinked(long caseId) {
-    return exists("select count(*) from business_files where case_id = ?", caseId);
+    return exists(
+            """
+            select count(*)
+            from business_files
+            where case_id = ? and biz_type = 'production_delivery_package' and file_type = 'specification'
+            """,
+            caseId)
+        && exists(
+            """
+            select count(*)
+            from business_files
+            where case_id = ?
+              and biz_type = 'production_delivery_package'
+              and file_type in ('factory_order', 'purchase_order')
+            """,
+            caseId)
+        && exists(
+            """
+            select count(*)
+            from business_files
+            where case_id = ? and biz_type = 'customer_order' and file_type = 'customer_order'
+            """,
+            caseId)
+        && exists(
+            """
+            select count(*)
+            from business_files
+            where case_id = ? and biz_type = 'sales_import' and file_type = 'sales_excel'
+            """,
+            caseId);
   }
 
   private boolean exists(String sql, long caseId) {

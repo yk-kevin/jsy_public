@@ -10,6 +10,7 @@ public record PlatformUser(
     String roleCode,
     String roleName,
     String effectiveRoleCode,
+    String salesStaffCode,
     String salesGroup,
     Long managerUserId,
     String email,

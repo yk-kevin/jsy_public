@@ -1,6 +1,7 @@
 package com.drcoffee.tcperp.core.casework.infrastructure;
 
 import com.drcoffee.tcperp.common.domain.CaseStatus;
+import com.drcoffee.tcperp.common.domain.CaseQuoteStatus;
 import com.drcoffee.tcperp.common.security.CurrentUser;
 import com.drcoffee.tcperp.core.casework.api.CaseListFilter;
 import com.drcoffee.tcperp.core.casework.api.UpdateCaseRequest;
@@ -34,6 +35,7 @@ public class JdbcCaseRepository {
       String productName,
       String productCategory,
       Integer expectedQuantity,
+      Integer actualQuantity,
       List<Integer> expectedQuantityCandidates,
       Integer styleCount,
       LocalDate expectedDeliveryDate,
@@ -47,10 +49,10 @@ public class JdbcCaseRepository {
     jdbcTemplate.update(
         """
         insert into core_cases
-          (case_id, case_no, customer_id, customer_name, customer_contact_id, sales_user_id, status,
-           product_name, product_category, expected_quantity, expected_quantity_candidates, style_count, expected_delivery_date,
+          (case_id, case_no, customer_id, customer_name, customer_contact_id, sales_user_id, status, quote_status, quote_round_no,
+           product_name, product_category, expected_quantity, actual_quantity, expected_quantity_candidates, style_count, expected_delivery_date,
            expected_delivery_start_date, expected_delivery_end_date, sales_group)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         id,
         caseNo,
@@ -59,9 +61,12 @@ public class JdbcCaseRepository {
         customerContactId,
         salesUserId,
         status.name(),
+        CaseQuoteStatus.FIRST_QUOTE_IN_PROGRESS.name(),
+        1,
         productName,
         productCategory,
         expectedQuantity,
+        actualQuantity,
         serializeQuantities(expectedQuantityCandidates),
         styleCount,
         expectedDeliveryDate == null ? null : Date.valueOf(expectedDeliveryDate),
@@ -72,7 +77,7 @@ public class JdbcCaseRepository {
   }
 
   public List<CaseRecord> list(CurrentUser user) {
-    return list(user, new CaseListFilter(null, null, null, null, null, null));
+    return list(user, new CaseListFilter(null, null, null, null, null, null, null));
   }
 
   public List<CaseRecord> list(CurrentUser user, CaseListFilter filter) {
@@ -124,7 +129,7 @@ public class JdbcCaseRepository {
         """
         update core_cases
         set case_no = ?, customer_id = ?, customer_name = ?, customer_contact_id = ?,
-            sales_user_id = ?, product_name = ?, product_category = ?, expected_quantity = ?,
+            sales_user_id = ?, product_name = ?, product_category = ?, expected_quantity = ?, actual_quantity = ?,
             expected_quantity_candidates = ?, style_count = ?, expected_delivery_date = ?,
             expected_delivery_start_date = ?, expected_delivery_end_date = ?, sales_group = ?,
             updated_at = current_timestamp
@@ -138,6 +143,7 @@ public class JdbcCaseRepository {
         request.productName(),
         request.productCategory(),
         request.expectedQuantity(),
+        request.actualQuantity(),
         serializeQuantities(request.expectedQuantityCandidates()),
         request.styleCount(),
         request.expectedDeliveryDate() == null ? null : Date.valueOf(request.expectedDeliveryDate()),
@@ -167,6 +173,41 @@ public class JdbcCaseRepository {
     return get(caseId);
   }
 
+  public CaseRecord updateActualQuantity(long caseId, Integer actualQuantity) {
+    int updated =
+        jdbcTemplate.update(
+            "update core_cases set actual_quantity = ?, updated_at = current_timestamp where case_id = ?",
+            actualQuantity,
+            caseId);
+    if (updated == 0) {
+      throw new IllegalArgumentException("Case not found: " + caseId);
+    }
+    return get(caseId);
+  }
+
+  public CaseRecord syncProductionCostInputs(long caseId, Integer deliveryQuantity, Integer styleCount) {
+    int updated =
+        jdbcTemplate.update(
+            """
+            update core_cases
+            set expected_quantity = ?,
+                actual_quantity = ?,
+                expected_quantity_candidates = ?,
+                style_count = coalesce(?, style_count),
+                updated_at = current_timestamp
+            where case_id = ?
+            """,
+            deliveryQuantity,
+            deliveryQuantity,
+            String.valueOf(deliveryQuantity),
+            styleCount,
+            caseId);
+    if (updated == 0) {
+      throw new IllegalArgumentException("Case not found: " + caseId);
+    }
+    return get(caseId);
+  }
+
   public CaseRecord copy(long caseId, CurrentUser user) {
     CaseRecord source = get(caseId);
     long id =
@@ -177,10 +218,10 @@ public class JdbcCaseRepository {
     jdbcTemplate.update(
         """
         insert into core_cases
-          (case_id, case_no, customer_id, customer_name, customer_contact_id, sales_user_id, status,
-           product_name, product_category, expected_quantity, expected_quantity_candidates, style_count,
+          (case_id, case_no, customer_id, customer_name, customer_contact_id, sales_user_id, status, quote_status, quote_round_no,
+           product_name, product_category, expected_quantity, actual_quantity, expected_quantity_candidates, style_count,
            expected_delivery_date, expected_delivery_start_date, expected_delivery_end_date, sales_group)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         id,
         caseNo,
@@ -189,9 +230,12 @@ public class JdbcCaseRepository {
         source.customerContactId(),
         salesUserId,
         CaseStatus.INQUIRY_DRAFT.name(),
+        CaseQuoteStatus.FIRST_QUOTE_IN_PROGRESS.name(),
+        1,
         source.productName(),
         source.productCategory(),
         source.expectedQuantity(),
+        source.actualQuantity(),
         serializeQuantities(source.expectedQuantityCandidates()),
         source.styleCount(),
         source.expectedDeliveryDate() == null ? null : Date.valueOf(source.expectedDeliveryDate()),
@@ -242,6 +286,7 @@ public class JdbcCaseRepository {
 
   private CaseRecord mapCase(ResultSet rs, int rowNum) throws SQLException {
     CaseStatus status = CaseStatus.fromStoredValue(rs.getString("status"));
+    CaseQuoteStatus quoteStatus = CaseQuoteStatus.fromStoredValue(rs.getString("quote_status"));
     Date deliveryDate = rs.getDate("expected_delivery_date");
     Date deliveryStartDate = rs.getDate("expected_delivery_start_date");
     Date deliveryEndDate = rs.getDate("expected_delivery_end_date");
@@ -255,9 +300,13 @@ public class JdbcCaseRepository {
         rs.getString("sales_user_name"),
         status,
         status.label(),
+        quoteStatus,
+        quoteStatus == null ? null : quoteStatus.label(),
+        nullableInteger(rs, "quote_round_no"),
         rs.getString("product_name"),
         rs.getString("product_category"),
         nullableInteger(rs, "expected_quantity"),
+        nullableInteger(rs, "actual_quantity"),
         parseQuantities(rs.getString("expected_quantity_candidates")),
         nullableInteger(rs, "style_count"),
         deliveryDate == null ? null : deliveryDate.toLocalDate(),
@@ -277,8 +326,8 @@ public class JdbcCaseRepository {
   private String caseSelect() {
     return """
         select c.case_id, c.case_no, c.customer_id, c.customer_name, c.customer_contact_id,
-               c.sales_user_id, u.display_name as sales_user_name, c.status,
-               c.product_name, c.product_category, c.expected_quantity,
+               c.sales_user_id, u.display_name as sales_user_name, c.status, c.quote_status, c.quote_round_no,
+               c.product_name, c.product_category, c.expected_quantity, c.actual_quantity,
                c.expected_quantity_candidates, c.style_count, c.expected_delivery_date,
                c.expected_delivery_start_date, c.expected_delivery_end_date, c.sales_group,
                (select v.version_no
@@ -302,7 +351,7 @@ public class JdbcCaseRepository {
                  select 1
                  from production_proof_requests p
                  where p.case_id = c.case_id and p.round_no = 1
-                   and p.status not in ('営業作成中', '未依頼')
+                   and p.status <> 'PROOF_REQUEST_CREATED'
                ) as first_proof_done,
                c.created_at, c.updated_at
         from core_cases c
@@ -328,6 +377,7 @@ public class JdbcCaseRepository {
 
     if (filter != null) {
       addStatusGroup(conditions, filter.statusGroup());
+      addQuoteStatus(conditions, args, filter.quoteStatus());
       if (hasText(filter.caseNo())) {
         conditions.add("lower(c.case_no) like ?");
         args.add("%" + filter.caseNo().trim().toLowerCase() + "%");
@@ -366,10 +416,65 @@ public class JdbcCaseRepository {
           conditions.add("(c.status like 'PROOF%' or c.status like 'PLATEMAKING%' or c.status = 'REPROOF_REQUIRED')");
       case "finalEstimatePending" ->
           conditions.add("c.status in ('WAITING_FINAL_ESTIMATE', 'FINAL_ESTIMATE_PENDING_CUSTOMER_FEEDBACK')");
+      case "plateReleasePending" ->
+          conditions.add(
+              """
+              c.status in (
+                'WAITING_PLATE_RELEASE',
+                'PLATE_RELEASED_BOM_LOCKED',
+                'WAITING_PRODUCTION_ORDER',
+                'PRODUCTION_INSTRUCTION_SENT',
+                'PRODUCTION_IN_PROGRESS',
+                'PRODUCTION_COMPLETED',
+                'SHIPPED',
+                'RECEIVED',
+                'WAITING_PURCHASE_POSTING',
+                'WAITING_FINAL_ESTIMATE',
+                'FINAL_ESTIMATE_PENDING_CUSTOMER_FEEDBACK',
+                'CUSTOMER_ORDER_NOT_RECEIVED',
+                'SALES_DATA_NOT_IMPORTED',
+                'POSTED',
+                'COMPLETED'
+              )
+              or exists (
+                select 1
+                from production_delivery_packages p
+                where p.case_id = c.case_id and p.active_marker = 'CURRENT'
+              )
+              """);
+      case "productionContact" ->
+          conditions.add(
+              "c.status in ('WAITING_PLATE_RELEASE', 'PLATE_RELEASED_BOM_LOCKED', 'WAITING_PRODUCTION_ORDER', 'PRODUCTION_INSTRUCTION_SENT')");
+      case "productionInProgress" ->
+          conditions.add("c.status = 'PRODUCTION_IN_PROGRESS'");
+      case "productionCompleted" ->
+          conditions.add(
+              "c.status in ('PRODUCTION_COMPLETED', 'SHIPPED', 'RECEIVED', 'WAITING_PURCHASE_POSTING', 'WAITING_FINAL_ESTIMATE')");
+      case "finalQuote" ->
+          conditions.add(
+              "c.status in ('FINAL_ESTIMATE_PENDING_CUSTOMER_FEEDBACK', 'CUSTOMER_ORDER_NOT_RECEIVED', 'SALES_DATA_NOT_IMPORTED')");
+      case "posted" ->
+          conditions.add("c.status in ('POSTED', 'COMPLETED')");
+      case "productionPending" ->
+          conditions.add(
+              "c.status in ('WAITING_PRODUCTION_ORDER', 'PRODUCTION_INSTRUCTION_SENT', 'PRODUCTION_IN_PROGRESS', 'PRODUCTION_COMPLETED')");
+      case "shipmentPending" ->
+          conditions.add("c.status in ('PRODUCTION_COMPLETED', 'SHIPPED')");
+      case "purchaseReceivingPending" ->
+          conditions.add("c.status in ('SHIPPED', 'RECEIVED', 'WAITING_PURCHASE_POSTING')");
       case "customerOrderPending" -> conditions.add("c.status = 'CUSTOMER_ORDER_NOT_RECEIVED'");
       case "salesDataPending" -> conditions.add("c.status = 'SALES_DATA_NOT_IMPORTED'");
       default -> {}
     }
+  }
+
+  private static void addQuoteStatus(List<String> conditions, List<Object> args, String quoteStatus) {
+    if (!hasText(quoteStatus)) {
+      return;
+    }
+    CaseQuoteStatus.valueOf(quoteStatus);
+    conditions.add("c.quote_status = ?");
+    args.add(quoteStatus);
   }
 
   private static boolean hasText(String value) {

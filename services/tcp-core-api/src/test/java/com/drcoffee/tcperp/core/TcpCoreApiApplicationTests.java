@@ -77,6 +77,9 @@ class TcpCoreApiApplicationTests {
                         """))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.status", is("INQUIRY_DRAFT")))
+            .andExpect(jsonPath("$.quoteStatus", is("FIRST_QUOTE_IN_PROGRESS")))
+            .andExpect(jsonPath("$.quoteStatusLabel", is("首轮报价中")))
+            .andExpect(jsonPath("$.quoteRoundNo", is(1)))
             .andReturn();
 
     JsonNode body = objectMapper.readTree(created.getResponse().getContentAsString());
@@ -86,6 +89,14 @@ class TcpCoreApiApplicationTests {
         .perform(get("/api/core/v1/cases/{caseId}", caseId).header("Authorization", bearerToken()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.customerName", is("TCP Sample Customer")));
+
+    mockMvc
+        .perform(
+            get("/api/core/v1/cases")
+                .header("Authorization", bearerToken())
+                .param("quoteStatus", "FIRST_QUOTE_IN_PROGRESS"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].quoteStatus", is("FIRST_QUOTE_IN_PROGRESS")));
 
     mockMvc
         .perform(

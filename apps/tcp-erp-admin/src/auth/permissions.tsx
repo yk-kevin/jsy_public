@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import type { PlatformUser } from '@tcp/api-client';
 import { loadSession } from '../services/platformClient';
 
-export type RoleCode = 'ADMIN' | 'SALES' | 'SALES_MANAGER' | 'PREPRESS' | 'FACTORY';
+export type RoleCode = 'ADMIN' | 'SALES' | 'SALES_MANAGER' | 'PREPRESS' | 'FACTORY' | 'FINANCE' | 'ACCOUNTING';
 export type Permission =
   | 'viewSensitiveCosts'
   | 'viewCostGridTemplates'
@@ -12,6 +12,7 @@ export type Permission =
   | 'generateEstimateQuote'
   | 'submitEstimateQuote'
   | 'sendProofPrepress'
+  | 'returnProofSales'
   | 'shareProofFactory'
   | 'registerSampleFeedback'
   | 'createProductionInstruction'
@@ -20,7 +21,6 @@ export type Permission =
   | 'savePurchaseReceiving'
   | 'importPurchase'
   | 'sendFinalEstimate'
-  | 'generateFinalQuotePdf'
   | 'completeCase'
   | 'receiveCustomerOrder'
   | 'generateSalesImport'
@@ -34,15 +34,15 @@ const PERMISSIONS: Record<Permission, RoleCode[]> = {
   generateEstimateQuote: ['ADMIN', 'SALES', 'SALES_MANAGER'],
   submitEstimateQuote: ['ADMIN', 'SALES', 'SALES_MANAGER'],
   sendProofPrepress: ['ADMIN', 'SALES', 'SALES_MANAGER'],
+  returnProofSales: ['ADMIN', 'SALES', 'SALES_MANAGER'],
   shareProofFactory: ['ADMIN', 'PREPRESS', 'SALES_MANAGER'],
   registerSampleFeedback: ['ADMIN', 'SALES', 'SALES_MANAGER'],
   createProductionInstruction: ['ADMIN', 'SALES_MANAGER'],
   sendFactoryInstruction: ['ADMIN', 'SALES_MANAGER'],
   advanceProductionStatus: ['ADMIN', 'FACTORY'],
-  savePurchaseReceiving: ['ADMIN'],
+  savePurchaseReceiving: ['ADMIN', 'SALES', 'SALES_MANAGER'],
   importPurchase: ['ADMIN'],
   sendFinalEstimate: ['ADMIN', 'SALES', 'SALES_MANAGER'],
-  generateFinalQuotePdf: ['ADMIN', 'SALES', 'SALES_MANAGER'],
   completeCase: ['ADMIN', 'SALES_MANAGER'],
   receiveCustomerOrder: ['ADMIN', 'SALES', 'SALES_MANAGER'],
   generateSalesImport: ['ADMIN', 'SALES_MANAGER'],
@@ -52,13 +52,26 @@ const PERMISSIONS: Record<Permission, RoleCode[]> = {
 
 const MENU_PATHS: Record<RoleCode, string[]> = {
   ADMIN: ['*'],
-  SALES: ['/dashboard', '/estimates', '/estimates/new', '/proofs', '/final-estimates', '/sales/customer-orders', '/masters/cost-grid-templates'],
+  SALES: [
+    '/dashboard',
+    '/estimates',
+    '/estimates/new',
+    '/proofs',
+    '/production/instructions',
+    '/finance/sales-postings',
+    '/masters/customers',
+    '/masters/products',
+    '/masters/cost-grid-templates',
+    '/masters/proof-request-templates'
+  ],
   SALES_MANAGER: ['*'],
   PREPRESS: ['/dashboard', '/proofs', '/masters/parts-materials'],
-  FACTORY: ['/dashboard', '/proofs', '/production/instructions']
+  FACTORY: ['/dashboard', '/proofs', '/production/instructions'],
+  FINANCE: ['/dashboard', '/finance/sales-postings'],
+  ACCOUNTING: ['/dashboard', '/finance/sales-postings']
 };
 
-export const NO_PERMISSION_TEXT = 'この操作を行う権限がありません';
+export const NO_PERMISSION_TEXT = 'このアクションを行う権限がありません';
 
 export function roleOf(user?: PlatformUser): RoleCode {
   return ((user?.roleCode ?? 'ADMIN') as RoleCode) || 'ADMIN';

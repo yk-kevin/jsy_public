@@ -1,5 +1,5 @@
-import { FilePdfOutlined, InboxOutlined, SendOutlined } from '@ant-design/icons';
-import type { BusinessFile, CaseCompletion, CompletionCheck, CustomerOrder, FinalEstimate, ProductionInstruction, PurchaseReceiving, SalesImport } from '@tcp/api-client';
+import { InboxOutlined, SendOutlined } from '@ant-design/icons';
+import type { CaseCompletion, CompletionCheck, CustomerOrder, FinalEstimate, ProductionInstruction, PurchaseReceiving, SalesImport } from '@tcp/api-client';
 import { Alert, Button, Card, Checkbox, Form, Input, Space, Table, Upload, message } from 'antd';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -30,7 +30,6 @@ export function FinalEstimateOrderPage() {
   const [production, setProduction] = useState<ProductionInstruction>();
   const [checks, setChecks] = useState<CompletionCheck[]>([]);
   const [caseCompletion, setCaseCompletion] = useState<CaseCompletion>();
-  const [pdfFiles, setPdfFiles] = useState<BusinessFile[]>([]);
   const [finalFeedback, setFinalFeedback] = useState('confirmed');
   const [orderNo, setOrderNo] = useState('');
   const [amountChecked, setAmountChecked] = useState(false);
@@ -41,15 +40,14 @@ export function FinalEstimateOrderPage() {
     if (!id) throw new Error('案件番号が指定されていません。');
     const caseRecord = await platformClient.getCaseByNo(id);
     setCaseId(caseRecord.caseId);
-    const [estimate, order, purchaseData, salesData, productionData, completion, caseCompletionData, pdfData] = await Promise.all([
+    const [estimate, order, purchaseData, salesData, productionData, completion, caseCompletionData] = await Promise.all([
       platformClient.getFinalEstimate(caseRecord.caseId),
       platformClient.getCustomerOrder(caseRecord.caseId),
       platformClient.getPurchaseReceiving(caseRecord.caseId),
       platformClient.getSalesImport(caseRecord.caseId),
       platformClient.getProductionInstruction(caseRecord.caseId),
       platformClient.getCompletionChecks(caseRecord.caseId),
-      platformClient.getCaseCompletion(caseRecord.caseId),
-      platformClient.listBusinessFiles('final_quote', String(caseRecord.caseId))
+      platformClient.getCaseCompletion(caseRecord.caseId)
     ]);
     setFinalEstimate(estimate);
     setCustomerOrder(order);
@@ -58,7 +56,6 @@ export function FinalEstimateOrderPage() {
     setProduction(productionData);
     setChecks(completion);
     setCaseCompletion(caseCompletionData);
-    setPdfFiles(pdfData);
     setOrderNo(order.orderNo ?? '');
     setAmountChecked(order.amountChecked);
     setQuantityChecked(order.quantityChecked);
@@ -97,13 +94,6 @@ export function FinalEstimateOrderPage() {
     message.success('案件完結にしました');
   }
 
-  async function exportFinalQuotePdf() {
-    if (!caseId) return;
-    await platformClient.generateFinalQuotePdf(caseId);
-    setPdfFiles(await platformClient.listBusinessFiles('final_quote', String(caseId)));
-    message.success('最終見積 PDF を生成しました');
-  }
-
   return (
     <MobilePage title="最終見積・受注" breadcrumb={['QuoteFlow', '最終見積', id ?? '—']} loading={loading} backTo="/workbench">
       <Card className="qf-card" title="案件概要">
@@ -140,14 +130,8 @@ export function FinalEstimateOrderPage() {
           { label: '合計金額（税込）', value: finalEstimate ? yenFormatter.format(finalEstimate.totalAmount) : '—' }
         ]} />
         <Space wrap>
-          <PermissionButton permission="generateFinalQuotePdf" icon={<FilePdfOutlined />} onClick={() => void exportFinalQuotePdf()}>最終見積 PDF 出力</PermissionButton>
           <PermissionButton permission="sendFinalEstimate" type="primary" icon={<SendOutlined />} onClick={() => finalEstimate && platformClient.sendFinalEstimate(finalEstimate.finalEstimateId).then(setFinalEstimate)}>最終見積を送信</PermissionButton>
         </Space>
-        <Table rowKey="id" size="small" style={{ marginTop: 12 }} columns={[
-          { title: 'ファイル名', dataIndex: 'fileName' },
-          { title: '種別', dataIndex: 'fileType' },
-          { title: '生成日時', dataIndex: 'uploadedAt' }
-        ]} dataSource={pdfFiles.filter((file) => file.fileType === 'final_quote_pdf')} pagination={false} scroll={{ x: 620 }} />
       </Card>
 
       <DecisionPanel title="営業登録：最終反馈" value={finalFeedback} options={finalQuoteFeedbackOptions} onChange={setFinalFeedback}>

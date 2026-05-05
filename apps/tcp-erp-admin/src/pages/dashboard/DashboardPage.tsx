@@ -1,7 +1,7 @@
-import { FileSearchOutlined, FormOutlined, PlusOutlined, TableOutlined } from '@ant-design/icons';
+import { PlusOutlined } from '@ant-design/icons';
 import type { DashboardData } from '@tcp/api-client';
 import type { CaseSummary } from '@tcp/shared';
-import { Button, Card, Space, Statistic, message } from 'antd';
+import { Button, Card, Statistic, message } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BusinessFlowOverview } from '../../components/BusinessFlowOverview';
@@ -29,44 +29,42 @@ export function DashboardPage() {
     () => cases.filter((item) => !['COMPLETED', 'LOST_OR_CANCELLED'].includes(String(item.status))),
     [cases]
   );
-  const kpiStatusGroup: Record<string, string> = {
-    進行中案件: 'inProgress',
-    概算待ち: 'estimatePending',
-    校正中: 'proofing',
-    最終見積待ち: 'finalEstimatePending',
-    顧客発注書未受領: 'customerOrderPending',
-    売上データ未取込: 'salesDataPending'
-  };
 
   return (
     <div className="page">
       <PageHeader
         title="販売管理システム"
         breadcrumb={['SalesOne', 'ダッシュボード']}
+        sticky
+        actionsPlacement="title"
+        actions={<Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/estimates/new')}>新規見積案件</Button>}
       />
-
-      <Card className="qf-card quick-action-bar">
-        <Space wrap>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/estimates/new')}>新規案件作成</Button>
-          <Button icon={<FileSearchOutlined />} onClick={() => navigate('/estimates')}>見積案件</Button>
-          <Button icon={<FormOutlined />} onClick={() => navigate('/proofs')}>校正依頼</Button>
-          <Button icon={<TableOutlined />} onClick={() => navigate('/sales/imports')}>売上データ取込</Button>
-        </Space>
-      </Card>
 
       <div className="kpi-grid">
         {(dashboard?.kpis ?? []).map((item) => {
-          const statusGroup = kpiStatusGroup[item.title];
           return (
             <KpiCard
               key={item.title}
               title={item.title}
               value={item.value}
               suffix="件"
-              onClick={statusGroup ? () => navigate(`/estimates?statusGroup=${statusGroup}`) : undefined}
+              onClick={item.quoteStatus ? () => navigate(`/estimates?quoteStatus=${item.quoteStatus}`) : undefined}
             />
           );
         })}
+      </div>
+
+      <div className="dashboard-section-title">下版/生産/仕入</div>
+      <div className="kpi-grid">
+        {(dashboard?.productionKpis ?? []).map((item) => (
+          <KpiCard
+            key={item.title}
+            title={item.title}
+            value={item.value}
+            suffix="件"
+            onClick={() => navigate(`/production/instructions?statusGroup=${item.statusGroup}`)}
+          />
+        ))}
       </div>
 
       <div className="proof-summary-grid">

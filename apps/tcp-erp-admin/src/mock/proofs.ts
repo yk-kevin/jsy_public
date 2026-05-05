@@ -62,23 +62,23 @@ export const sortingRows = [
 export const proofHandoffFiles = [
   { key: 'pdf', name: 'PDF校正データ', file: 'PR-2025-00128_proof_v2.pdf', owner: '制版', status: '準備済み' },
   { key: 'plate', name: '制版ファイル', file: 'plate_PR-2025-00128.zip', owner: '制版', status: '準備済み' },
-  { key: 'production', name: '生产用文件', file: 'production_pack_PR-2025-00128.zip', owner: '制版', status: '確認中' }
+  { key: 'production', name: '生産用ファイル', file: 'production_pack_PR-2025-00128.zip', owner: '制版', status: '確認中' }
 ];
 
 export const proofTimeline = [
-  { actor: '営業', time: '2025/05/26 09:00', action: '样品条件を登録', color: 'green' },
-  { actor: '制版', time: '2025/05/26 11:20', action: 'PDF校正データを补充', color: 'blue' },
+  { actor: '営業', time: '2025/05/26 09:00', action: 'サンプル条件を登録', color: 'green' },
+  { actor: '制版', time: '2025/05/26 11:20', action: 'PDF校正データを補足', color: 'blue' },
   { actor: '工場', time: '未共有', action: '工場制作待ち', color: 'gray' }
 ];
 
 export const receivingTimeline = [
-  { actor: '工場', time: '2025/06/02 13:00', action: '校正品完成を連絡', color: 'green' },
+  { actor: '工場', time: '2025/06/02 13:00', action: '校正品完了を連絡', color: 'green' },
   { actor: '物流', time: '2025/06/02 16:30', action: '営業宛に発送', color: 'green' },
   { actor: '営業', time: '2025/06/03 10:15', action: '受入・外観確認', color: 'blue' }
 ];
 
 export const sampleFeedbackOptions = [
-  { label: 'OK', value: 'ok', description: '样品 OK，进入下版・生産連絡' },
-  { label: '一部不満', value: 'partial', description: '记录不满原因，営業判断是否再校正' },
-  { label: '再校正', value: 'reproof', description: '回到校正依頼書，制作下一回校正' }
+  { label: 'OK', value: 'ok', description: 'サンプル OK，下版へ・生産連絡' },
+  { label: '一部不満', value: 'partial', description: '不満理由を記録し、営業が再校正要否を判断' },
+  { label: '再校正', value: 'reproof', description: '校正依頼書に戻って次回校正を作成' }
 ];

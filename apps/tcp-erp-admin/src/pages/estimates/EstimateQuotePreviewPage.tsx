@@ -1,11 +1,12 @@
-import { DeleteOutlined, DownloadOutlined, EditOutlined, FilePdfOutlined, LockOutlined, MailOutlined, PlusOutlined, ReloadOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons';
-import type { BusinessFile, EstimateDetail, QuoteDocumentDraft, QuoteLine, QuoteRecipient, QuoteSendHistory, QuoteVersion } from '@tcp/api-client';
+import { ArrowLeftOutlined, ArrowRightOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, LockOutlined, PlusOutlined, ReloadOutlined, SaveOutlined } from '@ant-design/icons';
+import type { EstimateDetail, QuoteDocumentDraft, QuoteLine, QuoteRecipient, QuoteVersion } from '@tcp/api-client';
 import type { CaseSummary } from '@tcp/shared';
-import { Alert, Button, Card, Checkbox, Descriptions, Empty, Input, InputNumber, Modal, Select, Space, Spin, Tag, Timeline, message } from 'antd';
+import { Alert, Button, Card, Checkbox, Descriptions, Empty, Input, InputNumber, Modal, Select, Space, Spin, Tag, message } from 'antd';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { currentUser } from '../../auth/permissions';
 import { PageHeader } from '../../components/PageHeader';
+import { useDropdownOptions } from '../../hooks/useDropdownOptions';
 import { platformClient } from '../../services/platformClient';
 
 type EditableQuoteLine = QuoteLine & {
@@ -16,7 +17,7 @@ type EditableQuoteDocumentDraft = Omit<QuoteDocumentDraft, 'lines'> & {
   lines: EditableQuoteLine[];
 };
 
-type LoadingAction = 'load' | 'save' | 'generate' | 'regenerate' | 'pdf' | 'send';
+type LoadingAction = 'load' | 'save' | 'generate' | 'regenerate' | 'document';
 
 const blank = '—';
 
@@ -44,8 +45,8 @@ function normalizeDraft(draft: QuoteDocumentDraft, caseId: number): EditableQuot
       enabled: line.enabled ?? true,
       spec: line.spec ?? '',
       quantity: Number(line.quantity ?? 0),
-      unitPrice: Number(line.unitPrice ?? 0),
-      amount: Number(line.amount ?? 0),
+      unitPrice: Math.round(Number(line.unitPrice ?? 0)),
+      amount: Math.round(Number(line.amount ?? 0)),
       clientKey: String(line.id ?? line.sourceSheetId ?? `${line.quantity ?? 0}-${index}`)
     }))
   };
@@ -56,7 +57,8 @@ function stripDraft(draft: EditableQuoteDocumentDraft): QuoteDocumentDraft {
     ...draft,
     lines: draft.lines.map(({ clientKey: _clientKey, ...line }) => ({
       ...line,
-      amount: Number(line.amount ?? Math.round(Number(line.quantity ?? 0) * Number(line.unitPrice ?? 0)))
+      unitPrice: Math.round(Number(line.unitPrice ?? 0)),
+      amount: Math.round(Number(line.amount ?? Math.round(Number(line.quantity ?? 0) * Number(line.unitPrice ?? 0))))
     }))
   };
 }
@@ -65,11 +67,147 @@ function selectedLines(draft?: EditableQuoteDocumentDraft) {
   return (draft?.lines ?? []).filter((line) => line.enabled);
 }
 
+function parseQuantityList(value: string) {
+  return Array.from(
+    new Set(
+      value
+        .split(/[,\s/、，]+/)
+        .map((item) => Number(item.replaceAll(',', '')))
+        .filter((quantity) => Number.isFinite(quantity) && quantity > 0)
+      )
+  );
+}
+
+function isProductionSyncedQuoteVersion(version?: QuoteVersion) {
+  const summary = version?.changeSummary ?? '';
+  return (
+    summary.includes('下版・生産連絡') ||
+    summary.includes('下版/生産連絡') ||
+    summary.includes('納品数量')
+  );
+}
+
 function formatDeliveryText(summary: CaseSummary) {
   if (summary.expectedDeliveryStartDate && summary.expectedDeliveryEndDate) {
     return `${summary.expectedDeliveryStartDate} - ${summary.expectedDeliveryEndDate}`;
   }
   return summary.expectedDeliveryDate ?? summary.expectedDeliveryStartDate ?? summary.expectedDeliveryEndDate ?? '';
+}
+
+function escapeHtml(value?: string | number | null) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function blockText(value?: string | null) {
+  return escapeHtml(value || blank).replace(/\r?\n/g, '<br />');
+}
+
+function quoteDocumentHtml(summary: CaseSummary | undefined, draft: EditableQuoteDocumentDraft) {
+  const lines = selectedLines(draft);
+  const subtotal = lines.reduce((sum, line) => sum + Math.round(Number(line.amount ?? 0)), 0);
+  const remarks = (draft.remarks || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const taxNote = draft.taxNoteText || '上記金額に消費税は含まれておりません。';
+  const remarkItems = (remarks.length > 0 ? remarks : [taxNote])
+    .concat(remarks.length > 0 && !remarks.includes(taxNote) ? [taxNote] : [])
+    .map((line) => `<li>${escapeHtml(line)}</li>`)
+    .join('');
+
+  return `<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(draft.quoteNo || 'quote')}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f5f7fb; color: #111827; font-family: "Yu Mincho", "Hiragino Mincho ProN", "Noto Serif JP", serif; }
+    .page { width: 960px; min-height: 1320px; margin: 32px auto; padding: 56px 64px; background: #fff; box-shadow: 0 18px 50px rgba(15, 23, 42, .12); }
+    .head, .address { display: grid; grid-template-columns: 1fr 320px; gap: 40px; align-items: start; }
+    .title { font-size: 30px; letter-spacing: 0; margin: 0 0 12px; }
+    .product { font-size: 24px; margin: 8px 0 0; }
+    .company { text-align: right; line-height: 1.8; font-size: 16px; }
+    .customer { font-size: 26px; line-height: 1.45; margin-top: 28px; }
+    .meta { border: 2px solid #111; }
+    .meta div, .terms div { display: grid; grid-template-columns: 110px 1fr; border-bottom: 1px dotted #111; min-height: 38px; align-items: center; }
+    .meta div:last-child, .terms div:last-child { border-bottom: 0; }
+    .meta dt, .terms span { padding: 8px 12px; border-right: 1px solid #111; font-weight: 700; }
+    .meta dd, .terms strong { margin: 0; padding: 8px 12px; font-weight: 400; }
+    .terms { margin: 28px 0 16px; width: 520px; border: 2px solid #111; }
+    .line-table { width: 100%; border-collapse: collapse; margin-top: 18px; font-size: 17px; }
+    .line-table th { border: 2px solid #111; padding: 10px; font-size: 20px; font-weight: 500; }
+    .line-table td { border-left: 2px solid #111; border-right: 2px solid #111; border-bottom: 1px dotted #111; padding: 10px; min-height: 44px; vertical-align: top; }
+    .line-table tbody tr:last-child td { border-bottom: 2px solid #111; }
+    .num { text-align: right; white-space: nowrap; }
+    .total { display: flex; justify-content: flex-end; margin: 18px 0 26px; font-size: 22px; font-weight: 700; }
+    .specs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 22px 0; }
+    .spec { border: 1px solid #111; padding: 12px; min-height: 150px; line-height: 1.7; }
+    .spec h2, .notes h2 { margin: 0 0 8px; font-size: 18px; }
+    .notes { border: 2px solid #111; padding: 12px 18px; line-height: 1.75; }
+    @media print { body { background: #fff; } .page { margin: 0; box-shadow: none; width: auto; min-height: auto; } }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <section class="head">
+      <div>
+        <h1 class="title">御見積書</h1>
+        <p class="product">${escapeHtml(draft.displayProductName || summary?.productName || '')}</p>
+      </div>
+      <div class="company">
+        <strong>株式会社ティー・シー・ピー</strong><br />
+        東京都千代田区外神田6-1-8<br />
+        TEL 03-5807-7833
+      </div>
+    </section>
+    <section class="address">
+      <div class="customer">
+        ${escapeHtml(summary?.customerName || '')}<br />
+        ${escapeHtml(draft.recipient.department || '')}${draft.recipient.name ? `　${escapeHtml(draft.recipient.name)} 様` : ''}
+      </div>
+      <dl class="meta">
+        <div><dt>見積No.</dt><dd>${escapeHtml(draft.quoteNo || '')}</dd></div>
+        <div><dt>見積日</dt><dd>${escapeHtml(draft.quoteDate || '')}</dd></div>
+        <div><dt>担当</dt><dd>${escapeHtml(currentUser()?.displayName || '')}</dd></div>
+      </dl>
+    </section>
+    <section class="terms">
+      <div><span>受渡期日</span><strong>${escapeHtml(draft.deliveryDateText || '')}</strong></div>
+      <div><span>受渡場所</span><strong>${escapeHtml(draft.deliveryPlaceText || '')}</strong></div>
+      <div><span>支払条件</span><strong>${escapeHtml(draft.paymentTermsText || '')}</strong></div>
+      <div><span>有効期限</span><strong>${escapeHtml(draft.validUntilText || '')}</strong></div>
+    </section>
+    <table class="line-table">
+      <thead><tr><th>仕様</th><th>数量</th><th>単価</th><th>金額</th></tr></thead>
+      <tbody>
+        ${lines.map((line) => `<tr><td>${escapeHtml(line.spec || '')}</td><td class="num">${numberFormatter.format(Number(line.quantity || 0))}</td><td class="num">${yenFormatter.format(Number(line.unitPrice || 0))}</td><td class="num">${yenFormatter.format(Number(line.amount || 0))}</td></tr>`).join('')}
+      </tbody>
+    </table>
+    <div class="total">合計　${yenFormatter.format(subtotal)}</div>
+    <section class="specs">
+      <div class="spec"><h2>本体</h2>${blockText(draft.bodySpecText)}</div>
+      <div class="spec"><h2>台紙</h2>${blockText(draft.backingSpecText)}</div>
+      <div class="spec"><h2>組立</h2>${blockText(draft.assemblyMethodText)}</div>
+    </section>
+    <section class="notes"><h2>備考</h2><ul>${remarkItems}</ul></section>
+  </main>
+</body>
+</html>`;
+}
+
+function downloadTextFile(fileName: string, html: string) {
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName.endsWith('.html') ? fileName : `${fileName}.html`;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
 }
 
 function applyDraftDefaults(draft: EditableQuoteDocumentDraft, summary: CaseSummary): EditableQuoteDocumentDraft {
@@ -90,6 +228,11 @@ function quoteEditorRoute(caseNo: string, quoteVersionId?: number) {
   return `/estimates/${caseNo}/quote-preview${query}`;
 }
 
+function calculationRoute(caseNo: string, quoteVersionId?: number) {
+  const query = quoteVersionId ? `?quoteVersionId=${quoteVersionId}` : '';
+  return `/estimates/${caseNo}/calculation${query}`;
+}
+
 async function fetchQuotePageData(caseNo: string, quoteVersionIdParam: string | null, options: { preferGeneratedFallback?: boolean } = {}) {
   const caseRecord = await platformClient.getCaseByNo(caseNo);
   const [versions, detail] = await Promise.all([
@@ -98,9 +241,13 @@ async function fetchQuotePageData(caseNo: string, quoteVersionIdParam: string | 
   ]);
   const requestedQuoteVersionId = quoteVersionIdParam ? Number(quoteVersionIdParam) : undefined;
   const versionIds = new Set(versions.map((version) => version.quoteVersionId));
-  const generatedQuoteVersionId = detail.quoteDocuments.find((document) => document.quoteVersionId)?.quoteVersionId;
+  const currentIsProductionFinal = isProductionSyncedQuoteVersion(detail.currentVersion);
+  const generatedCurrentQuoteVersionId = detail.quoteDocuments.find((document) => document.quoteVersionId === detail.currentVersion.quoteVersionId)?.quoteVersionId;
+  const generatedQuoteVersionId = generatedCurrentQuoteVersionId ?? detail.quoteDocuments.find((document) => document.quoteVersionId)?.quoteVersionId;
   const fallbackQuoteVersionId = options.preferGeneratedFallback
-    ? generatedQuoteVersionId ?? detail.currentVersion.quoteVersionId
+    ? currentIsProductionFinal
+      ? detail.currentVersion.quoteVersionId
+      : generatedQuoteVersionId ?? detail.currentVersion.quoteVersionId
     : detail.currentVersion.quoteVersionId;
   const resolvedQuoteVersionId =
     requestedQuoteVersionId && Number.isFinite(requestedQuoteVersionId) && versionIds.has(requestedQuoteVersionId)
@@ -139,7 +286,7 @@ export function EstimateQuotePreviewPage() {
       setEstimateDetail(detail);
       setOriginalLines(nextDraft.lines.map((line) => ({ ...line })));
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : '报价书数据无法取得。');
+      setError(caught instanceof Error ? caught.message : '御見積書データを取得できません。');
       setSummary(undefined);
       setDraft(undefined);
       setQuoteVersions([]);
@@ -175,7 +322,7 @@ export function EstimateQuotePreviewPage() {
           }
           const next = { ...line, ...patch };
           const quantity = Number(next.quantity ?? 0);
-          const unitPrice = Number(next.unitPrice ?? 0);
+          const unitPrice = Math.round(Number(next.unitPrice ?? 0));
           return { ...next, amount: Math.round(quantity * unitPrice) };
         })
       };
@@ -205,7 +352,7 @@ export function EstimateQuotePreviewPage() {
   };
 
   const saveDraft = async () => {
-    await runAction('save', async () => void (await saveCurrentDraft()), '草稿已保存', '草稿保存失败');
+    await runAction('save', async () => void (await saveCurrentDraft()), '下書きを保存しました', '下書き保存に失敗しました');
   };
 
   const generateQuote = async () => {
@@ -221,8 +368,8 @@ export function EstimateQuotePreviewPage() {
         setEstimateDetail(await platformClient.getEstimateDetail(draft.caseId));
         navigate(quoteDocumentRoute(id, nextDraft.quoteVersionId));
       },
-      '报价书已生成',
-      '报价书生成失败'
+      '御見積書生成済み',
+      '御見積書生成失敗しました'
     );
   };
 
@@ -231,12 +378,12 @@ export function EstimateQuotePreviewPage() {
       return;
     }
     Modal.confirm({
-      title: '当前手动修改将被覆盖，是否继续？',
-      okText: '继续',
-      cancelText: '取消',
+      title: '現在の手修正が上書きされます。続行しますか？',
+      okText: '続行',
+      cancelText: 'キャンセル',
       onOk: () => {
         setDraft({ ...draft, lines: originalLines.map((line) => ({ ...line })) });
-        message.success('已从成本计算结果重新填充报价明细');
+        message.success('原価計算結果から御見積明細を再作成しました');
       }
     });
   };
@@ -269,7 +416,7 @@ export function EstimateQuotePreviewPage() {
   if (loadingAction === 'load') {
     return (
       <div className="page quote-preview-page">
-        <PageHeader title="概算报价书生成" breadcrumb={['見積案件', '概算見積書生成']} />
+        <PageHeader title="概算見積書生成" breadcrumb={['見積案件管理', '概算見積書生成']} />
         <Card className="qf-card">
           <Spin />
         </Card>
@@ -280,21 +427,24 @@ export function EstimateQuotePreviewPage() {
   return (
     <div className="page quote-preview-page">
       <PageHeader
-        title="概算报价书生成"
-        breadcrumb={['見積案件', '概算見積書生成']}
+        title="概算見積書生成"
+        breadcrumb={['見積案件管理', '概算見積書生成']}
         actions={
           <Space>
-            <Button icon={<SaveOutlined />} loading={loadingAction === 'save'} disabled={!draft || Boolean(loadingAction)} onClick={() => void saveDraft()}>
-              保存草稿
+            <Button icon={<ArrowLeftOutlined />} disabled={!draft || Boolean(loadingAction)} onClick={() => navigate(calculationRoute(id, draft?.quoteVersionId))}>
+              原価計算へ戻す
             </Button>
-            <Button type="primary" icon={<FilePdfOutlined />} loading={loadingAction === 'generate'} disabled={!draft || Boolean(loadingAction)} onClick={() => void generateQuote()}>
-              生成报价书
+            <Button icon={<SaveOutlined />} loading={loadingAction === 'save'} disabled={!draft || Boolean(loadingAction)} onClick={() => void saveDraft()}>
+              下書き保存
+            </Button>
+            <Button type="primary" icon={<SaveOutlined />} loading={loadingAction === 'generate'} disabled={!draft || Boolean(loadingAction)} onClick={() => void generateQuote()}>
+              御見積書を生成
             </Button>
           </Space>
         }
       />
 
-      {error ? <Alert type="error" showIcon title="报价书数据无法取得" description={error} /> : null}
+      {error ? <Alert type="error" showIcon title="御見積書データを取得できません" description={error} /> : null}
 
       {draft ? (
         <QuoteDraftSpreadsheet
@@ -316,14 +466,6 @@ export function EstimateQuotePreviewPage() {
   );
 }
 
-type QuoteFeedbackDecision = 'sample' | 'change' | 'lost';
-
-const quoteFeedbackOptions: Array<{ value: QuoteFeedbackDecision; label: string }> = [
-  { value: 'sample', label: '客户接受：进入样本/校正品生产' },
-  { value: 'change', label: '客户要求修改：创建下一轮报价' },
-  { value: 'lost', label: '客户拒绝/保留：失注/取消' }
-];
-
 export function EstimateQuoteDocumentPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
@@ -333,27 +475,17 @@ export function EstimateQuoteDocumentPage() {
   const [draft, setDraft] = useState<EditableQuoteDocumentDraft>();
   const [quoteVersions, setQuoteVersions] = useState<QuoteVersion[]>([]);
   const [estimateDetail, setEstimateDetail] = useState<EstimateDetail>();
-  const [files, setFiles] = useState<BusinessFile[]>([]);
-  const [sendHistory, setSendHistory] = useState<QuoteSendHistory[]>([]);
-  const [feedbackDecision, setFeedbackDecision] = useState<QuoteFeedbackDecision>('sample');
+  const { options: quoteFeedbackOptions } = useDropdownOptions('quote.feedback_decision');
+  const [feedbackDecision, setFeedbackDecision] = useState<string>('sample');
   const [feedbackComment, setFeedbackComment] = useState('');
-  const [loadingAction, setLoadingAction] = useState<LoadingAction | 'feedback' | 'lock'>();
+  const [feedbackSourceQuantities, setFeedbackSourceQuantities] = useState<number[]>([]);
+  const [feedbackAdditionalQuantities, setFeedbackAdditionalQuantities] = useState('');
+  const [loadingAction, setLoadingAction] = useState<LoadingAction | 'feedback' | 'finalOrder' | 'lock'>();
   const [error, setError] = useState('');
 
   const generated = Boolean(draft?.quoteDocumentId);
-  const sendDisabled = !draft?.id || !draft.recipient?.email || Boolean(loadingAction);
-
-  async function refreshFiles(quoteDraftId?: number) {
-    if (!quoteDraftId) {
-      setFiles([]);
-      return;
-    }
-    try {
-      setFiles(await platformClient.listBusinessFiles('quote_draft', String(quoteDraftId)));
-    } catch {
-      setFiles([]);
-    }
-  }
+  const selectedVersion = quoteVersions.find((version) => version.quoteVersionId === draft?.quoteVersionId);
+  const productionFinalQuote = isProductionSyncedQuoteVersion(selectedVersion);
 
   async function load() {
     setLoadingAction('load');
@@ -364,18 +496,16 @@ export function EstimateQuoteDocumentPage() {
       });
       setSummary(nextSummary);
       setDraft(nextDraft);
+      setFeedbackSourceQuantities(selectedLines(nextDraft).map((line) => Number(line.quantity)).filter((quantity) => Number.isFinite(quantity) && quantity > 0));
       setQuoteVersions(versions);
       setEstimateDetail(detail);
-      setSendHistory(nextDraft.sendHistory ?? []);
-      await refreshFiles(nextDraft.id);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : '报价书数据无法取得。');
+      setError(caught instanceof Error ? caught.message : '御見積書データを取得できません。');
       setSummary(undefined);
       setDraft(undefined);
+      setFeedbackSourceQuantities([]);
       setQuoteVersions([]);
       setEstimateDetail(undefined);
-      setFiles([]);
-      setSendHistory([]);
     } finally {
       setLoadingAction(undefined);
     }
@@ -385,7 +515,7 @@ export function EstimateQuoteDocumentPage() {
     void load();
   }, [id, quoteVersionIdParam]);
 
-  const runAction = async (action: LoadingAction | 'feedback' | 'lock', task: () => Promise<void>, success: string, failure: string) => {
+  const runAction = async (action: LoadingAction | 'feedback' | 'finalOrder' | 'lock', task: () => Promise<void>, success: string, failure: string) => {
     setLoadingAction(action);
     try {
       await task();
@@ -397,37 +527,18 @@ export function EstimateQuoteDocumentPage() {
     }
   };
 
-  const exportPdf = async () => {
+  const exportQuoteFile = async () => {
     await runAction(
-      'pdf',
+      'document',
       async () => {
         if (!draft?.id) {
-          throw new Error('报价书草稿尚未生成。');
+          throw new Error('御見積書の下書きがまだ生成されていません。');
         }
-        await platformClient.exportQuotePdf(draft.id);
-        await refreshFiles(draft.id);
+        const file = await platformClient.exportQuoteDocument(draft.id);
+        downloadTextFile(file.fileName || `quote-draft-${draft.id}.html`, quoteDocumentHtml(summary, draft));
       },
-      'PDF已生成',
-      'PDF生成失败'
-    );
-  };
-
-  const sendToCustomer = async () => {
-    await runAction(
-      'send',
-      async () => {
-        if (!draft?.id || !draft.recipient?.email) {
-          throw new Error('需要补充收件邮箱并保存草稿。');
-        }
-        const history = await platformClient.sendQuoteToCustomer(draft.id, {
-          attachmentType: 'PDF',
-          recipientName: draft.recipient.name,
-          recipientEmail: draft.recipient.email
-        });
-        setSendHistory((current) => [history, ...current]);
-      },
-      '发送记录已登记',
-      '发送记录登记失败'
+      '御見積書ファイルをダウンロードしました',
+      '御見積書ファイルの生成に失敗しました'
     );
   };
 
@@ -441,8 +552,8 @@ export function EstimateQuoteDocumentPage() {
         await platformClient.lockQuoteVersion(draft.caseId, draft.quoteVersionId);
         await load();
       },
-      '当前原価計算版已锁定',
-      '锁定失败'
+      '現行原価計算版をロックしました',
+      'ロックに失敗しました'
     );
   };
 
@@ -451,13 +562,15 @@ export function EstimateQuoteDocumentPage() {
       'feedback',
       async () => {
         if (!draft?.quoteDocumentId) {
-          throw new Error('需要先生成报价书后才能登记客户反馈。');
+          throw new Error('顧客フィードバックを登録するには、先に御見積書を生成してください。');
         }
         const next = await platformClient.registerQuoteFeedback({
           caseId: draft.caseId,
           quoteDocumentId: draft.quoteDocumentId,
           decision: feedbackDecision,
-          comment: feedbackComment
+          comment: feedbackComment,
+          sourceQuantities: feedbackDecision === 'change' ? feedbackSourceQuantities : undefined,
+          additionalQuantities: feedbackDecision === 'change' ? parseQuantityList(feedbackAdditionalQuantities) : undefined
         });
         setEstimateDetail(next);
         if (feedbackDecision === 'change') {
@@ -467,15 +580,36 @@ export function EstimateQuoteDocumentPage() {
           navigate('/proofs');
         }
       },
-      feedbackDecision === 'change' ? '已创建下一轮原価計算/报价' : feedbackDecision === 'sample' ? '客户反馈已登记，进入校正依頼' : '客户反馈已登记',
-      '客户反馈登记失败'
+      feedbackDecision === 'change' ? '次ラウンドの原価計算・見積を作成しました' : feedbackDecision === 'sample' ? '顧客フィードバックを登録し、校正依頼へ進みました' : '顧客フィードバックを登録しました',
+      '顧客フィードバックの登録に失敗しました'
+    );
+  };
+
+  const issueFinalQuoteOrder = async () => {
+    await runAction(
+      'finalOrder',
+      async () => {
+        if (!draft?.quoteVersionId) {
+          throw new Error('見積ラウンドが取得できません。');
+        }
+        if (!draft.quoteDocumentId) {
+          throw new Error('売上計上へ進むには、先に最終見積書を生成してください。');
+        }
+        await platformClient.issueFinalQuoteOrder(draft.caseId, {
+          quoteVersionId: draft.quoteVersionId,
+          remark: '最終見積確認；売上計上・入金確認へ進む'
+        });
+        navigate(`/finance/${encodeURIComponent(id)}/sales-posting`);
+      },
+      '最終見積を確認し、売上計上・入金確認へ進める状態にしました',
+      '売上計上の準備に失敗しました'
     );
   };
 
   if (loadingAction === 'load') {
     return (
       <div className="page quote-document-page">
-        <PageHeader title="给客户的报价书" breadcrumb={['見積案件', '概算見積書']} />
+        <PageHeader title="顧客向け概算見積書" breadcrumb={['見積案件管理', '概算見積書']} />
         <Card className="qf-card">
           <Spin />
         </Card>
@@ -486,24 +620,21 @@ export function EstimateQuoteDocumentPage() {
   return (
     <div className="page quote-document-page">
       <PageHeader
-        title="给客户的报价书"
-        breadcrumb={['見積案件', '概算見積書']}
+        title="顧客向け概算見積書"
+        breadcrumb={['見積案件管理', '概算見積書']}
         actions={
           <Space>
             <Button icon={<EditOutlined />} disabled={!draft} onClick={() => draft && navigate(quoteEditorRoute(id, draft.quoteVersionId))}>
               見積書を修正
             </Button>
             <Button icon={<LockOutlined />} loading={loadingAction === 'lock'} disabled={!generated || !draft?.quoteVersionId || Boolean(loadingAction)} onClick={() => void lockCurrentVersion()}>
-              锁定当前原価計算版
-            </Button>
-            <Button type="primary" icon={<DownloadOutlined />} loading={loadingAction === 'pdf'} disabled={!generated || !draft?.id || Boolean(loadingAction)} onClick={() => void exportPdf()}>
-              PDF出力
+              現行原価計算版をロック
             </Button>
           </Space>
         }
       />
 
-      {error ? <Alert type="error" showIcon title="报价书数据无法取得" description={error} /> : null}
+      {error ? <Alert type="error" showIcon title="御見積書データを取得できません" description={error} /> : null}
 
       {draft ? (
         <>
@@ -511,54 +642,82 @@ export function EstimateQuoteDocumentPage() {
             <Alert
               showIcon
               type="warning"
-              title="报价书尚未生成"
-              description="请先进入生成设置页，从已保存的数量别结果生成 quote document 后再对客户展示。"
+              title="御見積書がまだ生成されていません"
+              description="先に生成設定ページで、保存済みの数量別結果から見積書を生成してください。"
             />
           ) : null}
           <div className="quote-document-layout">
             <div className="quote-document-paper-shell">
               {generated ? (
-                <QuoteDraftSpreadsheet summary={summary} draft={draft} versions={quoteVersions} detail={estimateDetail} readOnly title="御見積書" />
+                <QuoteDocumentPreview summary={summary} draft={draft} />
               ) : (
-                <Empty description="暂无已生成报价书" />
+                <Empty description="生成済みの御見積書がありません" />
               )}
             </div>
             <div className="quote-document-side">
-              <Card className="qf-card" title="下载 / 发送">
+              <Card className="qf-card" title="ダウンロード">
                 <Space orientation="vertical" style={{ width: '100%' }}>
                   <Descriptions column={1} size="small">
-                    <Descriptions.Item label="收件人">{draft.recipient?.email ? `${fallbackText(draft.recipient.name)} <${draft.recipient.email}>` : blank}</Descriptions.Item>
-                    <Descriptions.Item label="附件">{files.filter((file) => file.fileType === 'quote_pdf' || file.fileType === 'quote_excel').length} 件</Descriptions.Item>
+                    <Descriptions.Item label="御見積番号">{fallbackText(draft.quoteNo)}</Descriptions.Item>
+                    <Descriptions.Item label="御見積日">{fallbackText(draft.quoteDate)}</Descriptions.Item>
                   </Descriptions>
-                  <Button type="primary" icon={<SendOutlined />} loading={loadingAction === 'send'} disabled={sendDisabled} onClick={() => void sendToCustomer()}>
-                    发送记录登记
-                  </Button>
-                  {!draft.recipient?.email ? <Alert showIcon type="warning" title="需要先在生成设置页补充收件邮箱。" /> : null}
-                </Space>
-              </Card>
-
-              <Card className="qf-card" title="客户反馈登记">
-                <Space orientation="vertical" style={{ width: '100%' }}>
-                  <Select value={feedbackDecision} options={quoteFeedbackOptions} onChange={setFeedbackDecision} />
-                  <Input.TextArea rows={4} value={feedbackComment} placeholder="线下邮件/FAX/电话反馈记录" onChange={(event) => setFeedbackComment(event.target.value)} />
-                  <Button type="primary" loading={loadingAction === 'feedback'} disabled={!generated || Boolean(loadingAction)} onClick={() => void registerFeedback()}>
-                    登记反馈并推进
+                  <Button type="primary" icon={<DownloadOutlined />} loading={loadingAction === 'document'} disabled={!generated || !draft.id || Boolean(loadingAction)} onClick={() => void exportQuoteFile()}>
+                    御見積書ダウンロード
                   </Button>
                 </Space>
               </Card>
 
-              <Card className="qf-card" title="发送记录">
-                {sendHistory.length > 0 ? (
-                  <Timeline
-                    items={sendHistory.map((item) => ({
-                      dot: <MailOutlined />,
-                      children: `${fallbackText(item.sentAt)}　${fallbackText(item.recipientName)} <${fallbackText(item.recipientEmail)}>　${fallbackText(item.attachmentType)}　${fallbackText(item.sentBy)}`
-                    }))}
-                  />
-                ) : (
-                  <Empty description="暂无发送记录" />
-                )}
-              </Card>
+              {productionFinalQuote ? (
+                <Card className="qf-card" title="最終見積確認 / 売上計上">
+                  <Space orientation="vertical" style={{ width: '100%' }}>
+                    <Descriptions column={1} size="small">
+                      <Descriptions.Item label="参照元">{fallbackText(selectedVersion?.changeSummary)}</Descriptions.Item>
+                      <Descriptions.Item label="現行ラウンド">{fallbackText(selectedVersion?.versionNo)}</Descriptions.Item>
+                    </Descriptions>
+                    <Button
+                      type="primary"
+                      icon={<ArrowRightOutlined />}
+                      loading={loadingAction === 'finalOrder'}
+                      disabled={!generated || Boolean(loadingAction)}
+                      onClick={() => void issueFinalQuoteOrder()}
+                    >
+                      売上計上・入金確認へ
+                    </Button>
+                  </Space>
+                </Card>
+              ) : (
+                <Card className="qf-card" title="顧客フィードバック登録">
+                  <Space orientation="vertical" style={{ width: '100%' }}>
+                    <Select value={feedbackDecision} options={quoteFeedbackOptions} onChange={setFeedbackDecision} />
+                    {feedbackDecision === 'change' ? (
+                      <div className="quote-feedback-round-options">
+                        <div>
+                          <strong>次ラウンドへ引き継ぐ数量候補</strong>
+                          <p>顧客が引き続き比較したい数量だけを選択します。未選択の数量は次ラウンドの原価計算へ引き継ぎません。</p>
+                        </div>
+                        <Checkbox.Group
+                          value={feedbackSourceQuantities}
+                          options={selectedLines(draft).map((line) => ({
+                            label: `${numberFormatter.format(Number(line.quantity))} 個 / ${yenFormatter.format(Number(line.amount ?? 0))}`,
+                            value: Number(line.quantity)
+                          }))}
+                          onChange={(values) => setFeedbackSourceQuantities(values.map((value) => Number(value)).filter((value) => Number.isFinite(value) && value > 0))}
+                        />
+                        <Input
+                          value={feedbackAdditionalQuantities}
+                          placeholder="追加の候補数量を入力できます。例: 2000 / 5000"
+                          onChange={(event) => setFeedbackAdditionalQuantities(event.target.value)}
+                        />
+                      </div>
+                    ) : null}
+                    <Input.TextArea rows={4} value={feedbackComment} placeholder="メール/FAX/電話などで取得したフィードバックを記録" onChange={(event) => setFeedbackComment(event.target.value)} />
+                    <Button type="primary" loading={loadingAction === 'feedback'} disabled={!generated || Boolean(loadingAction)} onClick={() => void registerFeedback()}>
+                      フィードバックを登録して進める
+                    </Button>
+                  </Space>
+                </Card>
+              )}
+
             </div>
           </div>
         </>
@@ -649,6 +808,171 @@ function QuoteDraftSpreadsheet({
       />
     )
   );
+
+  if (!readOnly) {
+    const editableField = ({
+      label,
+      value,
+      onChange,
+      readonly = false,
+      multiline = false,
+      minRows = 2
+    }: {
+      label: string;
+      value?: string | number;
+      onChange: (value: string) => void;
+      readonly?: boolean;
+      multiline?: boolean;
+      minRows?: number;
+    }) => (
+      <label className="quote-draft-field">
+        <span>{label}</span>
+        {multiline ? (
+          <Input.TextArea
+            aria-label={label}
+            autoSize={{ minRows, maxRows: 8 }}
+            readOnly={readonly}
+            value={value ?? ''}
+            onChange={(event) => onChange(event.target.value)}
+          />
+        ) : (
+          <Input
+            aria-label={label}
+            readOnly={readonly}
+            value={value ?? ''}
+            onChange={(event) => onChange(event.target.value)}
+          />
+        )}
+      </label>
+    );
+
+    return (
+      <div className="quote-draft-workspace">
+        <div className="quote-draft-toolbar">
+          <div>
+            <strong>{sheetTitle}</strong>
+            <span>原価計算版 {fallbackText(version?.versionNo ?? draft.quoteVersionId)}</span>
+          </div>
+          <Space wrap>
+            {sourceSheetName ? <Tag>{sourceSheetName}</Tag> : null}
+            {sourceTemplateVersionId ? <Tag>テンプレート #{sourceTemplateVersionId}</Tag> : null}
+            <Button icon={<ReloadOutlined />} disabled={originalLines.length === 0 || Boolean(loadingAction)} onClick={onRegenerateLines ?? (() => undefined)}>
+              原価計算から再取得
+            </Button>
+            <Button icon={<PlusOutlined />} disabled={Boolean(loadingAction)} onClick={onAddLine ?? (() => undefined)}>
+              明細行を追加
+            </Button>
+          </Space>
+        </div>
+
+        <section className="quote-draft-section" aria-label="宛先・基本情報">
+          <div className="quote-draft-section-heading">
+            <div>
+              <h3>宛先・基本情報</h3>
+              <span>案件作成時の情報を元に、見積書に出す文面だけをここで調整します。</span>
+            </div>
+          </div>
+          <div className="quote-draft-grid">
+            {editableField({ label: '得意先', value: summary?.customerName, onChange: () => undefined, readonly: true })}
+            {editableField({ label: '顧客部署', value: draft.recipient.department, onChange: (value) => changeRecipient({ department: value }) })}
+            {editableField({ label: '宛先', value: draft.recipient.name, onChange: (value) => changeRecipient({ name: value }) })}
+            {editableField({ label: 'E-mail', value: draft.recipient.email, onChange: (value) => changeRecipient({ email: value }) })}
+            {editableField({ label: '担当', value: user?.displayName, onChange: () => undefined, readonly: true })}
+            {editableField({ label: '管理番号', value: draft.quoteNo, onChange: (value) => changeDraft({ quoteNo: value }) })}
+            {editableField({ label: '見積日', value: draft.quoteDate, onChange: (value) => changeDraft({ quoteDate: value }) })}
+            {editableField({ label: '有効期限', value: draft.validUntilText, onChange: (value) => changeDraft({ validUntilText: value }) })}
+            {editableField({ label: '品名', value: draft.displayProductName ?? summary?.productName, onChange: (value) => changeDraft({ displayProductName: value }) })}
+            {editableField({ label: '受渡期日', value: draft.deliveryDateText, onChange: (value) => changeDraft({ deliveryDateText: value }) })}
+            {editableField({ label: '受渡場所', value: draft.deliveryPlaceText, onChange: (value) => changeDraft({ deliveryPlaceText: value }) })}
+            {editableField({ label: '支払条件', value: draft.paymentTermsText, onChange: (value) => changeDraft({ paymentTermsText: value }) })}
+            {editableField({ label: '税区分', value: draft.taxNoteText, onChange: (value) => changeDraft({ taxNoteText: value }) })}
+          </div>
+        </section>
+
+        <section className="quote-draft-section" aria-label="御見積明細">
+          <div className="quote-draft-section-heading">
+            <div>
+              <h3>御見積明細</h3>
+              <span>候補数量ごとの数量・単価・金額を編集します。チェックを外した行は生成対象から外れます。</span>
+            </div>
+            <strong>{subtotal ? yenFormatter.format(subtotal) : blank}</strong>
+          </div>
+          {displayLines.length > 0 ? (
+            <div className="quote-draft-lines">
+              <div className="quote-draft-line quote-draft-line-head">
+                <span>仕様</span>
+                <span>数量</span>
+                <span>単価</span>
+                <span>金額</span>
+                <span>使用</span>
+                <span />
+              </div>
+              {displayLines.map((line, index) => (
+                <div className="quote-draft-line" key={line.clientKey}>
+                  <Input.TextArea
+                    aria-label={`明細仕様 ${index + 1}`}
+                    autoSize={{ minRows: 1, maxRows: 4 }}
+                    value={line.spec ?? ''}
+                    onChange={(event) => changeLine(line.clientKey, { spec: event.target.value })}
+                  />
+                  <InputNumber
+                    aria-label={`数量 ${index + 1}`}
+                    controls={false}
+                    min={0}
+                    value={Number(line.quantity ?? 0)}
+                    onChange={(value) => changeLine(line.clientKey, { quantity: Number(value ?? 0) })}
+                  />
+                  <InputNumber
+                    aria-label={`単価 ${index + 1}`}
+                    controls={false}
+                    min={0}
+                    precision={0}
+                    value={Number(line.unitPrice ?? 0)}
+                    onChange={(value) => changeLine(line.clientKey, { unitPrice: Math.round(Number(value ?? 0)) })}
+                  />
+                  <strong>{yenFormatter.format(Number(line.amount ?? 0))}</strong>
+                  <Checkbox checked={line.enabled} onChange={(event) => changeLine(line.clientKey, { enabled: event.target.checked })} />
+                  <Button
+                    aria-label={`明細行 ${index + 1} を削除`}
+                    danger
+                    icon={<DeleteOutlined />}
+                    type="text"
+                    onClick={() => onRemoveLine?.(line.clientKey)}
+                  />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="明細行がありません" />
+          )}
+        </section>
+
+        <section className="quote-draft-section" aria-label="仕様">
+          <div className="quote-draft-section-heading">
+            <div>
+              <h3>仕様</h3>
+              <span>原価計算の部材情報から作った文面です。御見積書向けに整えられます。</span>
+            </div>
+          </div>
+          <div className="quote-draft-spec-grid">
+            {editableField({ label: '本体仕様', value: draft.bodySpecText, onChange: (value) => changeDraft({ bodySpecText: value }), multiline: true, minRows: 6 })}
+            {editableField({ label: '台紙・取説', value: draft.backingSpecText, onChange: (value) => changeDraft({ backingSpecText: value }), multiline: true, minRows: 6 })}
+            {editableField({ label: 'セット方法', value: draft.assemblyMethodText, onChange: (value) => changeDraft({ assemblyMethodText: value }), multiline: true, minRows: 6 })}
+          </div>
+        </section>
+
+        <section className="quote-draft-section" aria-label="備考">
+          <div className="quote-draft-section-heading">
+            <div>
+              <h3>備考</h3>
+              <span>顧客へ出す注記を編集します。</span>
+            </div>
+          </div>
+          {editableField({ label: '備考', value: draft.remarks, onChange: (value) => changeDraft({ remarks: value }), multiline: true, minRows: 8 })}
+        </section>
+      </div>
+    );
+  }
 
   return (
     <Card
@@ -761,7 +1085,7 @@ function QuoteDraftSpreadsheet({
               ) : (
                 <>
                   <td>出力</td>
-                  <td>操作</td>
+                  <td>アクション</td>
                 </>
               )}
             </tr>
@@ -862,5 +1186,100 @@ function QuoteDraftSpreadsheet({
         </table>
       </div>
     </Card>
+  );
+}
+
+function QuoteDocumentPreview({ summary, draft }: { summary?: CaseSummary; draft: EditableQuoteDocumentDraft }) {
+  const selected = selectedLines(draft);
+  const subtotal = selected.reduce((sum, line) => sum + Number(line.amount ?? 0), 0);
+  const taxNote = draft.taxNoteText || '上記金額に消費税は含まれておりません。';
+  const remarks = (draft.remarks || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+
+  return (
+    <article className="quote-preview-document">
+      <header className="quote-preview-document-head">
+        <div>
+          <span>御見積書</span>
+          <h1>{fallbackText(draft.displayProductName ?? summary?.productName)}</h1>
+        </div>
+        <div className="quote-preview-company">
+          <strong>株式会社ティー・シー・ピー</strong>
+          <span>東京都千代田区外神田6-1-8</span>
+          <span>TEL 03-5807-7833</span>
+        </div>
+      </header>
+
+      <section className="quote-preview-address">
+        <div>
+          <span>宛先</span>
+          <strong>{fallbackText(summary?.customerName)}</strong>
+          <p>
+            {fallbackText(draft.recipient.department)}
+            {draft.recipient.name ? `　${draft.recipient.name} 様` : ''}
+          </p>
+        </div>
+        <dl>
+          <div><dt>見積No.</dt><dd>{fallbackText(draft.quoteNo)}</dd></div>
+          <div><dt>見積日</dt><dd>{fallbackText(draft.quoteDate)}</dd></div>
+          <div><dt>担当</dt><dd>{fallbackText(currentUser()?.displayName)}</dd></div>
+        </dl>
+      </section>
+
+      <section className="quote-preview-terms">
+        <div><span>受渡期日</span><strong>{fallbackText(draft.deliveryDateText)}</strong></div>
+        <div><span>受渡場所</span><strong>{fallbackText(draft.deliveryPlaceText)}</strong></div>
+        <div><span>支払条件</span><strong>{fallbackText(draft.paymentTermsText)}</strong></div>
+        <div><span>有効期限</span><strong>{fallbackText(draft.validUntilText)}</strong></div>
+      </section>
+
+      <section className="quote-preview-lines">
+        <div className="quote-preview-section-title">
+          <h2>御見積明細</h2>
+          <strong>{yenFormatter.format(subtotal)}</strong>
+        </div>
+        <div className="quote-preview-line-table">
+          <div className="quote-preview-line-head">
+            <span>仕様</span>
+            <span>数量</span>
+            <span>単価</span>
+            <span>金額</span>
+          </div>
+          {selected.map((line) => (
+            <div className="quote-preview-line-row" key={line.clientKey}>
+              <span>{fallbackText(line.spec)}</span>
+              <span>{numberFormatter.format(Number(line.quantity ?? 0))}</span>
+              <span>{yenFormatter.format(Number(line.unitPrice ?? 0))}</span>
+              <strong>{yenFormatter.format(Number(line.amount ?? 0))}</strong>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="quote-preview-specs">
+        <h2>仕様</h2>
+        <div>
+          <SpecBlock title="本体" value={draft.bodySpecText} />
+          <SpecBlock title="台紙" value={draft.backingSpecText} />
+          <SpecBlock title="組立" value={draft.assemblyMethodText} />
+        </div>
+      </section>
+
+      <section className="quote-preview-notes">
+        <h2>備考</h2>
+        <ul>
+          {remarks.length > 0 ? remarks.map((line, index) => <li key={`${line}-${index}`}>{line}</li>) : <li>{taxNote}</li>}
+          {remarks.length > 0 && !remarks.includes(taxNote) ? <li>{taxNote}</li> : null}
+        </ul>
+      </section>
+    </article>
+  );
+}
+
+function SpecBlock({ title, value }: { title: string; value?: string }) {
+  return (
+    <div className="quote-preview-spec-block">
+      <h3>{title}</h3>
+      <p>{fallbackText(value)}</p>
+    </div>
   );
 }

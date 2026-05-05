@@ -1,9 +1,10 @@
 import { SaveOutlined } from '@ant-design/icons';
-import type { PlatformCustomer, PlatformCustomerContact, PlatformProductType } from '@tcp/api-client';
+import type { PlatformCustomer, PlatformCustomerContact, PlatformProduct } from '@tcp/api-client';
 import { Button, Card, Form, Input, InputNumber, Select, Space, message } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader';
+import { useDropdownOptions } from '../../hooks/useDropdownOptions';
 import { platformClient } from '../../services/platformClient';
 
 function normalizeQuantities(values: unknown, fallback?: number) {
@@ -17,6 +18,10 @@ function normalizeQuantities(values: unknown, fallback?: number) {
   return [...new Set(quantities)].sort((left, right) => left - right);
 }
 
+function productOptionLabel(product: PlatformProduct) {
+  return [product.productCode, product.productName, product.productCategory].filter(Boolean).join(' / ');
+}
+
 export function EstimateEditPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
@@ -24,29 +29,38 @@ export function EstimateEditPage() {
   const [caseId, setCaseId] = useState<number>();
   const [customers, setCustomers] = useState<PlatformCustomer[]>([]);
   const [contacts, setContacts] = useState<PlatformCustomerContact[]>([]);
-  const [productTypes, setProductTypes] = useState<PlatformProductType[]>([]);
+  const [products, setProducts] = useState<PlatformProduct[]>([]);
+  const { options: salesGroupOptions } = useDropdownOptions('sales.group');
 
   async function load() {
-    const [caseRecord, customerRows, contactRows, typeRows] = await Promise.all([
+    const [caseRecord, customerRows, contactRows, productRows] = await Promise.all([
       platformClient.getCaseByNo(id),
       platformClient.listCustomers(),
       platformClient.listCustomerContacts(),
-      platformClient.listProductTypes()
+      platformClient.listProducts()
     ]);
+    const activeProducts = (Array.isArray(productRows) ? productRows : []).filter((item) => item.status === 'ACTIVE');
+    const matchedProduct = activeProducts.find(
+      (product) =>
+        product.productName === caseRecord.productName &&
+        (!caseRecord.productCategory || product.productCategory === caseRecord.productCategory)
+    );
     setCaseId(caseRecord.caseId);
-    setCustomers(customerRows);
-    setContacts(contactRows);
-    setProductTypes(typeRows.filter((item) => item.status === 'ACTIVE'));
+    setCustomers(Array.isArray(customerRows) ? customerRows : []);
+    setContacts(Array.isArray(contactRows) ? contactRows : []);
+    setProducts(activeProducts);
     form.setFieldsValue({
       caseNo: caseRecord.caseNo,
       customerId: caseRecord.customerId,
       customerName: caseRecord.customerName,
       customerContactId: caseRecord.customerContactId,
+      productId: matchedProduct?.productId,
       productName: caseRecord.productName,
       productCategory: caseRecord.productCategory,
       expectedQuantity: caseRecord.expectedQuantity,
       expectedQuantityCandidates: caseRecord.expectedQuantityCandidates?.map(String),
       styleCount: caseRecord.styleCount,
+      expectedDeliveryDate: caseRecord.expectedDeliveryDate,
       expectedDeliveryStartDate: caseRecord.expectedDeliveryStartDate,
       expectedDeliveryEndDate: caseRecord.expectedDeliveryEndDate,
       salesGroup: caseRecord.salesGroup
@@ -64,11 +78,19 @@ export function EstimateEditPage() {
     [contacts, selectedCustomerId]
   );
 
+  function applyProduct(product?: PlatformProduct) {
+    form.setFieldsValue({
+      productId: product?.productId,
+      productName: product?.productName,
+      productCategory: product?.productCategory
+    });
+  }
+
   return (
     <div className="page">
       <PageHeader
         title="案件更新"
-        breadcrumb={['SalesOne', '見積案件', '案件更新']}
+        breadcrumb={['SalesOne', '見積案件管理', '案件更新']}
         actions={
           <Space>
             <Button onClick={() => navigate(`/estimates/${encodeURIComponent(id)}/calculation`)}>概算へ戻る</Button>
@@ -94,7 +116,7 @@ export function EstimateEditPage() {
               expectedQuantity: values.expectedQuantity ?? quantityCandidates[0],
               expectedQuantityCandidates: quantityCandidates,
               styleCount: values.styleCount,
-              expectedDeliveryDate: values.expectedDeliveryEndDate,
+              expectedDeliveryDate: values.expectedDeliveryDate,
               expectedDeliveryStartDate: values.expectedDeliveryStartDate,
               expectedDeliveryEndDate: values.expectedDeliveryEndDate,
               salesGroup: values.salesGroup,
@@ -112,10 +134,20 @@ export function EstimateEditPage() {
             <Card className="qf-card" title="案件情報">
               <div className="three-column">
                 <Form.Item label="案件ID" name="caseNo" rules={[{ required: true }]}><Input /></Form.Item>
-                <Form.Item label="商品タイプ" name="productCategory" rules={[{ required: true }]}>
-                  <Select options={productTypes.map((item) => ({ value: item.productTypeName, label: item.productTypeName }))} />
+                <Form.Item label="商品" name="productId">
+                  <Select
+                    showSearch
+                    optionFilterProp="label"
+                    placeholder="商品マスタから選択"
+                    options={products.map((product) => ({
+                      value: product.productId,
+                      label: productOptionLabel(product)
+                    }))}
+                    onChange={(value) => applyProduct(products.find((product) => product.productId === value))}
+                  />
                 </Form.Item>
-                <Form.Item label="商品名" name="productName" rules={[{ required: true }]}><Input /></Form.Item>
+                <Form.Item label="商品タイプ" name="productCategory" rules={[{ required: true }]}><Input disabled /></Form.Item>
+                <Form.Item label="商品名" name="productName" rules={[{ required: true }]}><Input disabled /></Form.Item>
               </div>
             </Card>
             <Card className="qf-card" title="顧客情報">
@@ -149,7 +181,8 @@ export function EstimateEditPage() {
                 <Form.Item label="柄数" name="styleCount"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
                 <Form.Item label="納期開始" name="expectedDeliveryStartDate"><Input placeholder="YYYY-MM-DD" /></Form.Item>
                 <Form.Item label="納期終了" name="expectedDeliveryEndDate"><Input placeholder="YYYY-MM-DD" /></Form.Item>
-                <Form.Item label="営業グループ" name="salesGroup"><Input /></Form.Item>
+                <Form.Item label="初回回答期限" name="expectedDeliveryDate"><Input placeholder="YYYY-MM-DD" /></Form.Item>
+                <Form.Item label="営業グループ" name="salesGroup"><Select allowClear options={salesGroupOptions} /></Form.Item>
               </div>
             </Card>
           </div>

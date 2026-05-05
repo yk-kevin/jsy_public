@@ -2,16 +2,17 @@ import {
   BellOutlined,
   DashboardOutlined,
   DatabaseOutlined,
+  DollarOutlined,
   FileSearchOutlined,
   FormOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   SearchOutlined,
   SettingOutlined,
-  ShoppingCartOutlined,
+  ToolOutlined,
   UserOutlined
 } from '@ant-design/icons';
-import { Avatar, Badge, Button, DatePicker, Input, Layout, Menu, Space, Tooltip, Typography } from 'antd';
+import { Avatar, Badge, Button, Input, Layout, Menu, Space, Tooltip, Typography } from 'antd';
 import type { MenuProps } from 'antd';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useEffect, useMemo, useState } from 'react';
@@ -20,7 +21,6 @@ import { clearSession, loadSession, platformClient, saveUserToSession } from '..
 import { canAccessMenu } from '../auth/permissions';
 
 const { Header, Sider, Content } = Layout;
-const { RangePicker } = DatePicker;
 const SIDER_COLLAPSED_STORAGE_KEY = 'tcp-erp.sider-collapsed';
 
 const menuItems: MenuProps['items'] = [
@@ -28,35 +28,34 @@ const menuItems: MenuProps['items'] = [
   {
     key: 'estimates',
     icon: <FileSearchOutlined />,
-    label: '見積案件',
+    label: '見積案件管理',
     children: [
       { key: '/estimates', label: '見積案件一覧' },
-      { key: '/estimates/new', label: '案件作成' }
+      { key: '/estimates/new', label: '新規見積案件' }
     ]
   },
   {
     key: 'proofs',
     icon: <FormOutlined />,
-    label: '校正依頼',
-    children: [{ key: '/proofs', label: '校正依頼一覧' }]
-  },
-  {
-    key: 'final-estimates',
-    icon: <MenuUnfoldOutlined />,
-    label: '最終見積',
+    label: '校正管理',
     children: [
-      { key: '/final-estimates', label: '最終見積・受注' },
-      { key: '/production/instructions', label: '下版・生産連絡' },
-      { key: '/purchases/receivings', label: '仕入れ・入荷' }
+      { key: '/proofs', label: '校正依頼一覧' }
     ]
   },
   {
-    key: 'sales',
-    icon: <ShoppingCartOutlined />,
-    label: '受注・売上',
+    key: 'production-purchase',
+    icon: <ToolOutlined />,
+    label: '生産・仕入管理',
     children: [
-      { key: '/sales/customer-orders', label: '顧客発注書受領' },
-      { key: '/sales/imports', label: '売上データ取込' }
+      { key: '/production/instructions', label: '生産指示・仕入一覧' }
+    ]
+  },
+  {
+    key: 'finance',
+    icon: <DollarOutlined />,
+    label: '売上・入金管理',
+    children: [
+      { key: '/finance/sales-postings', label: '売上計上・入金確認' }
     ]
   },
   {
@@ -65,24 +64,26 @@ const menuItems: MenuProps['items'] = [
     label: 'マスタ管理',
     children: [
       { key: '/masters/customers', label: '顧客マスタ' },
-      { key: '/masters/product-types', label: '商品タイプ' },
+      { key: '/masters/products', label: '商品マスタ' },
+      { key: '/masters/product-types', label: '商品区分マスタ' },
+      { key: '/masters/proof-request-templates', label: '校正依頼書テンプレート' },
       {
         key: 'masters-cost',
-        label: '原価マスタ',
+        label: '原価計算マスタ',
         children: [
-          { key: '/masters/parts-materials', label: '部材・材料' },
-          { key: '/masters/supplier-prices', label: '供应商単価' },
+          { key: '/masters/parts-materials', label: '部材・材料マスタ' },
           { key: '/masters/cost-grid-templates', label: '原価計算テンプレート' }
         ]
       },
-      { key: '/masters/factories', label: '工場・仕入先マスタ' }
+      { key: '/masters/factories', label: '工場・仕入先マスタ' },
+      { key: '/masters/dropdown-options', label: '選択肢マスタ' }
     ]
   },
   {
     key: 'settings',
     icon: <SettingOutlined />,
-    label: '設定',
-    children: [{ key: '/settings/users', label: 'ユーザー・権限設定' }]
+    label: 'システム設定',
+    children: [{ key: '/settings/users', label: 'ユーザー・権限管理' }]
   }
 ];
 
@@ -125,12 +126,24 @@ function searchMenuItems(items: NonNullable<MenuProps['items']>, keyword: string
     .filter(Boolean) as MenuProps['items'];
 }
 
-function selectedKey(pathname: string) {
+function selectedKey(pathname: string, search = '') {
   if (pathname === '/') {
     return '/dashboard';
   }
+  if (pathname.startsWith('/proofs/')) {
+    return '/proofs';
+  }
+  if (pathname.startsWith('/production/')) {
+    return '/production/instructions';
+  }
+  if (pathname.startsWith('/finance/')) {
+    return '/finance/sales-postings';
+  }
   if (pathname.startsWith('/masters/cost-grid-templates/')) {
     return '/masters/cost-grid-templates';
+  }
+  if (pathname.startsWith('/masters/customers/')) {
+    return '/masters/customers';
   }
   return pathname;
 }
@@ -212,25 +225,19 @@ export function MainLayout() {
           mode="inline"
           inlineCollapsed={siderCollapsed}
           items={visibleMenuItems}
-          selectedKeys={[selectedKey(location.pathname)]}
-          defaultOpenKeys={['estimates', 'proofs', 'final-estimates', 'sales', 'masters', 'masters-cost', 'settings']}
+          selectedKeys={[selectedKey(location.pathname, location.search)]}
+          defaultOpenKeys={['estimates', 'proofs', 'production-purchase', 'finance', 'masters']}
           onClick={({ key }) => {
-            if (String(key).startsWith('/')) {
-              navigate(key);
+            const targetPath = String(key);
+            if (targetPath.startsWith('/')) {
+              navigate(targetPath);
             }
           }}
         />
       </Sider>
       <Layout>
         <Header className="app-header">
-          <Input
-            className="global-search"
-            prefix={<SearchOutlined />}
-            placeholder="案件番号・顧客名・商品名で検索"
-            allowClear
-          />
           <Space size={16}>
-            <RangePicker />
             <Badge count={3} size="small">
               <BellOutlined className="header-icon" />
             </Badge>

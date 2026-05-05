@@ -2,16 +2,23 @@ package com.drcoffee.tcperp.platform.api;
 
 import com.drcoffee.tcperp.common.security.CurrentUser;
 import io.minio.BucketExistsArgs;
+import io.minio.GetObjectArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
+import java.io.InputStream;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -22,7 +29,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.http.HttpStatus;
 
 @RestController
 @RequestMapping("/api/files")
@@ -107,6 +116,34 @@ class BusinessFileController {
     jdbcTemplate.update("delete from business_files where id = ?", fileId);
   }
 
+  @GetMapping("/{fileId}/download")
+  ResponseEntity<InputStreamResource> download(@PathVariable("fileId") long fileId) throws Exception {
+    StoredFile stored =
+        jdbcTemplate.queryForObject(
+            """
+            select file_name, mime_type, storage_provider, storage_key
+            from business_files
+            where id = ?
+            """,
+            (rs, rowNum) ->
+                new StoredFile(
+                    rs.getString("file_name"),
+                    rs.getString("mime_type"),
+                    rs.getString("storage_provider"),
+                    rs.getString("storage_key")),
+            fileId);
+    if (stored == null || stored.storageKey() == null || !"minio".equals(stored.storageProvider())) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "File content is not available");
+    }
+    InputStream stream =
+        minioClient.getObject(GetObjectArgs.builder().bucket(bucket).object(stored.storageKey()).build());
+    String encodedName = URLEncoder.encode(stored.fileName(), StandardCharsets.UTF_8).replace("+", "%20");
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename*=UTF-8''" + encodedName)
+        .contentType(MediaType.parseMediaType(stored.mimeType() == null ? "application/octet-stream" : stored.mimeType()))
+        .body(new InputStreamResource(stream));
+  }
+
   private BusinessFileDto get(long fileId) {
     return jdbcTemplate.queryForObject(
         """
@@ -162,6 +199,8 @@ class BusinessFileController {
   }
 
   record StorageResult(String storageProvider, String storageKey, String fileUrl) {}
+
+  record StoredFile(String fileName, String mimeType, String storageProvider, String storageKey) {}
 
   record BusinessFileDto(
       long id,

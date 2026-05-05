@@ -4,6 +4,7 @@ import { Button, Card, Drawer, Form, Input, Select, Space, Table, Tag, Transfer,
 import { useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { PageHeader } from '../../components/PageHeader';
+import { useDropdownOptions } from '../../hooks/useDropdownOptions';
 import { platformClient } from '../../services/platformClient';
 
 type UserForm = CreatePlatformUserInput;
@@ -42,22 +43,23 @@ function parseWorkbookRows(file: File): Promise<CreatePlatformUserInput[]> {
     const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
     const parsed: CreatePlatformUserInput[] = [];
     rows.forEach((row, index) => {
-      const loginId = pick(row, ['loginId', 'ログインID', '登录ID', '用户名', 'ユーザーID', 'userNo']);
-      const displayName = pick(row, ['displayName', 'ユーザー名', '用户名', '氏名', 'name']);
+      const loginId = pick(row, ['loginId', 'ログインID', 'ログインID', 'ユーザー名', 'ユーザーID', 'userNo']);
+      const displayName = pick(row, ['displayName', 'ユーザー名', 'ユーザー名', '氏名', 'name']);
       if (!loginId || !displayName) {
         return;
       }
       parsed.push({
-        userNo: pick(row, ['userNo', 'ユーザー番号', '用户编号']) ?? `U${String(index + 1).padStart(4, '0')}`,
+        userNo: pick(row, ['userNo', 'ユーザー番号', 'ユーザー番号']) ?? `U${String(index + 1).padStart(4, '0')}`,
         loginId,
         displayName,
-        roleCode: normalizeRole(pick(row, ['roleCode', '角色', 'ロール', 'role'])),
+        roleCode: normalizeRole(pick(row, ['roleCode', '役割', 'ロール', 'role'])),
+        salesStaffCode: pick(row, ['salesStaffCode', '売上担当者コード', '営業担当者コード', '担当者コード']),
         salesGroup: pick(row, ['salesGroup', '営業グループ', '小组', '小組']),
         managerUserId: Number(pick(row, ['managerUserId', '主管ID']) ?? '') || undefined,
-        email: pick(row, ['email', 'メール', '邮箱']),
-        department: pick(row, ['department', '部門', '部门']),
-        status: pick(row, ['status', '状態', '状态']) ?? 'ACTIVE',
-        password: pick(row, ['password', 'パスワード', '密码']) ?? 'admin'
+        email: pick(row, ['email', 'メール', 'メール']),
+        department: pick(row, ['department', '部門', '部門']),
+        status: pick(row, ['status', '状態', '状態']) ?? 'ACTIVE',
+        password: pick(row, ['password', 'パスワード', 'パスワード']) ?? 'admin'
       });
     });
     return parsed;
@@ -70,6 +72,8 @@ export function UserPermissionPage() {
   const [roles, setRoles] = useState<PlatformRole[]>([]);
   const [loading, setLoading] = useState(false);
   const [form] = Form.useForm<UserForm>();
+  const { options: salesGroupOptions } = useDropdownOptions('sales.group');
+  const { options: statusOptions } = useDropdownOptions('common.status');
 
   async function load() {
     setLoading(true);
@@ -129,20 +133,21 @@ export function UserPermissionPage() {
     { title: 'ログインID', dataIndex: 'loginId' },
     { title: 'ユーザー名', dataIndex: 'displayName' },
     { title: '部門', dataIndex: 'department' },
-    { title: '角色', dataIndex: 'roleName' },
+    { title: '役割', dataIndex: 'roleName' },
+    { title: '売上担当者コード', dataIndex: 'salesStaffCode', render: (value?: string) => value ?? '-' },
     { title: '営業グループ', dataIndex: 'salesGroup', render: (value?: string) => value ?? '-' },
     { title: '主管ID', dataIndex: 'managerUserId', render: (value?: number) => value ?? '-' },
     { title: '実効権限', dataIndex: 'effectiveRoleCode', render: (value: string) => <Tag color="blue">{value}</Tag> },
     { title: 'メール', dataIndex: 'email' },
     { title: '状態', dataIndex: 'status', render: (status: string) => <Tag color={status === 'ACTIVE' ? 'green' : 'default'}>{status}</Tag> },
-    { title: '操作', render: () => <Button onClick={() => setOpen(true)}>権限設定</Button> }
+    { title: 'アクション', render: () => <Button onClick={() => setOpen(true)}>権限設定</Button> }
   ];
 
   return (
     <div className="page">
       <PageHeader
-        title="ユーザー・権限設定"
-        breadcrumb={['QuoteFlow', '設定', 'ユーザー・権限設定']}
+        title="ユーザー・権限管理"
+        breadcrumb={['QuoteFlow', 'システム設定', 'ユーザー・権限管理']}
         actions={
           <>
             <Upload
@@ -160,7 +165,7 @@ export function UserPermissionPage() {
           </>
         }
       />
-      <Card className="qf-card" title="第一阶段角色定义">
+      <Card className="qf-card" title="第一段階役割定義">
         <Space wrap>
           {roles.map((role) => (
             <Tag key={role.roleCode} color={role.effectiveRoleCode === 'ADMIN' ? 'blue' : 'default'}>
@@ -170,7 +175,7 @@ export function UserPermissionPage() {
         </Space>
       </Card>
       <Table rowKey="userId" loading={loading} className="qf-card" columns={columns} dataSource={users} />
-      <Drawer title="ユーザー・権限設定" open={open} onClose={() => setOpen(false)} size="large">
+      <Drawer title="ユーザー・権限管理" open={open} onClose={() => setOpen(false)} size="large">
         <Form<UserForm>
           form={form}
           layout="vertical"
@@ -182,17 +187,18 @@ export function UserPermissionPage() {
             <Form.Item label="ログインID" name="loginId" rules={[{ required: true }]}><Input /></Form.Item>
             <Form.Item label="ユーザー名" name="displayName" rules={[{ required: true }]}><Input /></Form.Item>
             <Form.Item label="部門" name="department"><Input /></Form.Item>
-            <Form.Item label="角色" name="roleCode" rules={[{ required: true }]}><Select options={roleOptions} /></Form.Item>
-            <Form.Item label="営業グループ" name="salesGroup"><Select allowClear options={[{ value: 'OEM' }, { value: 'NIC' }]} /></Form.Item>
+            <Form.Item label="役割" name="roleCode" rules={[{ required: true }]}><Select options={roleOptions} /></Form.Item>
+            <Form.Item label="売上担当者コード" name="salesStaffCode"><Input placeholder="例: T001 / S001" /></Form.Item>
+            <Form.Item label="営業グループ" name="salesGroup"><Select allowClear options={salesGroupOptions} /></Form.Item>
             <Form.Item label="直属主管ユーザーID" name="managerUserId"><Input /></Form.Item>
             <Form.Item label="メール" name="email"><Input /></Form.Item>
             <Form.Item label="初期パスワード" name="password"><Input.Password /></Form.Item>
-            <Form.Item label="状態" name="status"><Select options={[{ value: 'ACTIVE' }, { value: 'INACTIVE' }]} /></Form.Item>
+            <Form.Item label="状態" name="status"><Select options={statusOptions} /></Form.Item>
           </div>
           <Form.Item label="権限チェック">
-            <Tag color="blue">一期角色: 管理者 / 営業 / 営業主管 / 制版 / 工場</Tag>
+            <Tag color="blue">一期役割: 管理者 / 営業 / 営業主管 / 制版 / 工場</Tag>
           </Form.Item>
-          <Form.Item label="权限设置">
+          <Form.Item label="権限設定">
             <Transfer dataSource={permissions} targetKeys={['0', '1', '2', '3', '4']} render={(item) => item.title} />
           </Form.Item>
           <Space>
@@ -201,8 +207,8 @@ export function UserPermissionPage() {
           </Space>
         </Form>
         <Card className="qf-card import-help" title="Excel列名" size="small">
-          <p><InboxOutlined /> loginId / displayName / roleCode / salesGroup / managerUserId / email / department / password</p>
-          <p className="muted">日本語列名も対応: ログインID、ユーザー名、ロール、営業グループ、部門、パスワード</p>
+          <p><InboxOutlined /> loginId / displayName / roleCode / salesStaffCode / salesGroup / managerUserId / email / department / password</p>
+          <p className="muted">日本語列名も対応: ログインID、ユーザー名、ロール、売上担当者コード、営業グループ、部門、パスワード</p>
         </Card>
       </Drawer>
     </div>

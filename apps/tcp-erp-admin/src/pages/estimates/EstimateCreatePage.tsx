@@ -1,25 +1,24 @@
-import { InboxOutlined, PlusOutlined } from '@ant-design/icons';
-import type { PlatformCustomer, PlatformCustomerContact, PlatformProductType } from '@tcp/api-client';
-import { Button, Card, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Upload, message } from 'antd';
-import type { UploadFile } from 'antd';
+import { PlusOutlined } from '@ant-design/icons';
+import type { PlatformCustomer, PlatformCustomerContact, PlatformProduct } from '@tcp/api-client';
+import { Button, Card, DatePicker, Form, Input, Modal, Select, message } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader';
 import { loadSession, platformClient } from '../../services/platformClient';
 
-const { Dragger } = Upload;
 const { RangePicker } = DatePicker;
 
-function normalizeQuantityCandidates(value: unknown, fallback?: number) {
+function normalizeQuantityCandidates(value: unknown) {
   const rawValues = Array.isArray(value) ? value : [];
   const quantities = rawValues
     .map((item) => Number(String(item).replace(/[,\s]/g, '')))
     .filter((quantity) => Number.isFinite(quantity) && quantity > 0)
     .map((quantity) => Math.trunc(quantity));
-  if (!quantities.length && fallback && fallback > 0) {
-    quantities.push(Math.trunc(fallback));
-  }
   return [...new Set(quantities)].sort((left, right) => left - right);
+}
+
+function productOptionLabel(product: PlatformProduct) {
+  return [product.productCode, product.productName, product.productCategory].filter(Boolean).join(' / ');
 }
 
 export function EstimateCreatePage() {
@@ -29,18 +28,18 @@ export function EstimateCreatePage() {
   const [customerOpen, setCustomerOpen] = useState(false);
   const [customers, setCustomers] = useState<PlatformCustomer[]>([]);
   const [contacts, setContacts] = useState<PlatformCustomerContact[]>([]);
-  const [productTypes, setProductTypes] = useState<PlatformProductType[]>([]);
+  const [products, setProducts] = useState<PlatformProduct[]>([]);
   const currentUser = loadSession()?.user;
 
   async function loadMasters() {
-    const [customerRows, contactRows, typeRows] = await Promise.all([
+    const [customerRows, contactRows, productRows] = await Promise.all([
       platformClient.listCustomers(),
       platformClient.listCustomerContacts(),
-      platformClient.listProductTypes()
+      platformClient.listProducts()
     ]);
-    setCustomers(customerRows);
-    setContacts(contactRows);
-    setProductTypes(typeRows.filter((item) => item.status === 'ACTIVE'));
+    setCustomers(Array.isArray(customerRows) ? customerRows : []);
+    setContacts(Array.isArray(contactRows) ? contactRows : []);
+    setProducts((Array.isArray(productRows) ? productRows : []).filter((item) => item.status === 'ACTIVE'));
   }
 
   useEffect(() => {
@@ -49,24 +48,45 @@ export function EstimateCreatePage() {
 
   const selectedCustomerId = Form.useWatch('customerId', form);
   const contactsForCustomer = useMemo(
-    () => contacts.filter((contact) => !selectedCustomerId || contact.customerId === selectedCustomerId),
+    () => contacts.filter((contact) => !selectedCustomerId || Number(contact.customerId) === Number(selectedCustomerId)),
     [contacts, selectedCustomerId]
   );
 
-  function applyCustomer(customer?: PlatformCustomer) {
-    if (!customer) return;
+  function clearContactFields() {
     form.setFieldsValue({
-      customerId: customer.customerId,
-      customerName: customer.customerName,
-      postalCode: customer.postalCode,
-      email: customer.email,
-      tel: customer.phone,
-      address: customer.address
+      customerContactId: undefined,
+      contactName: undefined,
+      contactDepartment: undefined,
+      contactPosition: undefined
     });
   }
 
+  function applyCustomer(customer?: PlatformCustomer, options?: { clearContact?: boolean }) {
+    if (!customer) return;
+    const defaultContact = customer.defaultContact ?? contacts.find((contact) => contact.customerId === customer.customerId && contact.isDefaultContact);
+    const defaultAddress = customer.defaultAddress;
+    form.setFieldsValue({
+      customerId: customer.customerId,
+      customerName: customer.customerName,
+      customerContactId: options?.clearContact ? undefined : defaultContact?.contactId,
+      postalCode: defaultAddress?.postalCode,
+      email: options?.clearContact ? undefined : defaultContact?.email,
+      tel: options?.clearContact ? undefined : defaultContact?.phone,
+      address: defaultAddress?.address,
+      contactName: options?.clearContact ? undefined : defaultContact?.contactName,
+      contactDepartment: options?.clearContact ? undefined : defaultContact?.department,
+      contactPosition: options?.clearContact ? undefined : defaultContact?.positionName
+    });
+    if (options?.clearContact) {
+      clearContactFields();
+    }
+  }
+
   function applyContact(contact?: PlatformCustomerContact) {
-    if (!contact) return;
+    if (!contact) {
+      clearContactFields();
+      return;
+    }
     const customer = customers.find((item) => item.customerId === contact.customerId);
     applyCustomer(customer);
     form.setFieldsValue({
@@ -74,22 +94,34 @@ export function EstimateCreatePage() {
       contactName: contact.contactName,
       contactDepartment: contact.department,
       contactPosition: contact.positionName,
-      email: contact.email ?? customer?.email,
-      tel: contact.phone ?? customer?.phone
+      email: contact.email,
+      tel: contact.phone
+    });
+  }
+
+  function applyProduct(product?: PlatformProduct) {
+    form.setFieldsValue({
+      productId: product?.productId,
+      productName: product?.productName,
+      category: product?.productCategory
     });
   }
 
   return (
     <div className="page">
-      <PageHeader title="案件作成" breadcrumb={['QuoteFlow', '見積案件', '案件作成']} />
+      <PageHeader title="新規見積案件" breadcrumb={['QuoteFlow', '見積案件管理', '新規見積案件']} />
       <Form
         form={form}
         layout="vertical"
         onFinish={async (values) => {
           try {
             const deliveryRange = values.deliveryRange as { format?: (format: string) => string }[] | undefined;
-            const quantityCandidates = normalizeQuantityCandidates(values.qtyCandidates, values.initialQty);
-            const expectedQuantity = values.initialQty ?? quantityCandidates[0];
+            const quantityCandidates = normalizeQuantityCandidates(values.qtyCandidates);
+            const expectedQuantity = quantityCandidates[0];
+            if (!expectedQuantity) {
+              message.error('数量候補を1件以上入力してください');
+              return;
+            }
             const created = await platformClient.createCase({
               caseNo: values.caseNo,
               customerId: values.customerId,
@@ -100,7 +132,8 @@ export function EstimateCreatePage() {
               productName: values.productName,
               productCategory: values.category,
               expectedQuantity,
-              expectedDeliveryDate: deliveryRange?.[1]?.format?.('YYYY-MM-DD'),
+              expectedQuantityCandidates: quantityCandidates,
+              expectedDeliveryDate: values.answerDue?.format?.('YYYY-MM-DD'),
               expectedDeliveryStartDate: deliveryRange?.[0]?.format?.('YYYY-MM-DD'),
               expectedDeliveryEndDate: deliveryRange?.[1]?.format?.('YYYY-MM-DD')
             });
@@ -111,21 +144,8 @@ export function EstimateCreatePage() {
               caseId: created.caseId,
               requestedBy: currentUser?.userId,
               productName: values.productName,
-              expectedQuantity: expectedQuantity ?? 1,
-              remark: values.memo
+              expectedQuantity
             });
-            const files = ((values.attachments as UploadFile[] | undefined) ?? []).filter((file) => file.originFileObj);
-            await Promise.all(
-              files.map((file) =>
-                platformClient.uploadBusinessFile(file.originFileObj as File, {
-                  bizType: 'case',
-                  bizId: String(created.caseId),
-                  caseId: created.caseId,
-                  fileType: 'customer_original',
-                  remark: '営業上传客户原始资料'
-                })
-              )
-            );
             message.success('案件を保存しました');
             navigate(`/estimates/${created.caseNo}/calculation`);
           } catch (caught) {
@@ -133,87 +153,86 @@ export function EstimateCreatePage() {
           }
         }}
       >
-        <div className="two-column">
-          <div className="page">
-            <Card className="qf-card" title="案件情報">
-              <div className="three-column">
-                <Form.Item label="案件ID" name="caseNo" rules={[{ required: true }]}><Input /></Form.Item>
-                <Form.Item label="商品タイプ" name="category" rules={[{ required: true }]}>
-                  <Select options={productTypes.map((item) => ({ value: item.productTypeName, label: item.productTypeName }))} />
-                </Form.Item>
-                <Form.Item label="商品名" name="productName" rules={[{ required: true }]}><Input /></Form.Item>
-              </div>
-            </Card>
-            <Card
-              className="qf-card"
-              title="顧客情報"
-              extra={<Button icon={<PlusOutlined />} onClick={() => setCustomerOpen(true)}>顧客を追加</Button>}
-            >
-              <div className="three-column">
-                <Form.Item label="顧客" name="customerId" rules={[{ required: true }]}>
-                  <Select
-                    showSearch
-                    optionFilterProp="label"
-                    options={customers.map((customer) => ({ value: customer.customerId, label: customer.customerName }))}
-                    onChange={(value) => applyCustomer(customers.find((customer) => customer.customerId === value))}
-                  />
-                </Form.Item>
-                <Form.Item label="客户担当" name="customerContactId">
-                  <Select
-                    showSearch
-                    optionFilterProp="label"
-                    options={contactsForCustomer.map((contact) => ({ value: contact.contactId, label: `${contact.customerName} / ${contact.contactName}` }))}
-                    onChange={(value) => applyContact(contacts.find((contact) => contact.contactId === value))}
-                  />
-                </Form.Item>
-                <Form.Item label="客户担当を直接検索">
-                  <Select
-                    showSearch
-                    optionFilterProp="label"
-                    options={contacts.map((contact) => ({ value: contact.contactId, label: `${contact.customerName} / ${contact.contactName}` }))}
-                    onChange={(value) => applyContact(contacts.find((contact) => contact.contactId === value))}
-                  />
-                </Form.Item>
-                <Form.Item label="顧客名" name="customerName" rules={[{ required: true }]}><Input /></Form.Item>
-                <Form.Item label="郵便番号" name="postalCode"><Input disabled /></Form.Item>
-                <Form.Item label="客户担当名" name="contactName"><Input disabled /></Form.Item>
-                <Form.Item label="所属部門" name="contactDepartment"><Input disabled /></Form.Item>
-                <Form.Item label="职位" name="contactPosition"><Input disabled /></Form.Item>
-                <Form.Item label="メール" name="email"><Input disabled /></Form.Item>
-                <Form.Item label="電話番号" name="tel"><Input disabled /></Form.Item>
-                <Form.Item label="住所" name="address"><Input disabled /></Form.Item>
-              </div>
-            </Card>
-            <Card className="qf-card" title="数量・納期">
-              <div className="three-column">
-                <Form.Item label="初期数量" name="initialQty"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
-                <Form.Item label="数量候補" name="qtyCandidates"><Select mode="tags" placeholder="数量を入力（3件推奨）" /></Form.Item>
-                <Form.Item label="希望納期" name="deliveryRange"><RangePicker style={{ width: '100%' }} /></Form.Item>
-                <Form.Item label="初回回答期限" name="answerDue"><DatePicker style={{ width: '100%' }} /></Form.Item>
-              </div>
-            </Card>
-          </div>
-          <div className="page">
-            <Card className="qf-card" title="顧客原始資料">
-              <Form.Item name="attachments" valuePropName="fileList" getValueFromEvent={(event) => event?.fileList}>
-                <Dragger beforeUpload={() => false} multiple>
-                  <p className="ant-upload-drag-icon"><InboxOutlined /></p>
-                  <p>原图片・PDF・顧客資料をアップロード</p>
-                </Dragger>
+        <div className="page">
+          <Card className="qf-card" title="案件情報">
+            <div className="three-column">
+              <Form.Item label="案件ID" name="caseNo" rules={[{ required: true }]}><Input /></Form.Item>
+              <Form.Item label="商品" name="productId" rules={[{ required: true }]}>
+                <Select
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="商品マスタから選択"
+                  options={products.map((product) => ({
+                    value: product.productId,
+                    label: productOptionLabel(product)
+                  }))}
+                  onChange={(value) => applyProduct(products.find((product) => product.productId === value))}
+                />
               </Form.Item>
-            </Card>
-            <Card className="qf-card" title="備考">
-              <Form.Item name="memo"><Input.TextArea rows={8} /></Form.Item>
-              <Space>
-                <Button>下書き保存</Button>
-                <Button type="primary" htmlType="submit">見積概算へ進む</Button>
-              </Space>
-            </Card>
-          </div>
+              <Form.Item label="商品タイプ" name="category" rules={[{ required: true }]}><Input disabled /></Form.Item>
+              <Form.Item label="商品名" name="productName" rules={[{ required: true }]}><Input disabled /></Form.Item>
+            </div>
+          </Card>
+          <Card
+            className="qf-card"
+            title="顧客情報"
+            extra={<Button icon={<PlusOutlined />} onClick={() => setCustomerOpen(true)}>顧客を追加</Button>}
+          >
+            <div className="three-column">
+              <Form.Item label="顧客" name="customerId" rules={[{ required: true }]}>
+                <Select
+                  showSearch
+                  optionFilterProp="label"
+                  options={customers.map((customer) => ({ value: customer.customerId, label: customer.customerName }))}
+                  onChange={(value) => applyCustomer(customers.find((customer) => customer.customerId === value))}
+                />
+              </Form.Item>
+              <Form.Item label="顧客担当" name="customerContactId">
+                <Select
+                  allowClear
+                  disabled={!selectedCustomerId}
+                  showSearch
+                  notFoundContent={selectedCustomerId ? 'この顧客の担当者は未登録です' : '先に顧客を選択してください'}
+                  optionFilterProp="label"
+                  options={contactsForCustomer.map((contact) => ({ value: contact.contactId, label: `${contact.customerName} / ${contact.contactName}` }))}
+                  onChange={(value) => applyContact(contactsForCustomer.find((contact) => contact.contactId === value))}
+                />
+              </Form.Item>
+              <Form.Item label="顧客名" name="customerName" rules={[{ required: true }]}><Input /></Form.Item>
+              <Form.Item label="郵便番号" name="postalCode"><Input disabled /></Form.Item>
+              <Form.Item label="顧客担当名" name="contactName"><Input disabled /></Form.Item>
+              <Form.Item label="所属部門" name="contactDepartment"><Input disabled /></Form.Item>
+              <Form.Item label="职位" name="contactPosition"><Input disabled /></Form.Item>
+              <Form.Item label="メール" name="email"><Input disabled /></Form.Item>
+              <Form.Item label="電話番号" name="tel"><Input disabled /></Form.Item>
+              <Form.Item label="住所" name="address"><Input disabled /></Form.Item>
+            </div>
+          </Card>
+          <Card className="qf-card" title="数量・納期">
+            <div className="three-column">
+              <Form.Item
+                label="数量候補"
+                name="qtyCandidates"
+                rules={[
+                  {
+                    validator: async (_, value) => {
+                      if (normalizeQuantityCandidates(value).length > 0) return;
+                      throw new Error('数量候補を1件以上入力してください');
+                    }
+                  }
+                ]}
+              >
+                <Select mode="tags" placeholder="数量を入力（3件推奨）" />
+              </Form.Item>
+              <Form.Item label="希望納期" name="deliveryRange"><RangePicker style={{ width: '100%' }} /></Form.Item>
+              <Form.Item label="初回回答期限" name="answerDue"><DatePicker style={{ width: '100%' }} /></Form.Item>
+            </div>
+          </Card>
+          <Button type="primary" htmlType="submit">見積概算へ進む</Button>
         </div>
       </Form>
       <Modal
-        title="顧客・客户担当を追加"
+        title="顧客・顧客担当を追加"
         open={customerOpen}
         onCancel={() => setCustomerOpen(false)}
         onOk={() => customerForm.submit()}
@@ -222,33 +241,43 @@ export function EstimateCreatePage() {
         <Form
           form={customerForm}
           layout="vertical"
+          initialValues={{
+            billing: { paymentType: '掛け' },
+            contacts: [{ isDefaultContact: true, status: 'ACTIVE' }],
+            addresses: [{ isDefaultDelivery: true, status: 'ACTIVE' }]
+          }}
           onFinish={async (values) => {
             const customer = await platformClient.createCustomer(values);
-            const contact = values.contactName
-              ? await platformClient.createCustomerContact({
-                  customerId: customer.customerId,
-                  contactName: values.contactName,
-                  department: values.contactDepartment,
-                  positionName: values.positionName,
-                  email: values.email,
-                  phone: values.phone
-                })
-              : undefined;
             await loadMasters();
             applyCustomer(customer);
-            if (contact) applyContact(contact);
             setCustomerOpen(false);
             customerForm.resetFields();
           }}
         >
           <Form.Item label="顧客名" name="customerName" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item label="郵便番号" name="postalCode"><Input /></Form.Item>
-          <Form.Item label="住所" name="address"><Input /></Form.Item>
-          <Form.Item label="客户担当" name="contactName"><Input /></Form.Item>
-          <Form.Item label="客户担当所属部門" name="contactDepartment"><Input /></Form.Item>
-          <Form.Item label="职位" name="positionName"><Input /></Form.Item>
-          <Form.Item label="メール" name="email"><Input /></Form.Item>
-          <Form.Item label="電話" name="phone"><Input /></Form.Item>
+          <Form.Item label="顧客コード" name="customerCode"><Input placeholder="未入力の場合は自動採番" /></Form.Item>
+          <Form.Item label="得意先略称" name="customerShortName"><Input placeholder="未入力の場合は得意先名を使用" /></Form.Item>
+          <Form.Item label="支払条件" name={['billing', 'paymentTerms']}><Input /></Form.Item>
+          <Form.List name="contacts">
+            {(fields) => fields.map((field) => (
+              <div key={field.key}>
+                <Form.Item label="顧客担当" name={[field.name, 'contactName']} rules={[{ required: true }]}><Input /></Form.Item>
+                <Form.Item label="顧客担当所属部門" name={[field.name, 'department']}><Input /></Form.Item>
+                <Form.Item label="职位" name={[field.name, 'positionName']}><Input /></Form.Item>
+                <Form.Item label="メール" name={[field.name, 'email']}><Input /></Form.Item>
+                <Form.Item label="電話" name={[field.name, 'phone']}><Input /></Form.Item>
+              </div>
+            ))}
+          </Form.List>
+          <Form.List name="addresses">
+            {(fields) => fields.map((field) => (
+              <div key={field.key}>
+                <Form.Item label="住所名称" name={[field.name, 'addressName']}><Input /></Form.Item>
+                <Form.Item label="郵便番号" name={[field.name, 'postalCode']}><Input /></Form.Item>
+                <Form.Item label="住所" name={[field.name, 'address']} rules={[{ required: true }]}><Input /></Form.Item>
+              </div>
+            ))}
+          </Form.List>
         </Form>
       </Modal>
     </div>

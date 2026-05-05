@@ -8,7 +8,7 @@ public enum CaseStatus {
   ESTIMATE_PENDING_CUSTOMER_CONFIRMATION("概算报价待客户确认"),
   WAITING_ARTWORK("待入稿"),
   ARTWORK_REGISTERED("入稿已登记"),
-  PROOF_REQUEST_CREATED("校正依頼已提交"),
+  PROOF_REQUEST_CREATED("打样请求草稿"),
   PLATEMAKING_IN_PROGRESS("制版处理中"),
   PROOF_PDF_READY("校正PDF完成"),
   PROOF_SAMPLE_IN_PROGRESS("校正品制作中"),

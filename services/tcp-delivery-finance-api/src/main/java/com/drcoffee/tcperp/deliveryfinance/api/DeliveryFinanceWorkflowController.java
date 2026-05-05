@@ -1,6 +1,7 @@
 package com.drcoffee.tcperp.deliveryfinance.api;
 
 import com.drcoffee.tcperp.common.security.CurrentUser;
+import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
@@ -18,22 +19,31 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/delivery-finance/v1")
 class DeliveryFinanceWorkflowController {
   private final JdbcTemplate jdbcTemplate;
+  private final SalesPostingService salesPostingService;
 
-  DeliveryFinanceWorkflowController(JdbcTemplate jdbcTemplate) {
+  DeliveryFinanceWorkflowController(JdbcTemplate jdbcTemplate, SalesPostingService salesPostingService) {
     this.jdbcTemplate = jdbcTemplate;
+    this.salesPostingService = salesPostingService;
   }
 
   @GetMapping("/purchases/{caseId}/receiving")
   PurchaseReceivingDto purchaseReceiving(@PathVariable("caseId") long caseId) {
     return jdbcTemplate.queryForObject(
         """
-        select r.purchase_receiving_id, r.case_id, f.factory_name, r.shipped_date,
+        select r.purchase_receiving_id, r.case_id, coalesce(rc.factory_name, f.factory_name) as factory_name, r.shipped_date,
                r.received_date, r.received_quantity, r.inspection_result,
                r.purchase_order_checked, r.final_checked, r.status,
-               i.voucher_no, i.import_status, i.imported_at
+               i.voucher_no, i.import_status, i.imported_at,
+               coalesce(rc.confirmation_type, 'RECEIVING') as confirmation_type,
+               rc.confirmed_date, rc.confirmed_quantity, rc.remark as confirmation_remark,
+               poc.purchase_order_file_id, poc.quantity_matched, poc.amount_matched,
+               poc.difference_note, poc.confirmed_at as purchase_order_confirmed_at,
+               poc.status as purchase_order_confirmation_status
         from delivery_purchase_receivings r
         left join platform_factories f on f.factory_id = r.factory_id
         left join delivery_purchase_imports i on i.purchase_receiving_id = r.purchase_receiving_id
+        left join delivery_receiving_confirmations rc on rc.case_id = r.case_id
+        left join delivery_purchase_order_confirmations poc on poc.case_id = r.case_id
         where r.case_id = ?
         order by r.purchase_receiving_id desc
         limit 1
@@ -43,24 +53,105 @@ class DeliveryFinanceWorkflowController {
   }
 
   @PostMapping("/purchases/{caseId}/receiving")
-  PurchaseReceivingDto savePurchaseReceiving(@PathVariable("caseId") long caseId, CurrentUser user) {
-    requireRole(user, "ADMIN");
+  PurchaseReceivingDto savePurchaseReceiving(
+      @PathVariable("caseId") long caseId,
+      @RequestBody(required = false) ReceivingConfirmationInput input,
+      CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    ReceivingConfirmationInput value = input == null ? new ReceivingConfirmationInput(null, null, null, null, null, null, null) : input;
+    String confirmationType = defaultString(value.confirmationType(), defaultConfirmationType(caseId));
+    String savedStatus = "DIRECT_DELIVERY".equals(confirmationType) ? "直送確認済み" : "入荷済み";
     jdbcTemplate.update(
         """
         update delivery_purchase_receivings
-        set status = '入荷済み', purchase_order_checked = true, final_checked = true,
-            updated_at = current_timestamp
+        set shipped_date = coalesce(?, shipped_date),
+            received_date = coalesce(?, received_date),
+            received_quantity = coalesce(?, received_quantity),
+            inspection_result = coalesce(?, inspection_result),
+            status = ?, updated_at = current_timestamp
+        where case_id = ?
+        """,
+        sqlDate(value.shippedDate()),
+        sqlDate(value.confirmedDate()),
+        value.confirmedQuantity(),
+        value.inspectionResult(),
+        savedStatus,
+        caseId);
+    upsertReceivingConfirmation(caseId, confirmationType, value, user);
+    updateProductionInstructionStatus(caseId, "RECEIVED", savedStatus, user);
+    updateCaseStatus(caseId, "WAITING_PURCHASE_POSTING", savedStatus);
+    return purchaseReceiving(caseId);
+  }
+
+  @PostMapping("/purchases/{caseId}/purchase-order-final-confirmation")
+  PurchaseReceivingDto confirmPurchaseOrder(
+      @PathVariable("caseId") long caseId,
+      @RequestBody PurchaseOrderConfirmationInput input,
+      CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    if (input.purchaseOrderFileId() == null && !Boolean.TRUE.equals(input.purchaseOrderUploaded())) {
+      throw business(HttpStatus.BAD_REQUEST, "PURCHASE_ORDER_FILE_REQUIRED", "Purchase order file is required");
+    }
+    if (!Boolean.TRUE.equals(input.quantityMatched()) || !Boolean.TRUE.equals(input.amountMatched())) {
+      if (input.differenceNote() == null || input.differenceNote().isBlank()) {
+        throw business(HttpStatus.BAD_REQUEST, "PURCHASE_ORDER_DIFFERENCE_NOTE_REQUIRED", "Difference note is required");
+      }
+    }
+    if (exists("select count(*) from delivery_purchase_order_confirmations where case_id = ?", caseId)) {
+      jdbcTemplate.update(
+          """
+          update delivery_purchase_order_confirmations
+          set purchase_order_file_id = ?, purchase_order_uploaded = ?, quantity_matched = ?,
+              amount_matched = ?, difference_note = ?, remark = ?, confirmed_by = ?,
+              confirmed_at = current_timestamp, status = 'CONFIRMED'
+          where case_id = ?
+          """,
+          input.purchaseOrderFileId(),
+          Boolean.TRUE.equals(input.purchaseOrderUploaded()) || input.purchaseOrderFileId() != null,
+          Boolean.TRUE.equals(input.quantityMatched()),
+          Boolean.TRUE.equals(input.amountMatched()),
+          input.differenceNote(),
+          input.remark(),
+          user == null ? null : user.userId(),
+          caseId);
+    } else {
+      jdbcTemplate.update(
+          """
+          insert into delivery_purchase_order_confirmations
+            (case_id, purchase_order_file_id, purchase_order_uploaded, quantity_matched,
+             amount_matched, difference_note, remark, confirmed_by, confirmed_at, status)
+          values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp, 'CONFIRMED')
+          """,
+          caseId,
+          input.purchaseOrderFileId(),
+          Boolean.TRUE.equals(input.purchaseOrderUploaded()) || input.purchaseOrderFileId() != null,
+          Boolean.TRUE.equals(input.quantityMatched()),
+          Boolean.TRUE.equals(input.amountMatched()),
+          input.differenceNote(),
+          input.remark(),
+          user == null ? null : user.userId());
+    }
+    jdbcTemplate.update(
+        """
+        update delivery_purchase_receivings
+        set purchase_order_checked = true, final_checked = true, updated_at = current_timestamp
         where case_id = ?
         """,
         caseId);
-    updateProductionInstructionStatus(caseId, "入荷済み", "入荷確認保存", null);
-    updateCaseStatus(caseId, "WAITING_PURCHASE_POSTING", "入荷確認保存");
     return purchaseReceiving(caseId);
   }
 
   @PostMapping("/purchases/{caseId}/import")
   PurchaseReceivingDto importPurchase(@PathVariable("caseId") long caseId, CurrentUser user) {
     requireRole(user, "ADMIN");
+    if (!exists(
+        "select count(*) from delivery_purchase_order_confirmations where case_id = ? and status = 'CONFIRMED'",
+        caseId)) {
+      throw business(
+          HttpStatus.CONFLICT,
+          "PURCHASE_ORDER_FINAL_CONFIRM_REQUIRED",
+          "Purchase order final confirmation is required");
+    }
     jdbcTemplate.update(
         """
         update delivery_purchase_imports
@@ -74,11 +165,13 @@ class DeliveryFinanceWorkflowController {
     jdbcTemplate.update(
         "update delivery_completion_checks set status = '完了', updated_at = current_timestamp where case_id = ? and check_name = '仕入側完成'",
         caseId);
+    advanceToFinalEstimateAfterPurchaseImport(caseId);
     return purchaseReceiving(caseId);
   }
 
   @GetMapping("/customer-orders/{caseId}")
   CustomerOrderDto customerOrder(@PathVariable("caseId") long caseId) {
+    ensureCustomerOrder(caseId);
     return jdbcTemplate.queryForObject(
         """
         select o.customer_order_id, o.case_id, c.case_no, c.customer_name, q.total_amount,
@@ -99,15 +192,19 @@ class DeliveryFinanceWorkflowController {
   CustomerOrderDto receiveCustomerOrder(
       @PathVariable("caseId") long caseId, @RequestBody CustomerOrderInput input, CurrentUser user) {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    if (input.fileId() == null) {
+      throw business(HttpStatus.BAD_REQUEST, "CUSTOMER_ORDER_FILE_REQUIRED", "Customer order file is required");
+    }
     jdbcTemplate.update(
         """
         update delivery_customer_orders
-        set order_no = ?, received_status = '受領済み', received_date = current_date,
+        set order_no = ?, received_status = '受領済み', received_date = coalesce(?, current_date),
             received_by = ?, customer_contact_name = ?, amount_checked = ?,
             quantity_checked = ?, file_id = ?, remark = ?, updated_at = current_timestamp
         where case_id = ?
         """,
         input.orderNo(),
+        sqlDate(input.receivedDate()),
         user == null ? null : user.userId(),
         input.customerContactName(),
         Boolean.TRUE.equals(input.amountChecked()),
@@ -121,6 +218,7 @@ class DeliveryFinanceWorkflowController {
 
   @GetMapping("/sales-imports/{caseId}")
   SalesImportDto salesImport(@PathVariable("caseId") long caseId) {
+    ensureSalesImport(caseId);
     return jdbcTemplate.queryForObject(
         """
         select s.sales_import_id, s.case_id, c.case_no, c.customer_name, o.order_no,
@@ -141,6 +239,11 @@ class DeliveryFinanceWorkflowController {
   @PostMapping("/sales-imports/{caseId}/import")
   SalesImportDto importSales(@PathVariable("caseId") long caseId, CurrentUser user) {
     requireRole(user, "ADMIN", "SALES_MANAGER");
+    if (!exists(
+        "select count(*) from business_files where case_id = ? and biz_type = 'sales_import' and file_type = 'sales_excel'",
+        caseId)) {
+      throw business(HttpStatus.CONFLICT, "SALES_IMPORT_EXPORT_REQUIRED", "Sales import export file is required");
+    }
     jdbcTemplate.update(
         """
         update delivery_sales_imports
@@ -153,6 +256,7 @@ class DeliveryFinanceWorkflowController {
     jdbcTemplate.update(
         "update delivery_completion_checks set status = '完了', updated_at = current_timestamp where case_id = ? and check_name = '売上側完成'",
         caseId);
+    salesPostingService.markImported(caseId);
     updateCaseStatus(caseId, "POSTED", "売上データ取込");
     return salesImport(caseId);
   }
@@ -187,6 +291,165 @@ class DeliveryFinanceWorkflowController {
         """,
         caseId,
         action);
+  }
+
+  private void advanceToFinalEstimateAfterPurchaseImport(long caseId) {
+    String currentStatus =
+        jdbcTemplate.queryForObject("select status from core_cases where case_id = ?", String.class, caseId);
+    if ("SHIPPED".equals(currentStatus)
+        || "RECEIVED".equals(currentStatus)
+        || "WAITING_PURCHASE_POSTING".equals(currentStatus)) {
+      jdbcTemplate.update(
+          """
+          update core_cases
+          set quote_status = 'FINAL_QUOTE_IN_PROGRESS',
+              updated_at = current_timestamp
+          where case_id = ?
+          """,
+          caseId);
+      updateCaseStatus(caseId, "WAITING_FINAL_ESTIMATE", "仕入データ取込完了・最終見積へ");
+    }
+  }
+
+  private void ensureCustomerOrder(long caseId) {
+    jdbcTemplate.update(
+        """
+        insert into delivery_customer_orders (case_id, final_estimate_id, received_status)
+        select ?, f.final_estimate_id, '未受領'
+        from quote_final_estimates f
+        where f.case_id = ?
+          and not exists (select 1 from delivery_customer_orders o where o.case_id = ?)
+        order by f.final_estimate_id desc
+        limit 1
+        """,
+        caseId,
+        caseId,
+        caseId);
+  }
+
+  private void ensureSalesImport(long caseId) {
+    ensureCustomerOrder(caseId);
+    jdbcTemplate.update(
+        """
+        insert into delivery_sales_imports (case_id, customer_order_id, import_status)
+        select ?, o.customer_order_id, '未取込'
+        from delivery_customer_orders o
+        where o.case_id = ?
+          and not exists (select 1 from delivery_sales_imports s where s.case_id = ?)
+        order by o.customer_order_id desc
+        limit 1
+        """,
+        caseId,
+        caseId,
+        caseId);
+  }
+
+  private void upsertReceivingConfirmation(
+      long caseId, String confirmationType, ReceivingConfirmationInput input, CurrentUser user) {
+    Long packageId = currentPackageId(caseId);
+    String factoryName = defaultString(input.factoryName(), firstFactoryName(caseId));
+    if (exists("select count(*) from delivery_receiving_confirmations where case_id = ?", caseId)) {
+      jdbcTemplate.update(
+          """
+          update delivery_receiving_confirmations
+          set package_id = ?, confirmation_type = ?, factory_name = ?, shipped_date = ?,
+              confirmed_date = ?, confirmed_quantity = ?, inspection_result = ?,
+              confirmed_by = ?, remark = ?, status = 'CONFIRMED'
+          where case_id = ?
+          """,
+          packageId,
+          confirmationType,
+          factoryName,
+          sqlDate(input.shippedDate()),
+          sqlDate(input.confirmedDate()),
+          input.confirmedQuantity(),
+          input.inspectionResult(),
+          user == null ? null : user.userId(),
+          input.remark(),
+          caseId);
+    } else {
+      jdbcTemplate.update(
+          """
+          insert into delivery_receiving_confirmations
+            (case_id, package_id, confirmation_type, factory_name, shipped_date,
+             confirmed_date, confirmed_quantity, inspection_result, confirmed_by, remark, status)
+          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED')
+          """,
+          caseId,
+          packageId,
+          confirmationType,
+          factoryName,
+          sqlDate(input.shippedDate()),
+          sqlDate(input.confirmedDate()),
+          input.confirmedQuantity(),
+          input.inspectionResult(),
+          user == null ? null : user.userId(),
+          input.remark());
+    }
+  }
+
+  private String defaultConfirmationType(long caseId) {
+    List<String> values =
+        jdbcTemplate.query(
+            """
+            select r.shipment_destination_type
+            from production_routes r
+            join production_delivery_packages p on p.production_delivery_package_id = r.package_id
+            where p.case_id = ? and p.active_marker = 'CURRENT'
+            order by p.production_delivery_package_id desc
+            limit 1
+            """,
+            (rs, rowNum) -> rs.getString("shipment_destination_type"),
+            caseId);
+    return values.stream().findFirst().filter("FINAL_CUSTOMER"::equals).map(value -> "DIRECT_DELIVERY").orElse("RECEIVING");
+  }
+
+  private Long currentPackageId(long caseId) {
+    List<Long> values =
+        jdbcTemplate.query(
+            """
+            select production_delivery_package_id
+            from production_delivery_packages
+            where case_id = ? and active_marker = 'CURRENT'
+            order by production_delivery_package_id desc
+            limit 1
+            """,
+            (rs, rowNum) -> rs.getLong("production_delivery_package_id"),
+            caseId);
+    return values.isEmpty() ? null : values.get(0);
+  }
+
+  private String firstFactoryName(long caseId) {
+    List<String> values =
+        jdbcTemplate.query(
+            """
+            select f.factory_name
+            from delivery_purchase_receivings r
+            left join platform_factories f on f.factory_id = r.factory_id
+            where r.case_id = ?
+            order by r.purchase_receiving_id desc
+            limit 1
+            """,
+            (rs, rowNum) -> rs.getString("factory_name"),
+            caseId);
+    return values.isEmpty() ? null : values.get(0);
+  }
+
+  private boolean exists(String sql, long caseId) {
+    Long count = jdbcTemplate.queryForObject(sql, Long.class, caseId);
+    return count != null && count > 0;
+  }
+
+  private static Date sqlDate(String value) {
+    return value == null || value.isBlank() ? null : Date.valueOf(value);
+  }
+
+  private static String defaultString(String value, String fallback) {
+    return value == null || value.isBlank() ? fallback : value;
+  }
+
+  private static ResponseStatusException business(HttpStatus status, String code, String message) {
+    return new ResponseStatusException(status, code + ": " + message);
   }
 
   private void requireRole(CurrentUser user, String... roles) {
@@ -249,7 +512,19 @@ class DeliveryFinanceWorkflowController {
         rs.getString("status"),
         rs.getString("voucher_no"),
         rs.getString("import_status"),
-        rs.getTimestamp("imported_at") == null ? null : rs.getTimestamp("imported_at").toLocalDateTime().toString());
+        rs.getTimestamp("imported_at") == null ? null : rs.getTimestamp("imported_at").toLocalDateTime().toString(),
+        rs.getString("confirmation_type"),
+        date(rs, "confirmed_date"),
+        rs.getObject("confirmed_quantity", Integer.class),
+        rs.getString("confirmation_remark"),
+        rs.getObject("purchase_order_file_id", Long.class),
+        rs.getBoolean("quantity_matched"),
+        rs.getBoolean("amount_matched"),
+        rs.getString("difference_note"),
+        rs.getTimestamp("purchase_order_confirmed_at") == null
+            ? null
+            : rs.getTimestamp("purchase_order_confirmed_at").toLocalDateTime().toString(),
+        rs.getString("purchase_order_confirmation_status"));
   }
 
   private CustomerOrderDto order(ResultSet rs, int rowNum) throws SQLException {
@@ -300,7 +575,34 @@ class DeliveryFinanceWorkflowController {
       String status,
       String voucherNo,
       String importStatus,
-      String importedAt) {}
+      String importedAt,
+      String confirmationType,
+      String confirmedDate,
+      Integer confirmedQuantity,
+      String confirmationRemark,
+      Long purchaseOrderFileId,
+      boolean quantityMatched,
+      boolean amountMatched,
+      String differenceNote,
+      String purchaseOrderConfirmedAt,
+      String purchaseOrderConfirmationStatus) {}
+
+  record ReceivingConfirmationInput(
+      String confirmationType,
+      String factoryName,
+      String shippedDate,
+      String confirmedDate,
+      Integer confirmedQuantity,
+      String inspectionResult,
+      String remark) {}
+
+  record PurchaseOrderConfirmationInput(
+      Long purchaseOrderFileId,
+      Boolean purchaseOrderUploaded,
+      Boolean quantityMatched,
+      Boolean amountMatched,
+      String differenceNote,
+      String remark) {}
 
   record CustomerOrderDto(
       long customerOrderId,
@@ -319,6 +621,7 @@ class DeliveryFinanceWorkflowController {
 
   record CustomerOrderInput(
       String orderNo,
+      String receivedDate,
       String customerContactName,
       Boolean amountChecked,
       Boolean quantityChecked,

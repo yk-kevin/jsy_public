@@ -29,6 +29,7 @@ public class DefaultSecurityConfig {
                         "/v3/api-docs/**",
                         "/swagger-ui/**",
                         "/swagger-ui.html",
+                        "/error",
                         "/api/*/v1/info",
                         "/api/platform/v1/auth/login")
                     .permitAll()

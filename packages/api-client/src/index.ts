@@ -1,5 +1,6 @@
 import type {
   ArtworkData,
+  CaseQuoteStatus,
   CaseStatus,
   CaseSummary,
   CostCalculation,
@@ -29,6 +30,7 @@ export type CreateCaseInput = {
   productName: string;
   productCategory?: string;
   expectedQuantity?: number;
+  actualQuantity?: number;
   expectedQuantityCandidates?: number[];
   styleCount?: number;
   expectedDeliveryDate?: string;
@@ -43,6 +45,7 @@ export type UpdateCaseInput = CreateCaseInput & {
 
 export type CaseListFilters = {
   statusGroup?: string;
+  quoteStatus?: CaseQuoteStatus;
   caseNo?: string;
   customer?: string;
   deliveryStart?: string;
@@ -165,6 +168,7 @@ export type PlatformUser = {
   roleCode: string;
   roleName: string;
   effectiveRoleCode: string;
+  salesStaffCode?: string;
   salesGroup?: string;
   managerUserId?: number;
   email?: string;
@@ -179,6 +183,7 @@ export type CreatePlatformUserInput = {
   loginId: string;
   displayName: string;
   roleCode: string;
+  salesStaffCode?: string;
   salesGroup?: string;
   managerUserId?: number;
   email?: string;
@@ -198,7 +203,8 @@ export type LoginResult = {
 };
 
 export type DashboardData = {
-  kpis: Array<{ title: string; value: number }>;
+  kpis: Array<{ title: string; value: number; quoteStatus?: CaseQuoteStatus }>;
+  productionKpis?: Array<{ title: string; value: number; statusGroup: string }>;
   todos: Array<{ no: string; title: string; ownerRole?: string; status: string }>;
   activities: Array<{ actor: string; action: string; color?: string; occurredAt: string }>;
   flowSteps: Array<{ title: string; detail: string; status: string }>;
@@ -223,24 +229,22 @@ export type DashboardData = {
 
 export type PlatformCustomer = {
   customerId: number;
-  customerNo: string;
+  customerCode: string;
   customerName: string;
-  contactName?: string;
-  contactDepartment?: string;
-  postalCode?: string;
-  email?: string;
-  phone?: string;
-  address?: string;
-  paymentTerms?: string;
-  salesOwner?: string;
-  salesCustomerCode?: string;
   customerShortName?: string;
-  deliveryDestinationCode?: string;
-  deliveryDestinationShortName?: string;
-  paymentType?: string;
-  salesPersonCode?: string;
   status: string;
   remark?: string;
+  billing?: CustomerBillingSettings;
+  defaultContact?: PlatformCustomerContact;
+  defaultAddress?: CustomerAddress;
+  contacts?: PlatformCustomerContact[];
+  addresses?: CustomerAddress[];
+};
+
+export type CustomerBillingSettings = {
+  paymentTerms?: string;
+  paymentType?: string;
+  status?: string;
 };
 
 export type PlatformCustomerContact = {
@@ -252,9 +256,36 @@ export type PlatformCustomerContact = {
   positionName?: string;
   email?: string;
   phone?: string;
+  isDefaultContact?: boolean;
   remark?: string;
   status: string;
 };
+
+export type CustomerDeliveryRequirement = {
+  requirementId: number;
+  customerId: number;
+  requirementType?: string;
+  title: string;
+  description?: string;
+  status: string;
+  sortOrder: number;
+  materials: BusinessFile[];
+};
+
+export type CustomerAddress = {
+  addressId: number;
+  customerId: number;
+  addressCode?: string;
+  addressName?: string;
+  postalCode?: string;
+  address?: string;
+  isDefaultDelivery: boolean;
+  status: string;
+  remark?: string;
+  files?: BusinessFile[];
+};
+
+export type CustomerDeliveryAddress = CustomerAddress;
 
 export type PlatformProductType = {
   productTypeId: number;
@@ -284,6 +315,7 @@ export type PlatformFactory = {
   factoryCode: string;
   factoryName: string;
   factoryType: string;
+  sortOrder: number;
   contactName?: string;
   postalCode?: string;
   phone?: string;
@@ -301,6 +333,9 @@ export type PlatformPart = {
   partCode: string;
   partName: string;
   parentPartId?: number;
+  defaultUnit?: string;
+  defaultOrderQtyFormula?: string;
+  defaultUnitPrice?: number;
   sortOrder: number;
   status: string;
   remark?: string;
@@ -324,6 +359,7 @@ export type PlatformProcess = {
   processName: string;
   processCategory?: string;
   defaultUnit?: string;
+  sortOrder: number;
   status: string;
   remark?: string;
 };
@@ -335,6 +371,7 @@ export type PlatformSizeOption = {
   verticalMm?: number;
   horizontalMm?: number;
   heightMm?: number;
+  sortOrder: number;
   status: string;
   remark?: string;
 };
@@ -345,6 +382,7 @@ export type PlatformPrintSpec = {
   printSpecText: string;
   frontColor?: string;
   backColor?: string;
+  sortOrder: number;
   status: string;
   remark?: string;
 };
@@ -380,7 +418,6 @@ export type PlatformPartMaterialProcessorOption = {
   optionProcessorId: number;
   processorId: number;
   processorName: string;
-  supplierPriceId?: number;
   unit?: string;
   currency?: string;
   unitPrice?: number;
@@ -391,7 +428,6 @@ export type PlatformPartMaterialProcessorOption = {
 };
 
 export type PlatformPartMaterialPriceOption = {
-  supplierPriceId: number;
   sizeOptionId?: number;
   sizeText?: string;
   printSpecId?: number;
@@ -401,31 +437,123 @@ export type PlatformPartMaterialPriceOption = {
   unit: string;
   currency: string;
   unitPrice: number;
-  validFrom?: string;
-  validTo?: string;
 };
 
-export type PlatformSupplierPrice = {
-  supplierPriceId: number;
-  supplierId: number;
-  supplierName: string;
-  partMaterialOptionId?: number;
-  optionCode?: string;
-  partId?: number;
-  partName?: string;
-  materialId?: number;
-  materialName?: string;
-  sizeOptionId?: number;
-  sizeText?: string;
-  printSpecId?: number;
-  printSpecText?: string;
+export type PlatformPartFactoryCapability = {
+  partFactoryCapabilityId?: number;
+  processorId: number;
+  processorName: string;
   processId?: number;
   processName?: string;
-  unit: string;
-  currency: string;
-  unitPrice: number;
-  validFrom?: string;
-  validTo?: string;
+  sortOrder: number;
+  status: string;
+  remark?: string;
+};
+
+export type PlatformPartMaterialAttribute = {
+  partMaterialId: number;
+  partId: number;
+  materialName: string;
+  materialSpec?: string;
+  unit?: string;
+  unitPrice?: number;
+  sortOrder: number;
+  status: string;
+  remark?: string;
+};
+
+export type PlatformPartSizeAttribute = {
+  partSizeOptionId: number;
+  partId: number;
+  sizeText: string;
+  verticalMm?: number;
+  horizontalMm?: number;
+  heightMm?: number;
+  unit?: string;
+  sortOrder: number;
+  status: string;
+  remark?: string;
+};
+
+export type PlatformPartPrintAttribute = {
+  partPrintSpecId: number;
+  partId: number;
+  printSpecText: string;
+  frontColor?: string;
+  backColor?: string;
+  sortOrder: number;
+  status: string;
+  remark?: string;
+};
+
+export type PlatformPartProcessAttribute = {
+  partProcessId: number;
+  partId: number;
+  processName: string;
+  processCategory?: string;
+  unit?: string;
+  unitPrice?: number;
+  sortOrder: number;
+  status: string;
+  remark?: string;
+};
+
+export type PlatformPartFactoryCapabilityInput = {
+  factoryId: number;
+  processName?: string;
+  sortOrder: number;
+  status: string;
+  remark?: string;
+};
+
+export type PlatformPartSourceOption = {
+  partId: number;
+  partCode: string;
+  partName: string;
+  parentPartId?: number;
+  defaultMaterialId?: number;
+  defaultMaterialName?: string;
+  defaultSizeOptionId?: number;
+  defaultSizeText?: string;
+  defaultPrintSpecId?: number;
+  defaultPrintSpecText?: string;
+  defaultProcessorName?: string;
+  defaultUnit?: string;
+  defaultOrderQtyFormula?: string;
+  defaultUnitPrice?: number;
+  status: string;
+  remark?: string;
+  materialOptions: PlatformPartMaterialAttribute[];
+  sizeOptions: PlatformPartSizeAttribute[];
+  printOptions: PlatformPartPrintAttribute[];
+  processOptions: PlatformPartProcessAttribute[];
+  processorOptions: PlatformPartFactoryCapability[];
+};
+
+export type PlatformPartConfigurationInput = {
+  materialIds?: number[];
+  sizeOptionIds?: number[];
+  printSpecIds?: number[];
+  processIds?: number[];
+  factoryCapabilities?: Array<{
+    factoryId: number;
+    processId?: number;
+    sortOrder?: number;
+    status?: string;
+    remark?: string;
+  }>;
+};
+
+export type PlatformDropdownOption = {
+  dropdownOptionId: number;
+  categoryKey: string;
+  mainMenuLabel?: string;
+  subMenuLabel?: string;
+  pageLabel?: string;
+  fieldLabel?: string;
+  optionCode: string;
+  optionLabel: string;
+  sortOrder: number;
   status: string;
   remark?: string;
 };
@@ -471,6 +599,7 @@ export type EstimateDetail = {
     productCategory?: string;
     status: string;
     expectedQuantity?: number;
+    actualQuantity?: number;
     expectedQuantityCandidates?: number[];
     styleCount?: number;
     expectedDeliveryDate?: string;
@@ -547,7 +676,6 @@ export type CostRow = {
   process?: string;
   supplierId?: number;
   supplier?: string;
-  supplierPriceId?: number;
   orderQuantity: number;
   unitCost: number;
   amount: number;
@@ -691,6 +819,12 @@ export type QuoteVersion = {
   createdAt?: string;
 };
 
+export type QuoteVersionDetail = {
+  version: QuoteVersion;
+  quantityTiers: EstimateDetail['quantityTiers'];
+  quoteDocuments: EstimateDetail['quoteDocuments'];
+};
+
 export type GridWorkbook = {
   id: number;
   caseId: number;
@@ -721,6 +855,8 @@ export type GridColumn = {
   columnRef: string;
   label: string;
   valueType: string;
+  sourceType?: string;
+  sourceField?: string;
 };
 
 export type GridCell = {
@@ -760,16 +896,6 @@ export type QuoteLine = {
   amount: number;
 };
 
-export type QuoteSendHistory = {
-  id: number;
-  sentAt: string;
-  recipientName?: string;
-  recipientEmail?: string;
-  attachmentType: string;
-  sentBy?: string;
-  sendMethod?: string;
-};
-
 export type QuoteDocumentDraft = {
   id?: number;
   caseId: number;
@@ -793,7 +919,6 @@ export type QuoteDocumentDraft = {
   remarks?: string;
   lines: QuoteLine[];
   recipient: QuoteRecipient;
-  sendHistory?: QuoteSendHistory[];
 };
 
 export type ProofListItem = {
@@ -818,6 +943,7 @@ export type ProofDetail = {
     proofNo: string;
     caseId: number;
     caseNo: string;
+    customerId?: number;
     customerName: string;
     productName: string;
     requestDate?: string;
@@ -833,14 +959,401 @@ export type ProofDetail = {
     reproofReasonTypes?: string;
     reproofComment?: string;
   };
-  handoff: { proofHandoffId: number; prepressStatus: string; factoryShareStatus: string; sharedAt?: string; assigneeName?: string };
+  handoff: {
+    proofHandoffId: number;
+    prepressStatus: string;
+    factoryShareStatus: string;
+    sharedAt?: string;
+    assigneeName?: string;
+    sampleFactoryType?: string;
+    sampleFactoryId?: number;
+    sampleFactoryName?: string;
+    productionFactoryType?: string;
+    productionFactoryId?: number;
+    productionFactoryName?: string;
+    factoriesSame?: boolean;
+    factorySelectionNote?: string;
+  };
   handoffFiles: Array<{ id: number; fileRole: string; fileName: string; ownerName?: string; status: string }>;
   receiving: { proofReceivingId: number; receivedDate?: string; receiverName?: string; receivedQuantity?: number; appearanceResult?: string; trackingNo?: string; deliveryCompany?: string; shippedDate?: string; arrivedDate?: string; status: string; remark?: string };
   sorting: Array<{ sortingId: number; destinationName: string; quantity: number; deliveryMethod?: string; status: string }>;
   feedback: Array<{ sampleFeedbackId: number; decision: string; reasons?: string; comment?: string; registeredAt?: string }>;
+  sampleItems: ProofSampleItem[];
+  sampleShipments: ProofSampleShipment[];
+  sampleStockMovements: ProofSampleStockMovement[];
+  requestFormRevisions?: ProofRequestFormRevision[];
+  suppliedMaterials?: ProofSuppliedMaterial[];
   rounds?: Array<{ proofRequestId: number; proofNo: string; roundNo: number; status: string; parentProofNo?: string; reproofReasonTypes?: string; reproofComment?: string }>;
 };
 export type ReproofResult = { proofRequestId: number; proofNo: string; roundNo: number; parentProofNo?: string; proof: ProofDetail };
+
+export type ProofRequestFormRevision = {
+  revisionId: number;
+  proofRequestId: number;
+  templateId: number;
+  beforeFieldsJson?: string;
+  afterFieldsJson: string;
+  editedBy?: number;
+  editorName?: string;
+  editorRole?: string;
+  editedAt?: string;
+  remark?: string;
+};
+
+export type ProofSampleItemFile = {
+  id: number;
+  fileType: string;
+  fileName: string;
+  fileUrl?: string;
+  remark?: string;
+  uploadedAt?: string;
+};
+
+export type ProofSampleProductionResult = {
+  productionResultId: number;
+  sampleItemId: number;
+  producedQuantity: number;
+  discardedQuantity: number;
+  remark?: string;
+  producedAt?: string;
+  updatedAt?: string;
+};
+
+export type ProofSampleFeedbackItem = {
+  feedbackItemId: number;
+  sampleItemId: number;
+  decision: string;
+  reason?: string;
+  comment?: string;
+  registeredAt?: string;
+};
+
+export type ProofSampleItem = {
+  sampleItemId: number;
+  proofRequestId: number;
+  caseId: number;
+  sourceSampleItemId?: number;
+  itemName: string;
+  customerRequirement?: string;
+  customerFileId?: number;
+  plannedQuantity?: number;
+  status: string;
+  sortOrder: number;
+  files: ProofSampleItemFile[];
+  productionResult?: ProofSampleProductionResult;
+  feedback?: ProofSampleFeedbackItem;
+};
+
+export type ProofSuppliedMaterial = {
+  suppliedMaterialId?: number;
+  proofRequestId?: number;
+  caseId?: number;
+  materialName: string;
+  orderTarget?: string;
+  quantity?: number;
+  plannedFromDate?: string;
+  plannedToDate?: string;
+  detailText?: string;
+  checked?: boolean;
+  sortOrder?: number;
+  updatedAt?: string;
+};
+
+export type ProofSampleShipment = {
+  shipmentId: number;
+  proofRequestId: number;
+  sampleItemId: number;
+  itemName: string;
+  destinationType: string;
+  recipientName: string;
+  quantity: number;
+  shippedDate?: string;
+  trackingNo?: string;
+  deliveryCompany?: string;
+  remark?: string;
+  createdAt?: string;
+};
+
+export type ProofSampleStockMovement = {
+  movementId: number;
+  proofRequestId: number;
+  sampleItemId: number;
+  itemName: string;
+  sourceShipmentId?: number;
+  movementType: string;
+  destinationName: string;
+  quantity: number;
+  movedDate?: string;
+  operatorName?: string;
+  remark?: string;
+  createdAt?: string;
+};
+
+export type ProofRequestTemplateField = {
+  fieldId?: number;
+  fieldKey: string;
+  fieldLabel: string;
+  valueType: string;
+  dropdownCategoryKey?: string;
+  required: boolean;
+  defaultValue?: string;
+  placeholderText?: string;
+  sortOrder: number;
+};
+
+export type ProofRequestTemplateSummary = {
+  templateId: number;
+  templateName: string;
+  ownerUserId?: number;
+  visibility: string;
+  status: string;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type ProofRequestTemplateDetail = {
+  template: ProofRequestTemplateSummary;
+  fields: ProofRequestTemplateField[];
+};
+
+export type ProofRequestFormField = {
+  fieldKey: string;
+  fieldLabel: string;
+  valueType: string;
+  dropdownCategoryKey?: string;
+  required: boolean;
+  valueText?: string;
+  fileId?: number;
+  fileName?: string;
+  placeholderText?: string;
+  sortOrder: number;
+};
+
+export type ProofRequestForm = {
+  templateId?: number;
+  templateName?: string;
+  fields: ProofRequestFormField[];
+};
+
+export type ProductionProductSpecification = {
+  specificationId: number;
+  packageId: number;
+  sourceQuoteVersionId?: number;
+  sourceProofRequestId?: number;
+  productType?: string;
+  patternCount?: number;
+  sizeSpec?: string;
+  material?: string;
+  printMethod?: string;
+  packingMethod?: string;
+  suppliedMaterials?: string;
+  manufacturingNotes?: string;
+  finalSpecNote?: string;
+};
+
+export type ProductionSkuItem = {
+  skuItemId: number;
+  packageId: number;
+  sourceSampleItemId?: number;
+  sourceFeedbackItemId?: number;
+  sourceDesignFileId?: number;
+  proofSampleAttemptCount?: number;
+  proofProducedQuantity?: number;
+  proofInternalDistributionQuantity?: number;
+  proofCustomerSendQuantity?: number;
+  sortOrder: number;
+  skuCode?: string;
+  janCode?: string;
+  characterName?: string;
+  patternName?: string;
+  productName?: string;
+  massProductionQuantity?: number;
+  sampleTcpQuantity?: number;
+  sampleMovicQuantity?: number;
+  sampleLicensorQuantity?: number;
+  extraQuantity?: number;
+  manufacturingTotalQuantity?: number;
+  manufacturingTotalOverrideReason?: string;
+  cartonPackingQuantity?: number;
+  cartonLabelName?: string;
+  isAddedAfterProof: boolean;
+  addedReason?: string;
+  excludedFromProduction: boolean;
+  excludedReason?: string;
+  remark?: string;
+};
+
+export type ProductionRoute = {
+  routeId: number;
+  packageId: number;
+  productionRouteType?: string;
+  factoryId?: number;
+  factoryName?: string;
+  productionResponsibilityType?: string;
+  shipmentDestinationType?: string;
+  quotationRequired: boolean;
+  invoiceRequired: boolean;
+  importExportFeeRequired: boolean;
+  materialSupplyRequired: boolean;
+  assemblyRequired: boolean;
+  productionNote?: string;
+};
+
+export type ProductionDeliveryAddress = {
+  addressId: number;
+  packageId: number;
+  addressType: string;
+  recipientCompany?: string;
+  recipientDepartment?: string;
+  recipientName?: string;
+  postalCode?: string;
+  address?: string;
+  phone?: string;
+  deliveryStartDate?: string;
+  deliveryEndDate?: string;
+  deliveryQuantity?: number;
+  sourceStockMovementId?: number;
+  desiredDeliveryDate?: string;
+  remark?: string;
+};
+
+export type ProductionDeliveryPlanItem = {
+  deliveryPlanItemId: number;
+  deliveryPlanId: number;
+  skuItemId: number;
+  quantity: number;
+  cartonCount?: number;
+  cartonNoFrom?: number;
+  cartonNoTo?: number;
+  labelRequired: boolean;
+  overQuantityConfirmed: boolean;
+  overQuantityReason?: string;
+  remark?: string;
+};
+
+export type ProductionDeliveryPlan = {
+  deliveryPlanId: number;
+  packageId: number;
+  deliveryType: string;
+  deliveryAddressId?: number;
+  desiredDeliveryDate?: string;
+  plannedShipDate?: string;
+  plannedArrivalDate?: string;
+  inspectionOverrideEnabled: boolean;
+  inspectionType?: string;
+  inspectionSite?: string;
+  status: string;
+  remark?: string;
+  items: ProductionDeliveryPlanItem[];
+};
+
+export type ProductionDeliveryOverviewKey = {
+  overviewKeyId: number;
+  packageId: number;
+  keyLabel: string;
+  keyValue?: string;
+  sortOrder: number;
+};
+
+export type ProductionDeliveryDetailItem = {
+  detailItemId: number;
+  packageId: number;
+  goodsType: string;
+  selfDepartment?: string;
+  destinationAddress?: string;
+  quantity?: number;
+  purpose?: string;
+  remark?: string;
+  sortOrder: number;
+};
+
+export type ProductionCustomerRequirement = {
+  requirementId: number;
+  packageId: number;
+  requirementType?: string;
+  title: string;
+  description?: string;
+  sortOrder: number;
+  materials: BusinessFile[];
+};
+
+export type ProductionInspectionPlan = {
+  inspectionPlanId: number;
+  packageId: number;
+  inspectionRequired: boolean;
+  inspectionType?: string;
+  inspectionSite?: string;
+  plannedInspectionDate?: string;
+  inspectionNote?: string;
+};
+
+export type ProductionSuppliedMaterial = {
+  sourceSuppliedMaterialId: number;
+  proofRequestId: number;
+  caseId: number;
+  materialName: string;
+  proofRoundCount?: number;
+  consumedQuantity?: number;
+  plannedFromDate?: string;
+  plannedToDate?: string;
+  detailText?: string;
+  checked: boolean;
+  sortOrder: number;
+  updatedAt?: string;
+  formalRequiredQuantity?: number;
+  totalQuantity: number;
+  remark?: string;
+};
+
+export type ProductionDeliveryPackage = {
+  packageId: number;
+  caseId: number;
+  caseNo: string;
+  customerOrderNo?: string;
+  customerName: string;
+  productName: string;
+  caseStatus: string;
+  sourceProofRequestId?: number;
+  packageStatus: string;
+  productionNote?: string;
+  deliveryNote?: string;
+  deliveryAddressText?: string;
+  releaseType?: string;
+  contactFilledDate?: string;
+  manufacturingOwner?: string;
+  colorPrintInstruction?: string;
+  contactRemark?: string;
+  bundleCount?: number;
+  cartonInnerCount?: number;
+  deliveryNoteType?: string;
+  customCartonLabelRequired: boolean;
+  packingInstruction?: string;
+  typeDetailText?: string;
+  specification: ProductionProductSpecification;
+  skuItems: ProductionSkuItem[];
+  route: ProductionRoute;
+  addresses: ProductionDeliveryAddress[];
+  deliveryPlans: ProductionDeliveryPlan[];
+  deliveryOverviewKeys: ProductionDeliveryOverviewKey[];
+  deliveryDetails: ProductionDeliveryDetailItem[];
+  customerRequirements: ProductionCustomerRequirement[];
+  suppliedMaterials: ProductionSuppliedMaterial[];
+  inspectionPlan: ProductionInspectionPlan;
+  deliveryDocumentConfirmations: ProductionDeliveryDocumentConfirmation[];
+};
+
+export type ProductionDeliveryDocumentConfirmation = {
+  confirmationId: number;
+  packageId: number;
+  documentKey: string;
+  documentKind: string;
+  deliveryAddressId?: number;
+  documentTitle?: string;
+  deliveryDate?: string;
+  confirmedAt?: string;
+  confirmedBy?: number;
+  status: string;
+};
 
 export type FinalEstimate = {
   finalEstimateId: number;
@@ -862,9 +1375,90 @@ export type FinalEstimate = {
 export type PlateRelease = { plateReleaseId: number; caseId: number; approvalContent?: string; finalSpec?: string; massQuantity?: number; deliverySchedule?: string; productionRoute?: string; factoryName?: string; status: string };
 export type ProductionInstruction = { productionInstructionId: number; caseId: number; notificationMethod?: string; status: string; factoryName?: string; sentAt?: string; faxMarkedAt?: string };
 export type ProductionStatusHistory = { id: number; caseId: number; productionInstructionId: number; fromStatus?: string; toStatus: string; action: string; operator?: number; operatedAt?: string; remark?: string };
-export type PurchaseReceiving = { purchaseReceivingId: number; caseId: number; factoryName?: string; shippedDate?: string; receivedDate?: string; receivedQuantity?: number; inspectionResult?: string; purchaseOrderChecked: boolean; finalChecked: boolean; status: string; voucherNo?: string; importStatus?: string; importedAt?: string };
+export type PurchaseReceiving = {
+  purchaseReceivingId: number;
+  caseId: number;
+  factoryName?: string;
+  shippedDate?: string;
+  receivedDate?: string;
+  receivedQuantity?: number;
+  inspectionResult?: string;
+  purchaseOrderChecked: boolean;
+  finalChecked: boolean;
+  status: string;
+  voucherNo?: string;
+  importStatus?: string;
+  importedAt?: string;
+  confirmationType?: string;
+  confirmedDate?: string;
+  confirmedQuantity?: number;
+  confirmationRemark?: string;
+  purchaseOrderFileId?: number;
+  quantityMatched?: boolean;
+  amountMatched?: boolean;
+  differenceNote?: string;
+  purchaseOrderConfirmedAt?: string;
+  purchaseOrderConfirmationStatus?: string;
+};
 export type CustomerOrder = { customerOrderId: number; caseId: number; caseNo: string; customerName: string; finalTotalAmount?: number; orderNo?: string; receivedStatus: string; receivedDate?: string; customerContactName?: string; amountChecked: boolean; quantityChecked: boolean; fileId?: number; remark?: string };
 export type SalesImport = { salesImportId: number; caseId: number; caseNo: string; customerName: string; customerOrderNo?: string; finalTotalAmount?: number; salesVoucherNo?: string; importStatus: string; aladdinPostingStatus?: string; importedAt?: string };
+export type SalesPostingLine = {
+  salesPostingLineId?: number;
+  salesPostingId?: number;
+  caseId?: number;
+  lineNo?: number;
+  itemCode?: string;
+  lotNo?: string;
+  itemName1?: string;
+  itemName2?: string;
+  packingType?: string;
+  qtyPerCase?: number;
+  caseQty?: number;
+  salesQty?: number;
+  unitPrice?: number;
+  amount?: number;
+  detailNote1?: string;
+  detailNote2?: string;
+  detailMemo?: string;
+  orderNo?: string;
+  voucherNote?: string;
+  voucherMemo?: string;
+  extField1?: string;
+  extField2?: string;
+};
+export type SalesPosting = {
+  salesPostingId: number;
+  caseId: number;
+  caseNo: string;
+  customerName: string;
+  customerOrderId?: number;
+  salesImportId?: number;
+  finalEstimateId?: number;
+  salesDate?: string;
+  shipDate?: string;
+  cashType?: string;
+  staffCode?: string;
+  staffName?: string;
+  customerCode?: string;
+  customerNameShort?: string;
+  deliveryCode?: string;
+  deliveryNameShort?: string;
+  deliveryAddressId?: number;
+  deliveryAddressText?: string;
+  warehouseCode?: string;
+  projectNo?: string;
+  partnerNo?: string;
+  transactionTypeCode?: string;
+  paymentConfirmationType: string;
+  paymentConfirmedDate?: string;
+  paymentAmount?: number;
+  paymentMethod?: string;
+  paymentReferenceNo?: string;
+  paymentConfirmedAt?: string;
+  paymentRemark?: string;
+  postingStatus: string;
+  lines: SalesPostingLine[];
+};
 export type SalesExportHistory = { exportHistoryId: number; caseId: number; customerOrderId?: number; salesImportId?: number; fileName: string; fileUrl?: string; exportType: string; exportStatus: string; amount?: number; taxAmount?: number; totalAmount?: number; exportedBy?: number; exportedAt?: string; aladdinImportStatus?: string; aladdinVoucherNo?: string; remark?: string };
 export type SalesImportPreview = {
   headers: string[];
@@ -913,6 +1507,22 @@ export class TcpApiClient {
   async updateCase(caseId: number, input: UpdateCaseInput): Promise<CaseSummary> {
     return this.request(`/api/core/v1/cases/${caseId}`, {
       method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async updateCaseActualQuantity(caseId: number, actualQuantity?: number): Promise<CaseSummary> {
+    return this.request(`/api/core/v1/cases/${caseId}/actual-quantity`, {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify({ actualQuantity })
+    });
+  }
+
+  async syncProductionCostInputs(caseId: number, input: { deliveryQuantity: number; styleCount?: number }): Promise<CaseSummary> {
+    return this.request(`/api/core/v1/cases/${caseId}/production-cost-inputs`, {
+      method: 'PATCH',
       headers: jsonHeaders,
       body: JSON.stringify(input)
     });
@@ -1084,12 +1694,91 @@ export class TcpApiClient {
     return this.request('/api/platform/v1/masters/customers');
   }
 
+  async getCustomer(customerId: number): Promise<PlatformCustomer> {
+    return this.request(`/api/platform/v1/masters/customers/${customerId}`);
+  }
+
+  async listDropdownOptions(categoryKey?: string): Promise<PlatformDropdownOption[]> {
+    const query = categoryKey ? `?categoryKey=${encodeURIComponent(categoryKey)}` : '';
+    return this.request(`/api/platform/v1/masters/dropdown-options${query}`);
+  }
+
+  async createDropdownOption(input: Partial<PlatformDropdownOption> & { categoryKey: string; optionLabel: string }): Promise<PlatformDropdownOption> {
+    return this.request('/api/platform/v1/masters/dropdown-options', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async updateDropdownOption(dropdownOptionId: number, input: Partial<PlatformDropdownOption>): Promise<PlatformDropdownOption> {
+    return this.request(`/api/platform/v1/masters/dropdown-options/${dropdownOptionId}`, {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async deleteDropdownOption(dropdownOptionId: number): Promise<void> {
+    return this.request(`/api/platform/v1/masters/dropdown-options/${dropdownOptionId}`, { method: 'DELETE' });
+  }
+
   async createCustomer(input: Partial<PlatformCustomer>): Promise<PlatformCustomer> {
     return this.request('/api/platform/v1/masters/customers', {
       method: 'POST',
       headers: jsonHeaders,
       body: JSON.stringify(input)
     });
+  }
+
+  async updateCustomer(customerId: number, input: Partial<PlatformCustomer>): Promise<PlatformCustomer> {
+    return this.request(`/api/platform/v1/masters/customers/${customerId}`, {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async listCustomerDeliveryAddresses(customerId: number): Promise<CustomerAddress[]> {
+    return this.request(`/api/platform/v1/masters/customers/${customerId}/addresses`);
+  }
+
+  async createCustomerDeliveryAddress(
+    customerId: number,
+    input: Partial<CustomerAddress>
+  ): Promise<CustomerAddress> {
+    return this.request(`/api/platform/v1/masters/customers/${customerId}/addresses`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async listCustomerDeliveryRequirements(customerId: number): Promise<CustomerDeliveryRequirement[]> {
+    return this.request(`/api/platform/v1/masters/customers/${customerId}/delivery-requirements`);
+  }
+
+  async createCustomerDeliveryRequirement(
+    customerId: number,
+    input: Partial<CustomerDeliveryRequirement> & { title: string }
+  ): Promise<CustomerDeliveryRequirement> {
+    return this.request(`/api/platform/v1/masters/customers/${customerId}/delivery-requirements`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async updateCustomerDeliveryRequirement(requirementId: number, input: Partial<CustomerDeliveryRequirement>): Promise<CustomerDeliveryRequirement> {
+    return this.request(`/api/platform/v1/masters/customer-delivery-requirements/${requirementId}`, {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async deleteCustomerDeliveryRequirement(requirementId: number): Promise<void> {
+    await this.requestNoContent(`/api/platform/v1/masters/customer-delivery-requirements/${requirementId}`, { method: 'DELETE' });
   }
 
   async listCustomerContacts(customerId?: number): Promise<PlatformCustomerContact[]> {
@@ -1116,6 +1805,18 @@ export class TcpApiClient {
       headers: jsonHeaders,
       body: JSON.stringify(input)
     });
+  }
+
+  async updateProduct(productId: number, input: Partial<PlatformProduct>): Promise<PlatformProduct> {
+    return this.request(`/api/platform/v1/masters/products/${productId}`, {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async deleteProduct(productId: number): Promise<void> {
+    await this.requestNoContent(`/api/platform/v1/masters/products/${productId}`, { method: 'DELETE' });
   }
 
   async listProductTypes(): Promise<PlatformProductType[]> {
@@ -1154,6 +1855,18 @@ export class TcpApiClient {
     });
   }
 
+  async updatePart(partId: number, input: Partial<PlatformPart>): Promise<PlatformPart> {
+    return this.request(`/api/platform/v1/masters/parts/${partId}`, {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async deletePart(partId: number): Promise<void> {
+    await this.request(`/api/platform/v1/masters/parts/${partId}`, { method: 'DELETE' });
+  }
+
   async listMaterials(): Promise<PlatformMaterial[]> {
     return this.request('/api/platform/v1/masters/materials');
   }
@@ -1164,6 +1877,18 @@ export class TcpApiClient {
       headers: jsonHeaders,
       body: JSON.stringify(input)
     });
+  }
+
+  async updateMaterial(materialId: number, input: Partial<PlatformMaterial>): Promise<PlatformMaterial> {
+    return this.request(`/api/platform/v1/masters/materials/${materialId}`, {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async deleteMaterial(materialId: number): Promise<void> {
+    await this.request(`/api/platform/v1/masters/materials/${materialId}`, { method: 'DELETE' });
   }
 
   async listProcesses(): Promise<PlatformProcess[]> {
@@ -1206,6 +1931,130 @@ export class TcpApiClient {
     return this.request('/api/platform/v1/masters/part-material-options');
   }
 
+  async listPartSourceOptions(): Promise<PlatformPartSourceOption[]> {
+    return this.request('/api/platform/v1/masters/part-source-options');
+  }
+
+  async listPartMaterials(partId: number): Promise<PlatformPartMaterialAttribute[]> {
+    return this.request(`/api/platform/v1/masters/parts/${partId}/materials`);
+  }
+
+  async createPartMaterial(partId: number, input: Partial<PlatformPartMaterialAttribute> & { materialName: string }): Promise<PlatformPartMaterialAttribute> {
+    return this.request(`/api/platform/v1/masters/parts/${partId}/materials`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async updatePartMaterial(partMaterialId: number, input: Partial<PlatformPartMaterialAttribute>): Promise<PlatformPartMaterialAttribute> {
+    return this.request(`/api/platform/v1/masters/part-materials/${partMaterialId}`, {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async deletePartMaterial(partMaterialId: number): Promise<void> {
+    await this.requestNoContent(`/api/platform/v1/masters/part-materials/${partMaterialId}`, { method: 'DELETE' });
+  }
+
+  async listPartSizes(partId: number): Promise<PlatformPartSizeAttribute[]> {
+    return this.request(`/api/platform/v1/masters/parts/${partId}/sizes`);
+  }
+
+  async createPartSize(partId: number, input: Partial<PlatformPartSizeAttribute> & { sizeText: string }): Promise<PlatformPartSizeAttribute> {
+    return this.request(`/api/platform/v1/masters/parts/${partId}/sizes`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async updatePartSize(partSizeOptionId: number, input: Partial<PlatformPartSizeAttribute>): Promise<PlatformPartSizeAttribute> {
+    return this.request(`/api/platform/v1/masters/part-sizes/${partSizeOptionId}`, {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async deletePartSize(partSizeOptionId: number): Promise<void> {
+    await this.requestNoContent(`/api/platform/v1/masters/part-sizes/${partSizeOptionId}`, { method: 'DELETE' });
+  }
+
+  async listPartPrints(partId: number): Promise<PlatformPartPrintAttribute[]> {
+    return this.request(`/api/platform/v1/masters/parts/${partId}/prints`);
+  }
+
+  async createPartPrint(partId: number, input: Partial<PlatformPartPrintAttribute> & { printSpecText: string }): Promise<PlatformPartPrintAttribute> {
+    return this.request(`/api/platform/v1/masters/parts/${partId}/prints`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async updatePartPrint(partPrintSpecId: number, input: Partial<PlatformPartPrintAttribute>): Promise<PlatformPartPrintAttribute> {
+    return this.request(`/api/platform/v1/masters/part-prints/${partPrintSpecId}`, {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async deletePartPrint(partPrintSpecId: number): Promise<void> {
+    await this.requestNoContent(`/api/platform/v1/masters/part-prints/${partPrintSpecId}`, { method: 'DELETE' });
+  }
+
+  async listPartProcesses(partId: number): Promise<PlatformPartProcessAttribute[]> {
+    return this.request(`/api/platform/v1/masters/parts/${partId}/processes`);
+  }
+
+  async createPartProcess(partId: number, input: Partial<PlatformPartProcessAttribute> & { processName: string }): Promise<PlatformPartProcessAttribute> {
+    return this.request(`/api/platform/v1/masters/parts/${partId}/processes`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async updatePartProcess(partProcessId: number, input: Partial<PlatformPartProcessAttribute>): Promise<PlatformPartProcessAttribute> {
+    return this.request(`/api/platform/v1/masters/part-processes/${partProcessId}`, {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async deletePartProcess(partProcessId: number): Promise<void> {
+    await this.requestNoContent(`/api/platform/v1/masters/part-processes/${partProcessId}`, { method: 'DELETE' });
+  }
+
+  async listPartFactoryCapabilities(partId: number): Promise<PlatformPartFactoryCapability[]> {
+    return this.request(`/api/platform/v1/masters/parts/${partId}/factory-capabilities`);
+  }
+
+  async createPartFactoryCapability(partId: number, input: PlatformPartFactoryCapabilityInput): Promise<PlatformPartFactoryCapability> {
+    return this.request(`/api/platform/v1/masters/parts/${partId}/factory-capabilities`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async deletePartFactoryCapability(partFactoryCapabilityId: number): Promise<void> {
+    await this.requestNoContent(`/api/platform/v1/masters/part-factory-capabilities/${partFactoryCapabilityId}`, { method: 'DELETE' });
+  }
+
+  async updatePartConfiguration(partId: number, input: PlatformPartConfigurationInput): Promise<PlatformPartSourceOption> {
+    return this.request(`/api/platform/v1/masters/parts/${partId}/configuration`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
   async createPartMaterialOption(
     input: Partial<PlatformPartMaterialOption> & {
       partId: number;
@@ -1217,18 +2066,6 @@ export class TcpApiClient {
     }
   ): Promise<PlatformPartMaterialOption> {
     return this.request('/api/platform/v1/masters/part-material-options', {
-      method: 'POST',
-      headers: jsonHeaders,
-      body: JSON.stringify(input)
-    });
-  }
-
-  async listSupplierPrices(): Promise<PlatformSupplierPrice[]> {
-    return this.request('/api/platform/v1/masters/supplier-prices');
-  }
-
-  async createSupplierPrice(input: Partial<PlatformSupplierPrice> & { supplierId: number; unitPrice: number }): Promise<PlatformSupplierPrice> {
-    return this.request('/api/platform/v1/masters/supplier-prices', {
       method: 'POST',
       headers: jsonHeaders,
       body: JSON.stringify(input)
@@ -1299,11 +2136,23 @@ export class TcpApiClient {
     });
   }
 
+  async copyCostGridTemplate(templateVersionId: number, input: Pick<UpdateGridTemplateInput, 'templateName' | 'productType' | 'versionNo'> = {}): Promise<GridTemplateDetail> {
+    return this.request(`/api/quote/v1/cost-grid-templates/${templateVersionId}/copy`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
   async listQuoteVersions(caseId: number): Promise<QuoteVersion[]> {
     return this.request(`/api/quote/v1/cases/${caseId}/quote-versions`);
   }
 
-  async createQuoteVersion(caseId: number, input: { sourceVersionId?: number; versionNo?: string; changeSummary?: string } = {}): Promise<QuoteVersion> {
+  async getQuoteVersionDetail(caseId: number, quoteVersionId: number): Promise<QuoteVersionDetail> {
+    return this.request(`/api/quote/v1/cases/${caseId}/quote-versions/${quoteVersionId}/detail`);
+  }
+
+  async createQuoteVersion(caseId: number, input: { sourceVersionId?: number; versionNo?: string; changeSummary?: string; sourceQuantities?: number[]; additionalQuantities?: number[] } = {}): Promise<QuoteVersion> {
     return this.request(`/api/quote/v1/cases/${caseId}/quote-versions`, {
       method: 'POST',
       headers: jsonHeaders,
@@ -1341,6 +2190,20 @@ export class TcpApiClient {
     return this.request(`/api/quote/v1/grid-workbooks/${workbookId}`);
   }
 
+  async reloadGridWorkbookTemplate(workbookId: number, input: { templateVersionId: number }): Promise<GridWorkbook> {
+    return this.request(`/api/quote/v1/grid-workbooks/${workbookId}/reload-template`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async inheritGridWorkbookValues(workbookId: number): Promise<GridWorkbook> {
+    return this.request(`/api/quote/v1/grid-workbooks/${workbookId}/inherit-values`, {
+      method: 'POST'
+    });
+  }
+
   async updateGridWorkbookCells(workbookId: number, cells: Array<{ sheetName: string; cellRef: string; rawValue?: string; formulaText?: string }>): Promise<GridWorkbook> {
     return this.request(`/api/quote/v1/grid-workbooks/${workbookId}/cells`, {
       method: 'PATCH',
@@ -1362,6 +2225,20 @@ export class TcpApiClient {
       method: 'DELETE',
       headers: jsonHeaders,
       body: JSON.stringify(input)
+    });
+  }
+
+  async addGridWorkbookQuantitySheet(workbookId: number, quantity: number): Promise<GridWorkbook> {
+    return this.request(`/api/quote/v1/grid-workbooks/${workbookId}/quantity-sheets`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ quantity })
+    });
+  }
+
+  async deleteGridWorkbookQuantitySheet(workbookId: number, quantity: number): Promise<GridWorkbook> {
+    return this.request(`/api/quote/v1/grid-workbooks/${workbookId}/quantity-sheets/${quantity}`, {
+      method: 'DELETE'
     });
   }
 
@@ -1489,32 +2366,16 @@ export class TcpApiClient {
     return this.request(`/api/quote/v1/quote-drafts/${quoteDraftId}/excel`, { method: 'POST' });
   }
 
-  async exportQuotePdf(quoteDraftId: number): Promise<BusinessFile> {
-    return this.request(`/api/quote/v1/quote-drafts/${quoteDraftId}/pdf`, { method: 'POST' });
+  async exportQuoteDocument(quoteDraftId: number): Promise<BusinessFile> {
+    return this.request(`/api/quote/v1/quote-drafts/${quoteDraftId}/document`, { method: 'POST' });
   }
 
-  async sendQuoteToCustomer(quoteDraftId: number, input: { attachmentType: string; recipientName?: string; recipientEmail: string }): Promise<QuoteSendHistory> {
-    return this.request(`/api/quote/v1/quote-drafts/${quoteDraftId}/send`, {
-      method: 'POST',
-      headers: jsonHeaders,
-      body: JSON.stringify(input)
-    });
-  }
-
-  async listQuoteSendHistory(quoteDraftId: number): Promise<QuoteSendHistory[]> {
-    return this.request(`/api/quote/v1/quote-drafts/${quoteDraftId}/send-history`);
-  }
-
-  async registerQuoteFeedback(input: { caseId: number; quoteDocumentId?: number; decision: string; comment?: string }): Promise<EstimateDetail> {
+  async registerQuoteFeedback(input: { caseId: number; quoteDocumentId?: number; decision: string; comment?: string; sourceQuantities?: number[]; additionalQuantities?: number[] }): Promise<EstimateDetail> {
     return this.request('/api/quote/v1/quote-feedback', {
       method: 'POST',
       headers: jsonHeaders,
       body: JSON.stringify(input)
     });
-  }
-
-  async generateQuotePdf(quoteDocumentId: number): Promise<BusinessFile> {
-    return this.request(`/api/quote/v1/quote-documents/${quoteDocumentId}/pdf`, { method: 'POST' });
   }
 
   async getFinalEstimate(caseId: number): Promise<FinalEstimate> {
@@ -1533,8 +2394,12 @@ export class TcpApiClient {
     });
   }
 
-  async generateFinalQuotePdf(caseId: number): Promise<BusinessFile> {
-    return this.request(`/api/quote/v1/final-quotes/${caseId}/pdf`, { method: 'POST' });
+  async issueFinalQuoteOrder(caseId: number, input: { quoteVersionId?: number; remark?: string } = {}): Promise<FinalEstimate> {
+    return this.request(`/api/quote/v1/cases/${caseId}/final-estimate/from-quote-version`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
   }
 
   async listProofs(): Promise<ProofListItem[]> {
@@ -1545,12 +2410,138 @@ export class TcpApiClient {
     return this.request(`/api/production/v1/proofs/${encodeURIComponent(proofNo)}`);
   }
 
+  async listProofRequestTemplates(): Promise<ProofRequestTemplateSummary[]> {
+    return this.request('/api/production/v1/proof-request-templates');
+  }
+
+  async getProofRequestTemplate(templateId: number): Promise<ProofRequestTemplateDetail> {
+    return this.request(`/api/production/v1/proof-request-templates/${templateId}`);
+  }
+
+  async saveProofRequestTemplate(template: Partial<ProofRequestTemplateSummary> & { fields: ProofRequestTemplateField[] }): Promise<ProofRequestTemplateDetail> {
+    const method = template.templateId ? 'PUT' : 'POST';
+    const path = template.templateId ? `/api/production/v1/proof-request-templates/${template.templateId}` : '/api/production/v1/proof-request-templates';
+    return this.request(path, {
+      method,
+      headers: jsonHeaders,
+      body: JSON.stringify(template)
+    });
+  }
+
+  async getProofRequestForm(proofNo: string, templateId?: number): Promise<ProofRequestForm> {
+    const query = templateId ? `?templateId=${encodeURIComponent(String(templateId))}` : '';
+    return this.request(`/api/production/v1/proofs/${encodeURIComponent(proofNo)}/request-form${query}`);
+  }
+
+  async saveProofRequestForm(proofNo: string, input: { templateId?: number; fields: Array<{ fieldKey: string; valueText?: string; fileId?: number }> }): Promise<ProofRequestForm> {
+    return this.request(`/api/production/v1/proofs/${encodeURIComponent(proofNo)}/request-form`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async saveProofSampleItems(proofNo: string, input: { items: Array<Partial<ProofSampleItem> & { itemName: string }> }): Promise<ProofDetail> {
+    return this.request(`/api/production/v1/proofs/${encodeURIComponent(proofNo)}/sample-items`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async saveProofSampleProductionResult(sampleItemId: number, input: { producedQuantity?: number; discardedQuantity?: number; producedAt?: string; remark?: string }): Promise<ProofDetail> {
+    return this.request(`/api/production/v1/proof-sample-items/${sampleItemId}/production-result`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async createProofSampleShipment(proofNo: string, input: { sampleItemId: number; destinationType: string; recipientName: string; quantity: number; shippedDate?: string; trackingNo?: string; deliveryCompany?: string; remark?: string }): Promise<ProofDetail> {
+    return this.request(`/api/production/v1/proofs/${encodeURIComponent(proofNo)}/sample-shipments`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async createProofSampleShipmentBatch(
+    proofNo: string,
+    input: {
+      destinationType: string;
+      recipientName?: string;
+      shippedDate?: string;
+      trackingNo?: string;
+      deliveryCompany?: string;
+      remark?: string;
+      items: Array<{ sampleItemId: number; quantity?: number }>;
+    }
+  ): Promise<ProofDetail> {
+    return this.request(`/api/production/v1/proofs/${encodeURIComponent(proofNo)}/sample-shipments/batch`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async completeProofFactoryProduction(proofNo: string): Promise<ProofDetail> {
+    return this.request(`/api/production/v1/proofs/${encodeURIComponent(proofNo)}/factory-complete`, { method: 'POST' });
+  }
+
+  async returnProofToPrepress(proofNo: string, input: { reason?: string }): Promise<ProofDetail> {
+    return this.request(`/api/production/v1/proofs/${encodeURIComponent(proofNo)}/return-prepress`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async saveProofSuppliedMaterials(proofNo: string, input: { items: ProofSuppliedMaterial[] }): Promise<ProofDetail> {
+    return this.request(`/api/production/v1/proofs/${encodeURIComponent(proofNo)}/supplied-materials`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async createProofSampleStockMovement(proofNo: string, input: { sampleItemId: number; sourceShipmentId?: number; movementType: string; destinationName: string; quantity: number; movedDate?: string; operatorName?: string; remark?: string }): Promise<ProofDetail> {
+    return this.request(`/api/production/v1/proofs/${encodeURIComponent(proofNo)}/sample-stock-movements`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async createProofSampleStockMovementBatch(proofNo: string, input: { movementType: string; destinationName: string; quantity: number; movedDate?: string; operatorName?: string; remark?: string }): Promise<ProofDetail> {
+    return this.request(`/api/production/v1/proofs/${encodeURIComponent(proofNo)}/sample-stock-movements/batch`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async saveProofSampleFeedback(proofNo: string, input: { items: Array<{ sampleItemId: number; decision: string; reason?: string; comment?: string }> }): Promise<ProofDetail> {
+    return this.request(`/api/production/v1/proofs/${encodeURIComponent(proofNo)}/sample-feedback`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
   async sendProofToPrepress(proofRequestId: number): Promise<ProofDetail> {
     return this.request(`/api/production/v1/proof-handoffs/${proofRequestId}/send-prepress`, { method: 'POST' });
   }
 
-  async shareProofToFactory(proofRequestId: number): Promise<ProofDetail> {
-    return this.request(`/api/production/v1/proof-handoffs/${proofRequestId}/share-factory`, { method: 'POST' });
+  async returnProofToSales(proofRequestId: number): Promise<ProofDetail> {
+    return this.request(`/api/production/v1/proof-handoffs/${proofRequestId}/return-sales`, { method: 'POST' });
+  }
+
+  async shareProofToFactory(proofRequestId: number, input: { sampleFactoryType?: string; sampleFactoryId?: number; factoriesSame?: boolean; productionFactoryType?: string; productionFactoryId?: number; factorySelectionNote?: string } = {}): Promise<ProofDetail> {
+    return this.request(`/api/production/v1/proof-handoffs/${proofRequestId}/share-factory`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
   }
 
   async registerSampleFeedback(proofReceivingId: number, input: { decision: string; reasons?: string; comment?: string }): Promise<ProofDetail> {
@@ -1601,12 +2592,163 @@ export class TcpApiClient {
     return this.request(`/api/production/v1/production-instructions/${instructionId}/status-history`);
   }
 
+  async getProductionDeliveryPackage(caseId: number): Promise<ProductionDeliveryPackage> {
+    return this.request(`/api/production/v1/production-delivery-packages/by-case/${caseId}`);
+  }
+
+  async initializeProductionSkus(packageId: number): Promise<ProductionDeliveryPackage> {
+    return this.request(`/api/production/v1/production-delivery-packages/${packageId}/initialize-skus`, { method: 'POST' });
+  }
+
+  async updateProductionDeliveryPackage(packageId: number, input: {
+    customerOrderNo?: string;
+    productionNote?: string;
+    deliveryNote?: string;
+    deliveryAddressText?: string;
+    releaseType?: string;
+    contactFilledDate?: string;
+    manufacturingOwner?: string;
+    colorPrintInstruction?: string;
+    contactRemark?: string;
+    bundleCount?: number;
+    cartonInnerCount?: number;
+    deliveryNoteType?: string;
+    customCartonLabelRequired?: boolean;
+    packingInstruction?: string;
+    typeDetailText?: string;
+  }): Promise<ProductionDeliveryPackage> {
+    return this.request(`/api/production/v1/production-delivery-packages/${packageId}`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async updateProductionDeliveryPackageStatus(packageId: number, status: string): Promise<ProductionDeliveryPackage> {
+    return this.request(`/api/production/v1/production-delivery-packages/${packageId}/status`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ status })
+    });
+  }
+
+  async confirmProductionDeliveryDocument(packageId: number, input: {
+    documentKey: string;
+    documentKind: 'sample' | 'mass';
+    deliveryAddressId?: number;
+    documentTitle?: string;
+    deliveryDate?: string;
+  }): Promise<ProductionDeliveryPackage> {
+    return this.request(`/api/production/v1/production-delivery-packages/${packageId}/delivery-document-confirmations`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async updateProductionProductSpecification(packageId: number, input: Partial<ProductionProductSpecification>): Promise<ProductionDeliveryPackage> {
+    return this.request(`/api/production/v1/production-delivery-packages/${packageId}/specification`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async updateProductionRoute(packageId: number, input: Partial<ProductionRoute>): Promise<ProductionDeliveryPackage> {
+    return this.request(`/api/production/v1/production-delivery-packages/${packageId}/route`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async saveProductionSkuItems(packageId: number, items: Array<Partial<ProductionSkuItem>>): Promise<ProductionDeliveryPackage> {
+    return this.request(`/api/production/v1/production-delivery-packages/${packageId}/sku-items`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify({ items })
+    });
+  }
+
+  async saveProductionDeliveryAddresses(packageId: number, addresses: Array<Partial<ProductionDeliveryAddress>>): Promise<ProductionDeliveryPackage> {
+    return this.request(`/api/production/v1/production-delivery-packages/${packageId}/addresses`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify({ addresses })
+    });
+  }
+
+  async saveProductionDeliveryPlans(packageId: number, plans: Array<Partial<ProductionDeliveryPlan>>): Promise<ProductionDeliveryPackage> {
+    return this.request(`/api/production/v1/production-delivery-packages/${packageId}/delivery-plans`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify({ plans })
+    });
+  }
+
+  async saveProductionDeliveryDetails(
+    packageId: number,
+    input: {
+      deliveryAddressText?: string;
+      overviewKeys?: Array<Partial<ProductionDeliveryOverviewKey>>;
+      details?: Array<Partial<ProductionDeliveryDetailItem>>;
+    }
+  ): Promise<ProductionDeliveryPackage> {
+    return this.request(`/api/production/v1/production-delivery-packages/${packageId}/delivery-details`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async saveProductionCustomerRequirements(
+    packageId: number,
+    requirements: Array<Partial<ProductionCustomerRequirement>>
+  ): Promise<ProductionDeliveryPackage> {
+    return this.request(`/api/production/v1/production-delivery-packages/${packageId}/customer-requirements`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify({ requirements })
+    });
+  }
+
+  async saveProductionSuppliedMaterials(
+    packageId: number,
+    items: Array<Partial<ProductionSuppliedMaterial>>
+  ): Promise<ProductionDeliveryPackage> {
+    return this.request(`/api/production/v1/production-delivery-packages/${packageId}/supplied-materials`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify({ items })
+    });
+  }
+
+  async saveProductionInspectionPlan(packageId: number, input: Partial<ProductionInspectionPlan>): Promise<ProductionDeliveryPackage> {
+    return this.request(`/api/production/v1/production-delivery-packages/${packageId}/inspection`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
   async getPurchaseReceiving(caseId: number): Promise<PurchaseReceiving> {
     return this.request(`/api/delivery-finance/v1/purchases/${caseId}/receiving`);
   }
 
-  async savePurchaseReceiving(caseId: number): Promise<PurchaseReceiving> {
-    return this.request(`/api/delivery-finance/v1/purchases/${caseId}/receiving`, { method: 'POST' });
+  async savePurchaseReceiving(caseId: number, input: { confirmationType?: string; factoryName?: string; shippedDate?: string; confirmedDate?: string; confirmedQuantity?: number; inspectionResult?: string; remark?: string }): Promise<PurchaseReceiving> {
+    return this.request(`/api/delivery-finance/v1/purchases/${caseId}/receiving`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async confirmPurchaseOrder(caseId: number, input: { purchaseOrderFileId?: number; purchaseOrderUploaded?: boolean; quantityMatched?: boolean; amountMatched?: boolean; differenceNote?: string; remark?: string }): Promise<PurchaseReceiving> {
+    return this.request(`/api/delivery-finance/v1/purchases/${caseId}/purchase-order-final-confirmation`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
   }
 
   async importPurchase(caseId: number): Promise<PurchaseReceiving> {
@@ -1617,7 +2759,7 @@ export class TcpApiClient {
     return this.request(`/api/delivery-finance/v1/customer-orders/${caseId}`);
   }
 
-  async receiveCustomerOrder(caseId: number, input: { orderNo?: string; customerContactName?: string; amountChecked?: boolean; quantityChecked?: boolean; fileId?: number; remark?: string }): Promise<CustomerOrder> {
+  async receiveCustomerOrder(caseId: number, input: { orderNo?: string; receivedDate?: string; customerContactName?: string; amountChecked?: boolean; quantityChecked?: boolean; fileId?: number; remark?: string }): Promise<CustomerOrder> {
     return this.request(`/api/delivery-finance/v1/customer-orders/${caseId}/receive`, {
       method: 'POST',
       headers: jsonHeaders,
@@ -1627,6 +2769,30 @@ export class TcpApiClient {
 
   async getSalesImport(caseId: number): Promise<SalesImport> {
     return this.request(`/api/delivery-finance/v1/sales-imports/${caseId}`);
+  }
+
+  async getSalesPosting(caseId: number): Promise<SalesPosting> {
+    return this.request(`/api/delivery-finance/v1/sales-postings/${caseId}`);
+  }
+
+  async saveSalesPosting(caseId: number, input: Partial<SalesPosting> & { lines?: SalesPostingLine[] }): Promise<SalesPosting> {
+    return this.request(`/api/delivery-finance/v1/sales-postings/${caseId}`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async confirmSalesPostingPayment(caseId: number, input: { paymentConfirmationType: 'PAID' | 'CREDIT'; paymentConfirmedDate?: string; paymentAmount?: number; paymentMethod?: string; paymentReferenceNo?: string; paymentRemark?: string }): Promise<SalesPosting> {
+    return this.request(`/api/delivery-finance/v1/sales-postings/${caseId}/confirm-payment`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async finalizeSalesPosting(caseId: number): Promise<SalesPosting> {
+    return this.request(`/api/delivery-finance/v1/sales-postings/${caseId}/finalize`, { method: 'POST' });
   }
 
   async getSalesImportPreview(caseId: number, salesDate?: string): Promise<SalesImportPreview> {
@@ -1650,16 +2816,21 @@ export class TcpApiClient {
     });
   }
 
+  async generateSalesImportExport(caseId: number, salesDate?: string): Promise<SalesExportHistory> {
+    const query = salesDate ? `?salesDate=${encodeURIComponent(salesDate)}` : '';
+    return this.request(`/api/sales-imports/${caseId}/exports/generated${query}`, { method: 'POST' });
+  }
+
   async getCompletionChecks(caseId: number): Promise<CompletionCheck[]> {
     return this.request(`/api/delivery-finance/v1/completion-checks/${caseId}`);
   }
 
   async getCaseCompletion(caseId: number): Promise<CaseCompletion> {
-    return this.request(`/api/cases/${caseId}/completion-checks`);
+    return this.request(`/api/core/v1/cases/${caseId}/completion-checks`);
   }
 
   async completeCase(caseId: number): Promise<CaseCompletion> {
-    return this.request(`/api/cases/${caseId}/complete`, { method: 'POST' });
+    return this.request(`/api/core/v1/cases/${caseId}/complete`, { method: 'POST' });
   }
 
   private async request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -1669,16 +2840,10 @@ export class TcpApiClient {
       headers.set('authorization', `Bearer ${token}`);
     }
     const response = await this.fetcher(`${this.baseUrl}${path}`, { ...init, headers });
-    if (response.status === 401) {
-      this.onUnauthorized?.();
-    }
     if (!response.ok) {
-      let message = `TCP API request failed: ${response.status}`;
-      try {
-        const body = (await response.json()) as { message?: string };
-        message = body.message ?? message;
-      } catch {
-        // Keep the generic status message when the response is not JSON.
+      const { message } = await this.readError(response);
+      if (response.status === 401) {
+        this.onUnauthorized?.();
       }
       throw new Error(message);
     }
@@ -1692,11 +2857,32 @@ export class TcpApiClient {
       headers.set('authorization', `Bearer ${token}`);
     }
     const response = await this.fetcher(`${this.baseUrl}${path}`, { ...init, headers });
-    if (response.status === 401) {
-      this.onUnauthorized?.();
-    }
     if (!response.ok) {
-      throw new Error(`TCP API request failed: ${response.status}`);
+      const { message } = await this.readError(response);
+      if (response.status === 401) {
+        this.onUnauthorized?.();
+      }
+      throw new Error(message);
+    }
+  }
+
+  private async readError(response: Response): Promise<{ message: string; hasBody: boolean }> {
+    const fallback = `TCP API request failed: ${response.status}`;
+    let raw = '';
+    try {
+      raw = await response.text();
+    } catch {
+      return { message: fallback, hasBody: false };
+    }
+    const hasBody = raw.trim().length > 0;
+    if (!hasBody) {
+      return { message: fallback, hasBody };
+    }
+    try {
+      const body = JSON.parse(raw) as { message?: string; detail?: string; error?: string };
+      return { message: body.message ?? body.detail ?? body.error ?? fallback, hasBody };
+    } catch {
+      return { message: raw || fallback, hasBody };
     }
   }
 }

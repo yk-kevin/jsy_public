@@ -10,22 +10,24 @@ import { platformClient } from '../services/platformClient';
 type WorkflowCaseListPageProps = {
   title: string;
   routeForCase: (caseNo: string) => string;
+  breadcrumbParent?: string;
+  statusGroup?: string;
 };
 
-export function WorkflowCaseListPage({ title, routeForCase }: WorkflowCaseListPageProps) {
+export function WorkflowCaseListPage({ title, routeForCase, breadcrumbParent, statusGroup }: WorkflowCaseListPageProps) {
   const navigate = useNavigate();
   const [cases, setCases] = useState<CaseSummary[]>([]);
 
   useEffect(() => {
     void platformClient
-      .listCases({ statusGroup: 'inProgress' })
+      .listCases(statusGroup ? { statusGroup } : {})
       .then(setCases)
       .catch((caught) => message.error(caught instanceof Error ? caught.message : '案件一覧の取得に失敗しました'));
-  }, []);
+  }, [statusGroup]);
 
   return (
     <div className="page">
-      <PageHeader title={title} breadcrumb={['SalesOne', title]} />
+      <PageHeader title={title} breadcrumb={['SalesOne', breadcrumbParent ?? title, title]} />
       <Card className="qf-card">
         <Table
           rowKey="caseId"
@@ -35,7 +37,7 @@ export function WorkflowCaseListPage({ title, routeForCase }: WorkflowCaseListPa
             { title: '商品', dataIndex: 'productName' },
             { title: 'ステータス', dataIndex: 'statusLabel', render: (status: string) => <StatusTag status={status} /> },
             {
-              title: '操作',
+              title: 'アクション',
               render: (_: unknown, record: CaseSummary) => (
                 <Button icon={<ArrowRightOutlined />} onClick={() => navigate(routeForCase(record.caseNo))}>
                   開く

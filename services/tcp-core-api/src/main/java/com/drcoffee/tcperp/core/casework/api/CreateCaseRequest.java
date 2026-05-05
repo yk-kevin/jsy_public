@@ -14,6 +14,7 @@ public record CreateCaseRequest(
     @NotBlank String productName,
     String productCategory,
     @Min(1) Integer expectedQuantity,
+    @Min(1) Integer actualQuantity,
     List<@Min(1) Integer> expectedQuantityCandidates,
     @Min(1) Integer styleCount,
     LocalDate expectedDeliveryDate,

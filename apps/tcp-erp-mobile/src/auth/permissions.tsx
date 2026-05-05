@@ -20,7 +20,6 @@ export type Permission =
   | 'savePurchaseReceiving'
   | 'importPurchase'
   | 'sendFinalEstimate'
-  | 'generateFinalQuotePdf'
   | 'completeCase'
   | 'receiveCustomerOrder'
   | 'generateSalesImport'
@@ -42,7 +41,6 @@ const PERMISSIONS: Record<Permission, RoleCode[]> = {
   savePurchaseReceiving: ['ADMIN'],
   importPurchase: ['ADMIN'],
   sendFinalEstimate: ['ADMIN', 'SALES', 'SALES_MANAGER'],
-  generateFinalQuotePdf: ['ADMIN', 'SALES', 'SALES_MANAGER'],
   completeCase: ['ADMIN', 'SALES_MANAGER'],
   receiveCustomerOrder: ['ADMIN', 'SALES', 'SALES_MANAGER'],
   generateSalesImport: ['ADMIN', 'SALES_MANAGER'],

@@ -1,6 +1,7 @@
 package com.drcoffee.tcperp.core.casework.infrastructure;
 
 import com.drcoffee.tcperp.common.domain.CaseStatus;
+import com.drcoffee.tcperp.common.domain.CaseQuoteStatus;
 import com.drcoffee.tcperp.core.casework.domain.CaseRecord;
 import com.drcoffee.tcperp.core.casework.domain.CaseStatusHistory;
 import java.time.Instant;
@@ -27,6 +28,7 @@ public class InMemoryCaseRepository {
       String productName,
       String productCategory,
       Integer expectedQuantity,
+      Integer actualQuantity,
       List<Integer> expectedQuantityCandidates,
       Integer styleCount,
       LocalDate expectedDeliveryDate,
@@ -47,9 +49,13 @@ public class InMemoryCaseRepository {
             null,
             status,
             status.label(),
+            CaseQuoteStatus.FIRST_QUOTE_IN_PROGRESS,
+            CaseQuoteStatus.FIRST_QUOTE_IN_PROGRESS.label(),
+            1,
             productName,
             productCategory,
             expectedQuantity,
+            actualQuantity,
             expectedQuantityCandidates == null ? List.of() : List.copyOf(expectedQuantityCandidates),
             styleCount,
             expectedDeliveryDate,
@@ -93,9 +99,13 @@ public class InMemoryCaseRepository {
             current.salesUserName(),
             status,
             status.label(),
+            current.quoteStatus(),
+            current.quoteStatusLabel(),
+            current.quoteRoundNo(),
             current.productName(),
             current.productCategory(),
             current.expectedQuantity(),
+            current.actualQuantity(),
             current.expectedQuantityCandidates(),
             current.styleCount(),
             current.expectedDeliveryDate(),

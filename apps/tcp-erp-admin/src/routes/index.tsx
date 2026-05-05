@@ -7,22 +7,26 @@ import { EstimateCreatePage } from '../pages/estimates/EstimateCreatePage';
 import { EstimateEditPage } from '../pages/estimates/EstimateEditPage';
 import { EstimateListPage } from '../pages/estimates/EstimateListPage';
 import { EstimateQuoteDocumentPage, EstimateQuotePreviewPage } from '../pages/estimates/EstimateQuotePreviewPage';
-import { FinalEstimateOrderPage } from '../pages/finalEstimates/FinalEstimateOrderPage';
+import { FinanceOrderIssuePage } from '../pages/finance/FinanceOrderIssuePage';
+import { DeliveryPreparationPage } from '../pages/finalEstimates/DeliveryPreparationPage';
 import { ProductionInstructionPage } from '../pages/finalEstimates/ProductionInstructionPage';
-import { PurchaseReceivingPage } from '../pages/finalEstimates/PurchaseReceivingPage';
+import { CustomerDetailPage } from '../pages/masters/CustomerDetailPage';
 import { CustomerMasterPage } from '../pages/masters/CustomerMasterPage';
 import { CostGridTemplateDetailPage, CostGridTemplateMasterPage } from '../pages/masters/CostGridTemplateMasterPage';
+import { DropdownOptionMasterPage } from '../pages/masters/DropdownOptionMasterPage';
 import { FactoryMasterPage } from '../pages/masters/FactoryMasterPage';
-import { PartMaterialMasterPage } from '../pages/masters/PartMaterialMasterPage';
+import { PartMaterialDetailPage, PartMaterialMasterPage } from '../pages/masters/PartMaterialMasterPage';
+import { ProductMasterPage } from '../pages/masters/ProductMasterPage';
 import { ProductTypeMasterPage } from '../pages/masters/ProductTypeMasterPage';
-import { SupplierPriceMasterPage } from '../pages/masters/SupplierPriceMasterPage';
+import { ProductionPurchaseListPage } from '../pages/production/ProductionPurchaseListPage';
+import { ProofRequestTemplateDetailPage, ProofRequestTemplateMasterPage } from '../pages/masters/ProofRequestTemplateMasterPage';
 import { ProofDetailPage } from '../pages/proofs/ProofDetailPage';
+import { ProofFactoryPage } from '../pages/proofs/ProofFactoryPage';
 import { ProofListPage } from '../pages/proofs/ProofListPage';
 import { ProofReceivingPage } from '../pages/proofs/ProofReceivingPage';
-import { CustomerOrderReceivingPage } from '../pages/sales/CustomerOrderReceivingPage';
-import { SalesImportPage } from '../pages/sales/SalesImportPage';
 import { UserPermissionPage } from '../pages/settings/UserPermissionPage';
 import { WorkflowCaseListPage } from '../pages/WorkflowCaseListPage';
+import { formalProductionPrototypeRouteElements } from '../features/formal-production-prototype/routes';
 
 export function AppRoutes() {
   return (
@@ -40,25 +44,29 @@ export function AppRoutes() {
           <Route path="/estimates/:id/quote-document" element={<EstimateQuoteDocumentPage />} />
           <Route path="/proofs" element={<ProofListPage />} />
           <Route path="/proofs/:id" element={<ProofDetailPage />} />
+          <Route path="/proofs/:id/factory" element={<ProofFactoryPage />} />
           <Route path="/proofs/:id/receiving" element={<ProofReceivingPage />} />
-          <Route path="/final-estimates/:id" element={<FinalEstimateOrderPage />} />
-          <Route path="/final-estimates" element={<WorkflowCaseListPage title="最終見積・受注" routeForCase={(caseNo) => `/final-estimates/${encodeURIComponent(caseNo)}`} />} />
           <Route path="/production/:id/instruction" element={<ProductionInstructionPage />} />
-          <Route path="/production/instructions" element={<WorkflowCaseListPage title="下版・生産連絡" routeForCase={(caseNo) => `/production/${encodeURIComponent(caseNo)}/instruction`} />} />
-          <Route path="/purchases/:id/receiving" element={<PurchaseReceivingPage />} />
-          <Route path="/purchases/receivings" element={<WorkflowCaseListPage title="仕入れ・入荷" routeForCase={(caseNo) => `/purchases/${encodeURIComponent(caseNo)}/receiving`} />} />
-          <Route path="/sales/:id/customer-order" element={<CustomerOrderReceivingPage />} />
-          <Route path="/sales/customer-orders" element={<WorkflowCaseListPage title="顧客発注書受領" routeForCase={(caseNo) => `/sales/${encodeURIComponent(caseNo)}/customer-order`} />} />
-          <Route path="/sales/:id/import" element={<SalesImportPage />} />
-          <Route path="/sales/imports" element={<WorkflowCaseListPage title="売上データ取込" routeForCase={(caseNo) => `/sales/${encodeURIComponent(caseNo)}/import`} />} />
+          <Route path="/production/:id/delivery-preparation" element={<DeliveryPreparationPage />} />
+          <Route path="/production/instructions" element={<ProductionPurchaseListPage />} />
+          <Route path="/finance/:id/sales-posting" element={<FinanceOrderIssuePage />} />
+          <Route path="/finance/sales-postings" element={<WorkflowCaseListPage title="売上計上・入金確認" breadcrumbParent="売上・入金管理" statusGroup="customerOrderPending" routeForCase={(caseNo) => `/finance/${encodeURIComponent(caseNo)}/sales-posting`} />} />
           <Route path="/masters/customers" element={<CustomerMasterPage />} />
+          <Route path="/masters/customers/new" element={<CustomerDetailPage />} />
+          <Route path="/masters/customers/:customerId" element={<CustomerDetailPage />} />
+          <Route path="/masters/products" element={<ProductMasterPage />} />
           <Route path="/masters/cost-grid-templates" element={<CostGridTemplateMasterPage />} />
           <Route path="/masters/cost-grid-templates/:templateVersionId" element={<CostGridTemplateDetailPage />} />
           <Route path="/masters/parts-materials" element={<PartMaterialMasterPage />} />
-          <Route path="/masters/supplier-prices" element={<SupplierPriceMasterPage />} />
+          <Route path="/masters/parts-materials/new" element={<PartMaterialDetailPage />} />
+          <Route path="/masters/parts-materials/:partId" element={<PartMaterialDetailPage />} />
           <Route path="/masters/product-types" element={<ProductTypeMasterPage />} />
+          <Route path="/masters/proof-request-templates" element={<ProofRequestTemplateMasterPage />} />
+          <Route path="/masters/proof-request-templates/:templateId" element={<ProofRequestTemplateDetailPage />} />
           <Route path="/masters/factories" element={<FactoryMasterPage />} />
+          <Route path="/masters/dropdown-options" element={<DropdownOptionMasterPage />} />
           <Route path="/settings/users" element={<UserPermissionPage />} />
+          {formalProductionPrototypeRouteElements}
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Route>
       </Routes>

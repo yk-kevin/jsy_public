@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "bash scripts/dev.sh",
     "build": "bash scripts/build.sh",
+    "check:quote-proof-flow": "bash scripts/check-quote-proof-flow.sh",
     "test": "mvn test && npm --workspaces --if-present test",
     "lint": "mvn spotless:check && npm --workspaces --if-present lint",
     "generate:api": "npm --workspace @tcp/api-client run generate"

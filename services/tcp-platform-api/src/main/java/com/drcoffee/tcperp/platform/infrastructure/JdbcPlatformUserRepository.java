@@ -43,6 +43,7 @@ public class JdbcPlatformUserRepository {
         select u.user_id, u.user_no, u.login_id, u.display_name, u.role_code,
                coalesce(r.role_name, u.role_code) as role_name,
                coalesce(r.effective_role_code, 'ADMIN') as effective_role_code,
+               u.sales_staff_code,
                u.sales_group, u.manager_user_id,
                u.email, u.department, u.status, u.created_at, u.updated_at
         from platform_users u
@@ -59,6 +60,7 @@ public class JdbcPlatformUserRepository {
             select u.user_id, u.user_no, u.login_id, u.display_name, u.role_code,
                    coalesce(r.role_name, u.role_code) as role_name,
                    coalesce(r.effective_role_code, 'ADMIN') as effective_role_code,
+                   u.sales_staff_code,
                    u.sales_group, u.manager_user_id,
                    u.email, u.department, u.status, u.created_at, u.updated_at
             from platform_users u
@@ -84,6 +86,7 @@ public class JdbcPlatformUserRepository {
       String loginId,
       String displayName,
       String roleCode,
+      String salesStaffCode,
       String salesGroup,
       Long managerUserId,
       String email,
@@ -93,14 +96,15 @@ public class JdbcPlatformUserRepository {
     jdbcTemplate.update(
         """
         insert into platform_users
-          (user_no, login_id, display_name, role_code, sales_group, manager_user_id,
+          (user_no, login_id, display_name, role_code, sales_staff_code, sales_group, manager_user_id,
            email, department, status, password_hash)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         userNo,
         loginId,
         displayName,
         roleCode,
+        salesStaffCode,
         salesGroup,
         managerUserId,
         email,
@@ -136,6 +140,7 @@ public class JdbcPlatformUserRepository {
         rs.getString("role_code"),
         rs.getString("role_name"),
         rs.getString("effective_role_code"),
+        rs.getString("sales_staff_code"),
         rs.getString("sales_group"),
         nullableLong(rs, "manager_user_id"),
         rs.getString("email"),

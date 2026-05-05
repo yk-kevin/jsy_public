@@ -1,10 +1,12 @@
 package com.drcoffee.tcperp.production;
 
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -12,10 +14,14 @@ import com.drcoffee.tcperp.common.security.CurrentUser;
 import com.drcoffee.tcperp.common.security.JwtService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.LocalDate;
+import java.util.concurrent.atomic.AtomicLong;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -25,12 +31,853 @@ import org.springframework.test.web.servlet.MockMvc;
     properties = {
       "spring.datasource.url=jdbc:h2:mem:production;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
       "spring.datasource.username=sa",
-      "spring.datasource.password="
+      "spring.datasource.password=",
+      "spring.flyway.enabled=false"
     })
 class TcpProductionApiApplicationTests {
+  private static final AtomicLong IDS = new AtomicLong(990000);
   @Autowired MockMvc mockMvc;
   @Autowired JwtService jwtService;
+  @Autowired JdbcTemplate jdbcTemplate;
   private final ObjectMapper objectMapper = new ObjectMapper();
+
+  @BeforeEach
+  void cleanProofRuleTestData() {
+    createTestSchema();
+    jdbcTemplate.update("delete from platform_factories where factory_id >= 990000");
+    jdbcTemplate.update("delete from platform_customers where customer_id >= 990000");
+    jdbcTemplate.update(
+        """
+        delete from production_package_supplied_materials
+        where package_id in (
+          select production_delivery_package_id
+          from production_delivery_packages
+          where case_id >= 990000
+        )
+        """);
+    jdbcTemplate.update(
+        """
+        delete from production_delivery_document_confirmations
+        where package_id in (
+          select production_delivery_package_id
+          from production_delivery_packages
+          where case_id >= 990000
+        )
+        """);
+    jdbcTemplate.update(
+        """
+        delete from production_delivery_documents
+        where package_id in (
+          select production_delivery_package_id
+          from production_delivery_packages
+          where case_id >= 990000
+        )
+        """);
+    jdbcTemplate.update(
+        """
+        delete from production_customer_delivery_requirements
+        where package_id in (
+          select production_delivery_package_id
+          from production_delivery_packages
+          where case_id >= 990000
+        )
+        """);
+    jdbcTemplate.update(
+        """
+        delete from production_delivery_detail_items
+        where package_id in (
+          select production_delivery_package_id
+          from production_delivery_packages
+          where case_id >= 990000
+        )
+        """);
+    jdbcTemplate.update(
+        """
+        delete from production_delivery_overview_keys
+        where package_id in (
+          select production_delivery_package_id
+          from production_delivery_packages
+          where case_id >= 990000
+        )
+        """);
+    jdbcTemplate.update(
+        """
+        delete from production_delivery_plan_items
+        where delivery_plan_id in (
+          select production_delivery_plan_id
+          from production_delivery_plans
+          where package_id in (
+            select production_delivery_package_id
+            from production_delivery_packages
+            where case_id >= 990000
+          )
+        )
+        """);
+    jdbcTemplate.update(
+        """
+        delete from production_delivery_plans
+        where package_id in (
+          select production_delivery_package_id
+          from production_delivery_packages
+          where case_id >= 990000
+        )
+        """);
+    jdbcTemplate.update(
+        """
+        delete from production_delivery_addresses
+        where package_id in (
+          select production_delivery_package_id
+          from production_delivery_packages
+          where case_id >= 990000
+        )
+        """);
+    jdbcTemplate.update(
+        """
+        delete from production_sku_items
+        where package_id in (
+          select production_delivery_package_id
+          from production_delivery_packages
+          where case_id >= 990000
+        )
+        """);
+    jdbcTemplate.update(
+        """
+        delete from production_inspection_plans
+        where package_id in (
+          select production_delivery_package_id
+          from production_delivery_packages
+          where case_id >= 990000
+        )
+        """);
+    jdbcTemplate.update(
+        """
+        delete from production_routes
+        where package_id in (
+          select production_delivery_package_id
+          from production_delivery_packages
+          where case_id >= 990000
+        )
+        """);
+    jdbcTemplate.update(
+        """
+        delete from production_product_specifications
+        where package_id in (
+          select production_delivery_package_id
+          from production_delivery_packages
+          where case_id >= 990000
+        )
+        """);
+    jdbcTemplate.update("delete from production_delivery_packages where case_id >= 990000");
+    jdbcTemplate.update("delete from delivery_customer_orders where case_id >= 990000");
+    jdbcTemplate.update("delete from quote_final_estimates where case_id >= 990000");
+    jdbcTemplate.update("delete from production_proof_sample_feedback_items where case_id >= 990000");
+    jdbcTemplate.update("delete from production_proof_sample_stock_movements where case_id >= 990000");
+    jdbcTemplate.update("delete from production_proof_supplied_materials where case_id >= 990000");
+    jdbcTemplate.update("delete from production_proof_sample_shipments where case_id >= 990000");
+    jdbcTemplate.update("delete from production_proof_sample_production_results where case_id >= 990000");
+    jdbcTemplate.update("delete from production_proof_sample_items where case_id >= 990000");
+    jdbcTemplate.update("delete from production_proof_handoffs where case_id >= 990000");
+    jdbcTemplate.update("delete from production_proof_requests where case_id >= 990000");
+    jdbcTemplate.update("delete from production_artwork_data where case_id >= 990000");
+    jdbcTemplate.update("delete from core_cases where case_id >= 990000");
+  }
+
+  private void createTestSchema() {
+    jdbcTemplate.execute(
+        """
+        create table if not exists core_cases (
+          case_id bigint primary key,
+          case_no varchar(64),
+          customer_id bigint,
+          customer_name varchar(200),
+          status varchar(80),
+          product_name varchar(200),
+          product_category varchar(120),
+          style_count int,
+          updated_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists platform_customers (
+          customer_id bigint primary key,
+          customer_no varchar(64),
+          customer_name varchar(200),
+          contact_name varchar(120),
+          contact_department varchar(120),
+          postal_code varchar(20),
+          email varchar(200),
+          phone varchar(80),
+          address varchar(1000),
+          payment_terms varchar(200),
+          sales_owner varchar(120),
+          sales_customer_code varchar(64),
+          customer_short_name varchar(120),
+          delivery_destination_code varchar(64),
+          delivery_destination_short_name varchar(120),
+          payment_type varchar(40),
+          sales_person_code varchar(64),
+          status varchar(80),
+          remark varchar(1000)
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists platform_factories (
+          factory_id bigint primary key,
+          factory_code varchar(64),
+          factory_name varchar(200),
+          factory_type varchar(80),
+          sort_order int,
+          contact_name varchar(120),
+          postal_code varchar(40),
+          phone varchar(80),
+          email varchar(200),
+          address varchar(1000),
+          notification_method varchar(80),
+          fax_required boolean,
+          system_notification_supported boolean,
+          overseas_import_cost_required boolean,
+          status varchar(80)
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists core_case_status_history (
+          history_id bigint auto_increment primary key,
+          case_id bigint,
+          from_status varchar(80),
+          to_status varchar(80),
+          reason varchar(500),
+          related_document_type varchar(80),
+          related_document_id varchar(80),
+          remark varchar(500),
+          operated_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_status_history (
+          id bigint auto_increment primary key,
+          case_id bigint,
+          production_instruction_id bigint,
+          from_status varchar(80),
+          to_status varchar(80),
+          action varchar(120),
+          operator bigint,
+          operated_at timestamp default current_timestamp,
+          remark varchar(1000)
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists core_business_activities (
+          activity_id bigint auto_increment primary key,
+          case_id bigint,
+          actor_name varchar(120),
+          action_text varchar(500),
+          activity_type varchar(80),
+          color varchar(40),
+          created_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_artwork_data (
+          artwork_data_id bigint auto_increment primary key,
+          case_id bigint,
+          product_name varchar(200),
+          design_count int,
+          expected_quantity int,
+          artwork_data_url varchar(1000),
+          proof_color_notes varchar(1000),
+          proof_quantity_notes varchar(1000),
+          delivery_schedule_notes varchar(1000),
+          customer_comment varchar(1000),
+          registered_by bigint,
+          registered_at timestamp default current_timestamp,
+          created_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists quote_final_estimates (
+          final_estimate_id bigint auto_increment primary key,
+          case_id bigint,
+          final_quantity int,
+          unit_price decimal(18, 4),
+          subtotal_amount decimal(18, 2)
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists delivery_customer_orders (
+          customer_order_id bigint auto_increment primary key,
+          case_id bigint not null,
+          final_estimate_id bigint,
+          order_no varchar(120),
+          received_status varchar(80) not null,
+          received_date date,
+          received_by bigint,
+          customer_contact_name varchar(120),
+          amount_checked boolean default false,
+          quantity_checked boolean default false,
+          file_id bigint,
+          remark varchar(1000),
+          created_at timestamp default current_timestamp,
+          updated_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_proof_requests (
+          proof_request_id bigint auto_increment primary key,
+          case_id bigint,
+          artwork_data_id bigint,
+          management_no varchar(120),
+          request_date date,
+          requested_by bigint,
+          assignee_user_id bigint,
+          assignee_name varchar(120),
+          product_name varchar(200),
+          part_sizes_text varchar(1000),
+          design_count int,
+          planned_delivery_date date,
+          planned_quantity varchar(200),
+          direct_ship_flag boolean default false,
+          pattern_output_flag boolean default false,
+          machine_mode varchar(300),
+          color_setting_notes varchar(1000),
+          proof_arrival_desired_at varchar(200),
+          required_quantity varchar(300),
+          accessories_notes varchar(1000),
+          proof_spec_notes varchar(1000),
+          shipping_address_notes varchar(1000),
+          remark varchar(1000),
+          status varchar(80),
+          round_no int default 1,
+          previous_proof_id bigint,
+          parent_proof_no varchar(120),
+          reproof_reason_types varchar(500),
+          reproof_comment varchar(1000),
+          created_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_proof_handoffs (
+          proof_handoff_id bigint auto_increment primary key,
+          proof_request_id bigint,
+          case_id bigint,
+          prepress_status varchar(80),
+          factory_share_status varchar(80),
+          shared_at timestamp,
+          shared_by bigint,
+          assignee_name varchar(120),
+          sample_factory_type varchar(80),
+          sample_factory_id bigint,
+          production_factory_type varchar(80),
+          production_factory_id bigint,
+          factories_same_flag boolean default true,
+          factory_selection_note varchar(1000),
+          updated_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_proof_handoff_files (
+          proof_handoff_file_id bigint auto_increment primary key,
+          proof_handoff_id bigint,
+          file_role varchar(120),
+          file_name varchar(300),
+          owner_name varchar(120),
+          status varchar(80)
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_proof_receivings (
+          proof_receiving_id bigint auto_increment primary key,
+          proof_request_id bigint,
+          case_id bigint,
+          received_date date,
+          receiver_name varchar(120),
+          received_quantity int,
+          appearance_result varchar(120),
+          tracking_no varchar(160),
+          delivery_company varchar(160),
+          shipped_date date,
+          arrived_date date,
+          status varchar(80),
+          remark varchar(1000),
+          updated_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_proof_sorting_destinations (
+          sorting_id bigint auto_increment primary key,
+          proof_receiving_id bigint,
+          destination_name varchar(200),
+          quantity int,
+          delivery_method varchar(120),
+          status varchar(80)
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_sample_feedback (
+          sample_feedback_id bigint auto_increment primary key,
+          proof_receiving_id bigint,
+          proof_request_id bigint,
+          case_id bigint,
+          decision varchar(80),
+          reasons varchar(500),
+          comment varchar(1000),
+          registered_by bigint,
+          registered_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists business_files (
+          id bigint auto_increment primary key,
+          biz_type varchar(80),
+          biz_id varchar(120),
+          case_id bigint,
+          file_type varchar(120),
+          file_name varchar(300),
+          file_url varchar(1000),
+          file_size bigint,
+          mime_type varchar(120),
+          storage_provider varchar(80),
+          storage_key varchar(500),
+          uploaded_by bigint,
+          remark varchar(1000),
+          uploaded_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_proof_request_values (
+          value_id bigint auto_increment primary key,
+          proof_request_id bigint,
+          template_id bigint,
+          field_key varchar(120),
+          field_label varchar(200),
+          value_type varchar(60),
+          dropdown_category_key varchar(120),
+          value_text varchar(2000),
+          file_id bigint,
+          sort_order int,
+          updated_by bigint
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_proof_request_form_revisions (
+          revision_id bigint auto_increment primary key,
+          proof_request_id bigint,
+          template_id bigint,
+          before_fields_json clob,
+          after_fields_json clob,
+          edited_by bigint,
+          editor_name varchar(120),
+          editor_role varchar(80),
+          edited_at timestamp default current_timestamp,
+          remark varchar(1000)
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_proof_sample_items (
+          sample_item_id bigint auto_increment primary key,
+          proof_request_id bigint,
+          case_id bigint,
+          source_sample_item_id bigint,
+          item_name varchar(200),
+          customer_requirement varchar(1000),
+          customer_file_id bigint,
+          planned_quantity int,
+          status varchar(80),
+          sort_order int
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_proof_sample_production_results (
+          production_result_id bigint auto_increment primary key,
+          sample_item_id bigint,
+          proof_request_id bigint,
+          case_id bigint,
+          produced_quantity int,
+          discarded_quantity int,
+          remark varchar(1000),
+          produced_at date,
+          updated_by bigint,
+          updated_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_proof_sample_shipments (
+          shipment_id bigint auto_increment primary key,
+          proof_request_id bigint,
+          sample_item_id bigint,
+          case_id bigint,
+          destination_type varchar(40),
+          recipient_name varchar(200),
+          quantity int,
+          shipped_date date,
+          tracking_no varchar(160),
+          delivery_company varchar(160),
+          remark varchar(1000),
+          created_by bigint,
+          created_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_proof_sample_stock_movements (
+          movement_id bigint auto_increment primary key,
+          proof_request_id bigint,
+          sample_item_id bigint,
+          case_id bigint,
+          source_shipment_id bigint,
+          movement_type varchar(60),
+          destination_name varchar(200),
+          quantity int,
+          moved_date date,
+          operator_name varchar(160),
+          remark varchar(1000),
+          created_by bigint,
+          created_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_proof_sample_feedback_items (
+          feedback_item_id bigint auto_increment primary key,
+          proof_request_id bigint,
+          sample_item_id bigint,
+          case_id bigint,
+          decision varchar(40),
+          reason varchar(500),
+          comment varchar(1000),
+          registered_by bigint,
+          registered_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_proof_supplied_materials (
+          supplied_material_id bigint auto_increment primary key,
+          proof_request_id bigint,
+          case_id bigint,
+          material_name varchar(200),
+          quantity int,
+          planned_from_date date,
+          planned_to_date date,
+          detail_text varchar(1000),
+          checked_flag boolean default false,
+          sort_order int,
+          created_by bigint,
+          updated_by bigint,
+          updated_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_proof_assets (
+          proof_asset_id bigint auto_increment primary key,
+          case_id bigint,
+          proof_request_id bigint,
+          version_no int,
+          proof_pdf_url varchar(1000),
+          proof_data_url varchar(1000),
+          remark varchar(1000),
+          status varchar(80),
+          confirmation_token varchar(128),
+          uploaded_by bigint,
+          uploaded_at timestamp default current_timestamp,
+          created_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_proof_confirmations (
+          confirmation_token varchar(128) primary key,
+          proof_asset_id bigint,
+          proof_request_id bigint,
+          case_id bigint,
+          decision varchar(80),
+          comment varchar(1000),
+          responded_at timestamp,
+          created_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_delivery_packages (
+          production_delivery_package_id bigint auto_increment primary key,
+          case_id bigint not null,
+          source_proof_request_id bigint,
+          package_status varchar(80) not null default 'DRAFT',
+          production_note varchar(1000),
+          delivery_note varchar(1000),
+          delivery_address_text varchar(2000),
+          release_type varchar(40) default 'NEW',
+          contact_filled_date date,
+          manufacturing_owner varchar(200),
+          color_print_instruction varchar(4000),
+          contact_remark varchar(4000),
+          bundle_count int,
+          carton_inner_count int,
+          delivery_note_type varchar(40) default 'TEMPORARY',
+          custom_carton_label_required boolean default false,
+          packing_instruction varchar(2000),
+          type_detail_text varchar(4000),
+          active_marker varchar(20) not null default 'CURRENT',
+          created_by bigint,
+          created_at timestamp default current_timestamp,
+          updated_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_delivery_addresses (
+          production_delivery_address_id bigint auto_increment primary key,
+          package_id bigint not null,
+          address_type varchar(80),
+          recipient_company varchar(200),
+          recipient_department varchar(200),
+          recipient_name varchar(200),
+          postal_code varchar(40),
+          address varchar(1000),
+          phone varchar(80),
+          delivery_start_date date,
+          delivery_end_date date,
+          delivery_quantity int,
+          source_stock_movement_id bigint,
+          desired_delivery_date date,
+          remark varchar(1000),
+          created_at timestamp default current_timestamp,
+          updated_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_delivery_document_confirmations (
+          delivery_document_confirmation_id bigint auto_increment primary key,
+          package_id bigint not null,
+          document_key varchar(240) not null,
+          document_kind varchar(40) not null,
+          delivery_address_id bigint,
+          document_title varchar(200),
+          delivery_date date,
+          confirmed_at timestamp not null default current_timestamp,
+          confirmed_by bigint,
+          status varchar(40) not null default 'CONFIRMED',
+          created_at timestamp not null default current_timestamp,
+          updated_at timestamp not null default current_timestamp,
+          unique(package_id, document_key)
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_delivery_plans (
+          production_delivery_plan_id bigint auto_increment primary key,
+          package_id bigint not null,
+          delivery_type varchar(80),
+          delivery_address_id bigint,
+          desired_delivery_date date,
+          planned_ship_date date,
+          planned_arrival_date date,
+          inspection_override_enabled boolean default false,
+          inspection_type varchar(120),
+          inspection_site varchar(200),
+          status varchar(80),
+          remark varchar(1000),
+          created_at timestamp default current_timestamp,
+          updated_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_delivery_plan_items (
+          production_delivery_plan_item_id bigint auto_increment primary key,
+          delivery_plan_id bigint not null,
+          sku_item_id bigint not null,
+          quantity int,
+          carton_count int,
+          carton_no_from int,
+          carton_no_to int,
+          label_required boolean default true,
+          over_quantity_confirmed boolean default false,
+          over_quantity_reason varchar(1000),
+          remark varchar(1000),
+          created_at timestamp default current_timestamp,
+          updated_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_delivery_overview_keys (
+          delivery_overview_key_id bigint auto_increment primary key,
+          package_id bigint not null,
+          key_label varchar(120),
+          key_value varchar(500),
+          sort_order int default 0,
+          created_at timestamp default current_timestamp,
+          updated_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_delivery_detail_items (
+          delivery_detail_item_id bigint auto_increment primary key,
+          package_id bigint not null,
+          goods_type varchar(120),
+          self_department varchar(200),
+          destination_address varchar(1000),
+          quantity int,
+          purpose varchar(500),
+          remark varchar(1000),
+          sort_order int default 0,
+          created_at timestamp default current_timestamp,
+          updated_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_customer_delivery_requirements (
+          customer_delivery_requirement_id bigint auto_increment primary key,
+          package_id bigint not null,
+          requirement_type varchar(120),
+          title varchar(200),
+          description varchar(2000),
+          sort_order int default 0,
+          created_at timestamp default current_timestamp,
+          updated_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_package_supplied_materials (
+          production_package_supplied_material_id bigint auto_increment primary key,
+          package_id bigint not null,
+          source_supplied_material_id bigint not null,
+          formal_required_quantity int,
+          remark varchar(1000),
+          created_at timestamp default current_timestamp,
+          updated_at timestamp default current_timestamp,
+          unique(package_id, source_supplied_material_id)
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_delivery_documents (
+          production_delivery_document_id bigint auto_increment primary key,
+          package_id bigint not null,
+          document_type varchar(80),
+          delivery_plan_id bigint,
+          file_id bigint,
+          generated_at timestamp,
+          generated_by bigint,
+          version_no int default 1,
+          status varchar(80),
+          created_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_product_specifications (
+          production_product_specification_id bigint auto_increment primary key,
+          package_id bigint not null,
+          source_quote_version_id bigint,
+          source_proof_request_id bigint,
+          product_type varchar(120),
+          pattern_count int,
+          size_spec varchar(500),
+          material varchar(500),
+          print_method varchar(500),
+          packing_method varchar(500),
+          supplied_materials varchar(1000),
+          manufacturing_notes varchar(1000),
+          final_spec_note varchar(1000),
+          created_at timestamp default current_timestamp,
+          updated_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_sku_items (
+          production_sku_item_id bigint auto_increment primary key,
+          package_id bigint not null,
+          source_sample_item_id bigint,
+          source_feedback_item_id bigint,
+          source_design_file_id bigint,
+          sort_order int not null default 0,
+          sku_code varchar(120),
+          jan_code varchar(120),
+          character_name varchar(200),
+          pattern_name varchar(200),
+          product_name varchar(200),
+          mass_production_quantity int,
+          sample_tcp_quantity int,
+          sample_movic_quantity int,
+          sample_licensor_quantity int,
+          extra_quantity int,
+          proof_sample_attempt_count int,
+          proof_produced_quantity int,
+          manufacturing_total_quantity int,
+          manufacturing_total_override_reason varchar(1000),
+          carton_packing_quantity int,
+          carton_label_name varchar(200),
+          is_added_after_proof boolean not null default false,
+          added_reason varchar(1000),
+          excluded_from_production boolean not null default false,
+          excluded_reason varchar(1000),
+          remark varchar(1000),
+          created_at timestamp default current_timestamp,
+          updated_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_routes (
+          production_route_id bigint auto_increment primary key,
+          package_id bigint not null,
+          production_route_type varchar(80),
+          factory_id bigint,
+          factory_name varchar(200),
+          production_responsibility_type varchar(80),
+          shipment_destination_type varchar(80),
+          quotation_required boolean not null default false,
+          invoice_required boolean not null default false,
+          import_export_fee_required boolean not null default false,
+          material_supply_required boolean not null default false,
+          assembly_required boolean not null default false,
+          production_note varchar(1000),
+          created_at timestamp default current_timestamp,
+          updated_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_inspection_plans (
+          production_inspection_plan_id bigint auto_increment primary key,
+          package_id bigint not null,
+          inspection_required boolean not null default false,
+          inspection_type varchar(120),
+          inspection_site varchar(200),
+          planned_inspection_date date,
+          inspection_note varchar(1000),
+          created_at timestamp default current_timestamp,
+          updated_at timestamp default current_timestamp
+        )
+        """);
+  }
 
   @Test
   void healthAndOpenApiAreAvailable() throws Exception {
@@ -171,9 +1018,736 @@ class TcpProductionApiApplicationTests {
         .andExpect(jsonPath("$.decision", is("APPROVED")))
         .andExpect(jsonPath("$.comment", is("校了")));
   }
+
+  @Test
+  void rejectsInvalidQuantitiesForSampleStockAndShipments() throws Exception {
+    ProofSeed receivingSeed = seedProof("PROOF_SAMPLE_RECEIVING");
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proofs/{proofNo}/sample-stock-movements", receivingSeed.proofNo())
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "sampleItemId": %d,
+                      "movementType": "SALES_EFFECTIVE_RECEIVE",
+                      "destinationName": "営業",
+                      "quantity": 0
+                    }
+                    """
+                        .formatted(receivingSeed.sampleItemId())))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code", is("INVALID_QUANTITY")));
+
+    ProofSeed factorySeed = seedProof("PROOF_SAMPLE_IN_PROGRESS");
+    mockMvc
+        .perform(
+            post("/api/production/v1/proofs/{proofNo}/sample-shipments", factorySeed.proofNo())
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "sampleItemId": %d,
+                      "destinationType": "SALES",
+                      "recipientName": "営業",
+                      "quantity": 0
+                    }
+                    """
+                        .formatted(factorySeed.sampleItemId())))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code", is("INVALID_QUANTITY")));
+  }
+
+  @Test
+  void allowsEffectiveReceiveAboveFactorySalesShipmentAndRejectsOverDistribution() throws Exception {
+    ProofSeed seed = seedProof("PROOF_SAMPLE_RECEIVING");
+    insertShipment(seed, "SALES", 1);
+    insertShipment(seed, "CUSTOMER", 99);
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proofs/{proofNo}/sample-stock-movements", seed.proofNo())
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "sampleItemId": %d,
+                      "movementType": "SALES_EFFECTIVE_RECEIVE",
+                      "destinationName": "営業",
+                      "quantity": 5
+                    }
+                    """
+                        .formatted(seed.sampleItemId())))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.sampleStockMovements[0].movementType", is("SALES_EFFECTIVE_RECEIVE")));
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proofs/{proofNo}/sample-stock-movements", seed.proofNo())
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "sampleItemId": %d,
+                      "movementType": "CUSTOMER_SEND",
+                      "destinationName": "Customer",
+                      "quantity": 6
+                    }
+                    """
+                        .formatted(seed.sampleItemId())))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code", is("SAMPLE_STOCK_NOT_ENOUGH")));
+  }
+
+  @Test
+  void rejectsHistoryRoundWrites() throws Exception {
+    ProofSeed firstRound = seedProof("PROOF_SAMPLE_RECEIVING");
+    insertProofRound(firstRound.caseId(), firstRound.artworkDataId(), "PROOF_REQUEST_CREATED", 2, firstRound.proofId(), firstRound.proofNo());
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proofs/{proofNo}/sample-stock-movements", firstRound.proofNo())
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "sampleItemId": %d,
+                      "movementType": "SALES_EFFECTIVE_RECEIVE",
+                      "destinationName": "営業",
+                      "quantity": 1
+                    }
+                    """
+                        .formatted(firstRound.sampleItemId())))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code", is("PROOF_ROUND_READONLY")));
+  }
+
+  @Test
+  void rejectsRemakeFeedbackWithoutReason() throws Exception {
+    ProofSeed seed = seedProof("PROOF_SAMPLE_RECEIVING");
+
+    mockMvc
+        .perform(
+            put("/api/production/v1/proofs/{proofNo}/sample-feedback", seed.proofNo())
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "items": [
+                        { "sampleItemId": %d, "decision": "REMAKE" }
+                      ]
+                    }
+                    """
+                        .formatted(seed.sampleItemId())))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code", is("REMAKE_REASON_REQUIRED")));
+  }
+
+  @Test
+  void completesFactoryOnlyAfterEverySampleIsProducedAndShipped() throws Exception {
+    ProofSeed seed = seedProof("PROOF_SAMPLE_IN_PROGRESS");
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proofs/{proofNo}/factory-complete", seed.proofNo())
+                .header("Authorization", bearerToken()))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code", is("FACTORY_COMPLETION_NOT_READY")));
+
+    insertProductionResult(seed, 5, 1);
+    insertShipment(seed, "SALES", 5);
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proofs/{proofNo}/factory-complete", seed.proofNo())
+                .header("Authorization", bearerToken()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.main.status", is("PROOF_SAMPLE_RECEIVING")));
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proofs/{proofNo}/sample-shipments", seed.proofNo())
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "sampleItemId": %d,
+                      "destinationType": "SALES",
+                      "recipientName": "営業",
+                      "quantity": 1
+                    }
+                    """
+                        .formatted(seed.sampleItemId())))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code", is("INVALID_PROOF_STATUS")));
+  }
+
+  @Test
+  void rejectsReproofWithoutRemakeItemsAndDuplicateReproof() throws Exception {
+    ProofSeed noRemake = seedProof("REPROOF_REQUIRED");
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proofs/{proofNo}/reproof", noRemake.proofNo())
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content("{\"reasonTypes\":[\"色\"]}"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code", is("NO_REMAKE_SAMPLE_ITEMS")));
+
+    ProofSeed duplicate = seedProof("REPROOF_REQUIRED");
+    insertFeedback(duplicate, "REMAKE", "色");
+    insertProofRound(duplicate.caseId(), duplicate.artworkDataId(), "PROOF_REQUEST_CREATED", 2, duplicate.proofId(), duplicate.proofNo());
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proofs/{proofNo}/reproof", duplicate.proofNo())
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content("{\"reasonTypes\":[\"色\"]}"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code", is("REPROOF_ALREADY_EXISTS")));
+  }
+
+  @Test
+  void createsReproofWithOnlyRemakeSampleItems() throws Exception {
+    ProofSeed seed = seedProof("REPROOF_REQUIRED");
+    long okSampleItemId = insertSampleItem(seed.proofId(), seed.caseId(), "OK样式");
+    insertFeedback(seed, "REMAKE", "色");
+    insertFeedback(new ProofSeed(seed.caseId(), seed.artworkDataId(), seed.proofId(), seed.proofNo(), okSampleItemId), "OK", null);
+    insertSuppliedMaterial(seed);
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proofs/{proofNo}/reproof", seed.proofNo())
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content("{\"reasonTypes\":[\"色\"],\"copyFiles\":true}"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.proof.sampleItems.length()", is(1)))
+        .andExpect(jsonPath("$.proof.sampleItems[0].itemName", is("样式A")))
+        .andExpect(jsonPath("$.proof.handoff.factoryShareStatus", is("未共有")))
+        .andExpect(jsonPath("$.proof.handoff.sampleFactoryType", is("自社工場")))
+        .andExpect(jsonPath("$.proof.handoff.sampleFactoryId", is(101)))
+        .andExpect(jsonPath("$.proof.handoff.productionFactoryType", is("外包工場")))
+        .andExpect(jsonPath("$.proof.handoff.productionFactoryId", is(202)))
+        .andExpect(jsonPath("$.proof.handoff.factoriesSame", is(false)))
+        .andExpect(jsonPath("$.proof.handoff.factorySelectionNote", is("初回と同じ工場選択を再校正へ引き継ぐ")))
+        .andExpect(jsonPath("$.proof.suppliedMaterials.length()", is(1)))
+        .andExpect(jsonPath("$.proof.suppliedMaterials[0].materialName", is("支給アクリル板")))
+        .andExpect(jsonPath("$.proof.suppliedMaterials[0].quantity", is(12)))
+        .andExpect(jsonPath("$.proof.suppliedMaterials[0].plannedFromDate", is("2026-05-10")))
+        .andExpect(jsonPath("$.proof.suppliedMaterials[0].plannedToDate", is("2026-05-18")))
+        .andExpect(jsonPath("$.proof.suppliedMaterials[0].detailText", is("第一轮工厂登记的支給資材")))
+        .andExpect(jsonPath("$.proof.suppliedMaterials[0].checked", is(true)));
+  }
+
+  @Test
+  void productionContactAggregatesAndSavesProofSuppliedMaterials() throws Exception {
+    ProofSeed seed = seedProof("WAITING_PRODUCTION_ORDER");
+    insertProductionResult(seed, 20, 0);
+    insertFeedback(seed, "OK", null);
+    jdbcTemplate.update(
+        "update production_proof_sample_items set customer_file_id = ? where sample_item_id = ?",
+        12345L,
+        seed.sampleItemId());
+    jdbcTemplate.update(
+        """
+        insert into production_proof_sample_stock_movements
+          (proof_request_id, sample_item_id, case_id, movement_type, destination_name, quantity)
+        values
+          (?, ?, ?, 'INTERNAL_DISTRIBUTION', 'SALES', 2),
+          (?, ?, ?, 'INTERNAL_DISTRIBUTION', 'ARCHIVE', 3),
+          (?, ?, ?, 'CUSTOMER_SEND', 'Customer', 15)
+        """,
+        seed.proofId(),
+        seed.sampleItemId(),
+        seed.caseId(),
+        seed.proofId(),
+        seed.sampleItemId(),
+        seed.caseId(),
+        seed.proofId(),
+        seed.sampleItemId(),
+        seed.caseId());
+    insertSuppliedMaterial(seed.proofId(), seed.caseId(), 12, "A-共通詳細");
+    insertSuppliedMaterial(seed.proofId(), seed.caseId(), 3, "B-別詳細");
+    long secondProofId =
+        insertProofRound(seed.caseId(), seed.artworkDataId(), "PROOF_APPROVED", 2, seed.proofId(), seed.proofNo());
+    insertSuppliedMaterial(
+        secondProofId,
+        seed.caseId(),
+        7,
+        "A-共通詳細");
+    insertSuppliedMaterial(
+        secondProofId,
+        seed.caseId(),
+        4,
+        "B-別詳細");
+    long customerId = IDS.incrementAndGet();
+    long factoryId = IDS.incrementAndGet();
+    jdbcTemplate.update(
+        """
+        insert into platform_customers
+          (customer_id, customer_no, customer_name, contact_name, contact_department,
+           postal_code, phone, address, delivery_destination_short_name, status)
+        values (?, ?, 'Test Customer', '山田 太郎', '物流部',
+                '101-0001', '03-0000-0000', '東京都千代田区1-1-1',
+                'Test Customer 納品先', 'ACTIVE')
+        """,
+        customerId,
+        "C-TEST-" + customerId);
+    jdbcTemplate.update("update core_cases set customer_id = ? where case_id = ?", customerId, seed.caseId());
+    jdbcTemplate.update(
+        """
+        insert into platform_factories
+          (factory_id, factory_code, factory_name, factory_type, status)
+        values (?, ?, '量产工厂', 'OUTSOURCED_FACTORY', 'ACTIVE')
+        """,
+        factoryId,
+        "F-TEST-" + factoryId);
+    jdbcTemplate.update(
+        """
+        update production_proof_handoffs
+        set production_factory_id = ?
+        where proof_request_id = ?
+        """,
+        factoryId,
+        seed.proofId());
+    long packageId = IDS.incrementAndGet();
+    jdbcTemplate.update(
+        """
+        insert into production_delivery_packages
+          (production_delivery_package_id, case_id, source_proof_request_id, package_status)
+        values (?, ?, ?, 'WAITING_PRODUCTION_ORDER')
+        """,
+        packageId,
+        seed.caseId(),
+        seed.proofId());
+    long suppliedMaterialId =
+        jdbcTemplate.queryForObject(
+            """
+            select supplied_material_id
+            from production_proof_supplied_materials
+            where proof_request_id = ?
+              and detail_text = 'A-共通詳細'
+            """,
+            Long.class,
+            seed.proofId());
+
+    mockMvc
+        .perform(
+            get("/api/production/v1/production-delivery-packages/by-case/{caseId}", seed.caseId())
+                .header("Authorization", bearerToken()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.contactFilledDate", is(LocalDate.now().toString())))
+        .andExpect(jsonPath("$.manufacturingOwner", is("量产工厂")))
+        .andExpect(jsonPath("$.route.factoryId", is((int) factoryId)))
+        .andExpect(jsonPath("$.route.factoryName", is("量产工厂")))
+        .andExpect(jsonPath("$.addresses.length()", is(4)))
+        .andExpect(jsonPath("$.addresses[0].recipientCompany", is("Test Customer 納品先")))
+        .andExpect(jsonPath("$.addresses[0].recipientDepartment", is("物流部")))
+        .andExpect(jsonPath("$.addresses[0].recipientName", is("山田 太郎")))
+        .andExpect(jsonPath("$.addresses[0].postalCode", is("101-0001")))
+        .andExpect(jsonPath("$.addresses[0].address", is("東京都千代田区1-1-1")))
+        .andExpect(jsonPath("$.addresses[0].phone", is("03-0000-0000")))
+        .andExpect(jsonPath("$.addresses[0].deliveryStartDate", is(LocalDate.now().toString())))
+        .andExpect(jsonPath("$.addresses[0].deliveryEndDate", is(LocalDate.now().toString())))
+        .andExpect(jsonPath("$.addresses[0].desiredDeliveryDate", is(LocalDate.now().toString())))
+        .andExpect(jsonPath("$.addresses[1].addressType", is("INTERNAL_SAMPLE")))
+        .andExpect(jsonPath("$.addresses[1].recipientCompany", is("SALES")))
+        .andExpect(jsonPath("$.addresses[1].deliveryQuantity", is(2)))
+        .andExpect(jsonPath("$.addresses[2].recipientCompany", is("ARCHIVE")))
+        .andExpect(jsonPath("$.addresses[2].deliveryQuantity", is(3)))
+        .andExpect(jsonPath("$.addresses[3].addressType", is("CUSTOMER_SAMPLE")))
+        .andExpect(jsonPath("$.addresses[3].recipientCompany", is("Customer")))
+        .andExpect(jsonPath("$.addresses[3].deliveryQuantity", is(15)))
+        .andExpect(
+            jsonPath(
+                "$.deliveryAddressText",
+                is("Test Customer 納品先\n物流部 山田 太郎\n〒101-0001\n東京都千代田区1-1-1\nTEL 03-0000-0000")))
+        .andExpect(jsonPath("$.skuItems.length()", is(1)))
+        .andExpect(jsonPath("$.skuItems[0].patternName", is("样式A")))
+        .andExpect(jsonPath("$.skuItems[0].sourceFeedbackItemId", not(nullValue())))
+        .andExpect(jsonPath("$.skuItems[0].sourceDesignFileId", is(12345)))
+        .andExpect(jsonPath("$.skuItems[0].proofSampleAttemptCount", is(1)))
+        .andExpect(jsonPath("$.skuItems[0].proofProducedQuantity", is(20)))
+        .andExpect(jsonPath("$.skuItems[0].proofInternalDistributionQuantity", is(5)))
+        .andExpect(jsonPath("$.skuItems[0].proofCustomerSendQuantity", is(15)))
+        .andExpect(jsonPath("$.skuItems[0].sampleTcpQuantity", is(5)))
+        .andExpect(jsonPath("$.skuItems[0].sampleLicensorQuantity", is(15)))
+        .andExpect(jsonPath("$.skuItems[0].manufacturingTotalQuantity", is(20)))
+        .andExpect(jsonPath("$.suppliedMaterials.length()", is(2)))
+        .andExpect(jsonPath("$.suppliedMaterials[0].materialName", is("支給アクリル板")))
+        .andExpect(jsonPath("$.suppliedMaterials[0].detailText", is("A-共通詳細")))
+        .andExpect(jsonPath("$.suppliedMaterials[0].proofRoundCount", is(2)))
+        .andExpect(jsonPath("$.suppliedMaterials[0].consumedQuantity", is(19)))
+        .andExpect(jsonPath("$.suppliedMaterials[0].formalRequiredQuantity", nullValue()))
+        .andExpect(jsonPath("$.suppliedMaterials[0].totalQuantity", is(19)))
+        .andExpect(jsonPath("$.suppliedMaterials[1].materialName", is("支給アクリル板")))
+        .andExpect(jsonPath("$.suppliedMaterials[1].detailText", is("B-別詳細")))
+        .andExpect(jsonPath("$.suppliedMaterials[1].proofRoundCount", is(2)))
+        .andExpect(jsonPath("$.suppliedMaterials[1].consumedQuantity", is(7)))
+        .andExpect(jsonPath("$.suppliedMaterials[1].totalQuantity", is(7)));
+
+    long massAddressId =
+        jdbcTemplate.queryForObject(
+            """
+            select production_delivery_address_id
+            from production_delivery_addresses
+            where package_id = ?
+              and address_type = 'MASS_PRODUCTION'
+            """,
+            Long.class,
+            packageId);
+    mockMvc
+        .perform(
+            post(
+                    "/api/production/v1/production-delivery-packages/{packageId}/delivery-document-confirmations",
+                    packageId)
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "documentKey": "mass",
+                      "documentKind": "mass",
+                      "deliveryAddressId": %d,
+                      "documentTitle": "量产交货单",
+                      "deliveryDate": "%s"
+                    }
+                    """
+                        .formatted(massAddressId, LocalDate.now())))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.deliveryDocumentConfirmations.length()", is(1)))
+        .andExpect(jsonPath("$.deliveryDocumentConfirmations[0].documentKey", is("mass")))
+        .andExpect(jsonPath("$.deliveryDocumentConfirmations[0].documentKind", is("mass")))
+        .andExpect(jsonPath("$.deliveryDocumentConfirmations[0].deliveryAddressId", is((int) massAddressId)))
+        .andExpect(jsonPath("$.deliveryDocumentConfirmations[0].confirmedAt", not(nullValue())));
+
+    mockMvc
+        .perform(
+            put("/api/production/v1/production-delivery-packages/{packageId}/supplied-materials", packageId)
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "items": [
+                        {
+                          "sourceSuppliedMaterialId": %d,
+                          "formalRequiredQuantity": 88,
+                          "remark": "正式生产补充分"
+                        }
+                      ]
+                    }
+                    """
+                        .formatted(suppliedMaterialId)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.suppliedMaterials.length()", is(2)))
+        .andExpect(jsonPath("$.suppliedMaterials[0].detailText", is("A-共通詳細")))
+        .andExpect(jsonPath("$.suppliedMaterials[0].proofRoundCount", is(2)))
+        .andExpect(jsonPath("$.suppliedMaterials[0].consumedQuantity", is(19)))
+        .andExpect(jsonPath("$.suppliedMaterials[0].formalRequiredQuantity", is(88)))
+        .andExpect(jsonPath("$.suppliedMaterials[0].totalQuantity", is(107)))
+        .andExpect(jsonPath("$.suppliedMaterials[0].remark", is("正式生产补充分")))
+        .andExpect(jsonPath("$.suppliedMaterials[1].detailText", is("B-別詳細")))
+        .andExpect(jsonPath("$.suppliedMaterials[1].formalRequiredQuantity", nullValue()))
+        .andExpect(jsonPath("$.suppliedMaterials[1].totalQuantity", is(7)));
+  }
+
+  @Test
+  void productionContactAggregatesSkuItemsByOriginalReproofStyleChain() throws Exception {
+    ProofSeed seed = seedProof("PROOF_APPROVED");
+    long okFirstRoundSampleItemId = insertSampleItem(seed.proofId(), seed.caseId(), "样式B");
+    insertProductionResult(seed, 20, 0);
+    ProofSeed okFirstRoundSeed =
+        new ProofSeed(seed.caseId(), seed.artworkDataId(), seed.proofId(), seed.proofNo(), okFirstRoundSampleItemId);
+    insertProductionResult(okFirstRoundSeed, 20, 0);
+    insertFeedback(okFirstRoundSeed, "OK", null);
+    jdbcTemplate.update(
+        """
+        insert into production_proof_sample_stock_movements
+          (proof_request_id, sample_item_id, case_id, movement_type, destination_name, quantity)
+        values
+          (?, ?, ?, 'INTERNAL_DISTRIBUTION', 'ARCHIVE', 4),
+          (?, ?, ?, 'CUSTOMER_SEND', 'Customer', 16)
+        """,
+        seed.proofId(),
+        seed.sampleItemId(),
+        seed.caseId(),
+        seed.proofId(),
+        seed.sampleItemId(),
+        seed.caseId());
+    jdbcTemplate.update(
+        """
+        insert into production_proof_sample_stock_movements
+          (proof_request_id, sample_item_id, case_id, movement_type, destination_name, quantity)
+        values
+          (?, ?, ?, 'INTERNAL_DISTRIBUTION', 'ARCHIVE', 2),
+          (?, ?, ?, 'CUSTOMER_SEND', 'Customer', 18)
+        """,
+        seed.proofId(),
+        okFirstRoundSampleItemId,
+        seed.caseId(),
+        seed.proofId(),
+        okFirstRoundSampleItemId,
+        seed.caseId());
+    long reproofId = IDS.incrementAndGet();
+    long reproofSampleItemId = IDS.incrementAndGet();
+    jdbcTemplate.update(
+        """
+        insert into production_proof_requests
+          (proof_request_id, case_id, artwork_data_id, management_no, product_name, status, round_no, previous_proof_id)
+        values (?, ?, ?, ?, 'Test Product', 'PROOF_APPROVED', 2, ?)
+        """,
+        reproofId,
+        seed.caseId(),
+        seed.artworkDataId(),
+        seed.proofNo() + "-R2",
+        seed.proofId());
+    jdbcTemplate.update(
+        """
+        insert into production_proof_sample_items
+          (sample_item_id, proof_request_id, case_id, source_sample_item_id, item_name,
+           customer_requirement, customer_file_id, planned_quantity, status, sort_order)
+        values (?, ?, ?, ?, '样式A 再版改名', '客户需求', 22222, 5, 'PLANNED', 10)
+        """,
+        reproofSampleItemId,
+        reproofId,
+        seed.caseId(),
+        seed.sampleItemId());
+    jdbcTemplate.update(
+        """
+        insert into production_proof_sample_production_results
+          (sample_item_id, proof_request_id, case_id, produced_quantity, discarded_quantity)
+        values (?, ?, ?, 20, 0)
+        """,
+        reproofSampleItemId,
+        reproofId,
+        seed.caseId());
+    jdbcTemplate.update(
+        """
+        insert into production_proof_sample_stock_movements
+          (proof_request_id, sample_item_id, case_id, movement_type, destination_name, quantity)
+        values
+          (?, ?, ?, 'INTERNAL_DISTRIBUTION', 'SALES', 4),
+          (?, ?, ?, 'CUSTOMER_SEND', 'Customer', 16)
+        """,
+        reproofId,
+        reproofSampleItemId,
+        seed.caseId(),
+        reproofId,
+        reproofSampleItemId,
+        seed.caseId());
+    jdbcTemplate.update(
+        """
+        insert into production_proof_sample_feedback_items
+          (proof_request_id, sample_item_id, case_id, decision, reason)
+        values (?, ?, ?, 'OK', null)
+        """,
+        reproofId,
+        reproofSampleItemId,
+        seed.caseId());
+    long packageId = IDS.incrementAndGet();
+    jdbcTemplate.update(
+        """
+        insert into production_delivery_packages
+          (production_delivery_package_id, case_id, source_proof_request_id, package_status)
+        values (?, ?, ?, 'WAITING_PRODUCTION_ORDER')
+        """,
+        packageId,
+        seed.caseId(),
+        reproofId);
+
+    mockMvc
+        .perform(
+            get("/api/production/v1/production-delivery-packages/by-case/{caseId}", seed.caseId())
+                .header("Authorization", bearerToken()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.skuItems.length()", is(2)))
+        .andExpect(jsonPath("$.skuItems[*].patternName", hasItems("样式A", "样式B")))
+        .andExpect(jsonPath("$.skuItems[0].patternName", is("样式B")))
+        .andExpect(jsonPath("$.skuItems[0].proofSampleAttemptCount", is(1)))
+        .andExpect(jsonPath("$.skuItems[0].proofProducedQuantity", is(20)))
+        .andExpect(jsonPath("$.skuItems[0].proofInternalDistributionQuantity", is(2)))
+        .andExpect(jsonPath("$.skuItems[0].proofCustomerSendQuantity", is(18)))
+        .andExpect(jsonPath("$.skuItems[0].manufacturingTotalQuantity", is(20)))
+        .andExpect(jsonPath("$.skuItems[1].patternName", is("样式A")))
+        .andExpect(jsonPath("$.skuItems[1].sourceDesignFileId", is(22222)))
+        .andExpect(jsonPath("$.skuItems[1].proofSampleAttemptCount", is(2)))
+        .andExpect(jsonPath("$.skuItems[1].proofProducedQuantity", is(40)))
+        .andExpect(jsonPath("$.skuItems[1].proofInternalDistributionQuantity", is(8)))
+        .andExpect(jsonPath("$.skuItems[1].proofCustomerSendQuantity", is(32)))
+        .andExpect(jsonPath("$.skuItems[1].manufacturingTotalQuantity", is(40)));
+  }
+
   private String bearerToken() {
     return "Bearer "
         + jwtService.issue(
             new CurrentUser(1L, "test-admin", "Test Admin", "ADMIN", "ADMIN", "OEM", null));
   }
+
+  private ProofSeed seedProof(String status) {
+    long caseId = IDS.incrementAndGet();
+    long artworkId = IDS.incrementAndGet();
+    long proofId = IDS.incrementAndGet();
+    String proofNo = "PR-TEST-" + proofId;
+    jdbcTemplate.update(
+        """
+        insert into core_cases (case_id, case_no, customer_name, status, product_name)
+        values (?, ?, 'Test Customer', ?, 'Test Product')
+        """,
+        caseId,
+        "QF-TEST-" + caseId,
+        status);
+    jdbcTemplate.update(
+        """
+        insert into production_artwork_data
+          (artwork_data_id, case_id, product_name, artwork_data_url)
+        values (?, ?, 'Test Product', 'smb://test/artwork')
+        """,
+        artworkId,
+        caseId);
+    jdbcTemplate.update(
+        """
+        insert into production_proof_requests
+          (proof_request_id, case_id, artwork_data_id, management_no, product_name, status, round_no)
+        values (?, ?, ?, ?, 'Test Product', ?, 1)
+        """,
+        proofId,
+        caseId,
+        artworkId,
+        proofNo,
+        status);
+    jdbcTemplate.update(
+        """
+        insert into production_proof_handoffs
+          (proof_request_id, case_id, prepress_status, factory_share_status, assignee_name,
+           sample_factory_type, sample_factory_id, production_factory_type, production_factory_id,
+           factories_same_flag, factory_selection_note)
+        values (?, ?, '制版依頼済み', '工場共有済み', 'Factory',
+                '自社工場', 101, '外包工場', 202, false, '初回と同じ工場選択を再校正へ引き継ぐ')
+        """,
+        proofId,
+        caseId);
+    long sampleItemId = insertSampleItem(proofId, caseId, "样式A");
+    return new ProofSeed(caseId, artworkId, proofId, proofNo, sampleItemId);
+  }
+
+  private long insertSampleItem(long proofId, long caseId, String itemName) {
+    long sampleItemId = IDS.incrementAndGet();
+    jdbcTemplate.update(
+        """
+        insert into production_proof_sample_items
+          (sample_item_id, proof_request_id, case_id, item_name, customer_requirement, planned_quantity, status, sort_order)
+        values (?, ?, ?, ?, '客户需求', 5, 'PLANNED', ?)
+        """,
+        sampleItemId,
+        proofId,
+        caseId,
+        itemName,
+        (int) (sampleItemId % 1000));
+    return sampleItemId;
+  }
+
+  private void insertShipment(ProofSeed seed, String destinationType, int quantity) {
+    jdbcTemplate.update(
+        """
+        insert into production_proof_sample_shipments
+          (proof_request_id, sample_item_id, case_id, destination_type, recipient_name, quantity)
+        values (?, ?, ?, ?, ?, ?)
+        """,
+        seed.proofId(),
+        seed.sampleItemId(),
+        seed.caseId(),
+        destinationType,
+        destinationType,
+        quantity);
+  }
+
+  private void insertProductionResult(ProofSeed seed, int producedQuantity, int discardedQuantity) {
+    jdbcTemplate.update(
+        """
+        insert into production_proof_sample_production_results
+          (sample_item_id, proof_request_id, case_id, produced_quantity, discarded_quantity)
+        values (?, ?, ?, ?, ?)
+        """,
+        seed.sampleItemId(),
+        seed.proofId(),
+        seed.caseId(),
+        producedQuantity,
+        discardedQuantity);
+  }
+
+  private void insertFeedback(ProofSeed seed, String decision, String reason) {
+    jdbcTemplate.update(
+        """
+        insert into production_proof_sample_feedback_items
+          (proof_request_id, sample_item_id, case_id, decision, reason)
+        values (?, ?, ?, ?, ?)
+        """,
+        seed.proofId(),
+        seed.sampleItemId(),
+        seed.caseId(),
+        decision,
+        reason);
+  }
+
+  private void insertSuppliedMaterial(ProofSeed seed) {
+    insertSuppliedMaterial(seed.proofId(), seed.caseId(), 12, "第一轮工厂登记的支給資材");
+  }
+
+  private void insertSuppliedMaterial(long proofId, long caseId, int quantity, String detailText) {
+    jdbcTemplate.update(
+        """
+        insert into production_proof_supplied_materials
+          (proof_request_id, case_id, material_name, quantity, planned_from_date, planned_to_date,
+           detail_text, checked_flag, sort_order)
+        values (?, ?, '支給アクリル板', ?, DATE '2026-05-10', DATE '2026-05-18',
+                ?, true, 10)
+        """,
+        proofId,
+        caseId,
+        quantity,
+        detailText);
+  }
+
+  private long insertProofRound(
+      long caseId, long artworkId, String status, int roundNo, long previousProofId, String parentProofNo) {
+    long proofId = IDS.incrementAndGet();
+    jdbcTemplate.update(
+        """
+        insert into production_proof_requests
+          (proof_request_id, case_id, artwork_data_id, management_no, product_name, status, round_no, previous_proof_id, parent_proof_no)
+        values (?, ?, ?, ?, 'Test Product', ?, ?, ?, ?)
+        """,
+        proofId,
+        caseId,
+        artworkId,
+        "PR-TEST-" + proofId,
+        status,
+        roundNo,
+        previousProofId,
+        parentProofNo);
+    jdbcTemplate.update(
+        """
+        insert into production_proof_handoffs
+          (proof_request_id, case_id, prepress_status, factory_share_status, assignee_name)
+        values (?, ?, '未依頼', '未共有', 'Sales')
+        """,
+        proofId,
+        caseId);
+    return proofId;
+  }
+
+  private record ProofSeed(
+      long caseId, long artworkDataId, long proofId, String proofNo, long sampleItemId) {}
 }

@@ -6,7 +6,7 @@ export const CASE_STATUSES = {
   ESTIMATE_PENDING_CUSTOMER_CONFIRMATION: '概算报价待客户确认',
   WAITING_ARTWORK: '待入稿',
   ARTWORK_REGISTERED: '入稿已登记',
-  PROOF_REQUEST_CREATED: '校正依頼已提交',
+  PROOF_REQUEST_CREATED: '打样请求草稿',
   PLATEMAKING_IN_PROGRESS: '制版处理中',
   PROOF_PDF_READY: '校正PDF完成',
   PROOF_SAMPLE_IN_PROGRESS: '校正品制作中',
@@ -36,6 +36,16 @@ export const CASE_STATUSES = {
 
 export type CaseStatus = keyof typeof CASE_STATUSES;
 
+export const CASE_QUOTE_STATUSES = {
+  FIRST_QUOTE_IN_PROGRESS: '首轮报价中',
+  REQUOTE_IN_PROGRESS: '再报价中',
+  FINAL_QUOTE_IN_PROGRESS: '最终报价中',
+  QUOTE_CONFIRMED: '报价已确定',
+  QUOTE_TERMINATED: '报价终止'
+} as const;
+
+export type CaseQuoteStatus = keyof typeof CASE_QUOTE_STATUSES;
+
 export const SERVICE_ENDPOINTS = {
   core: '/api/core/v1',
   quote: '/api/quote/v1',
@@ -56,7 +66,11 @@ export type CaseSummary = {
   productCategory?: string;
   status: CaseStatus;
   statusLabel: string;
+  quoteStatus?: CaseQuoteStatus;
+  quoteStatusLabel?: string;
+  quoteRoundNo?: number;
   expectedQuantity?: number;
+  actualQuantity?: number;
   expectedQuantityCandidates?: number[];
   styleCount?: number;
   expectedDeliveryDate?: string;

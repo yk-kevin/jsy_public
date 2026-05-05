@@ -33,6 +33,7 @@
 7. 前端页面禁止写死生产业务数据。接口、后端或数据库不可用时，应显示 loading、empty、error、permission denied 等真实状态；不要用 mock/fallback 伪造业务数据来填充页面。确需演示数据时必须隔离在明确的开发/测试 fixture 中，不能进入生产页面路径。
 8. 禁止擅自做兼容修改。所有需求改动默认按新规则强制推进，不保留旧逻辑、旧字段、旧路由、旧模板、fallback、双分支、双写、兼容转换或“新旧都支持”的代码路径。确实需要兼容时，必须先向用户说明会保留/跳过/转换哪些状态与数据，并获得明确同意。
 9. 本地前端开发和验收固定只使用 `http://localhost:5173`。不要因为端口占用擅自启动 `5174` 或其它端口；如果 `5173` 被占用，先处理占用进程或向用户说明阻塞，保证用户永远只看同一份代码、同一个本地入口。
+10. 后续业务迭代必须遵循 `SpecPlanGate`，先落 `spec + plan` 两个 Markdown 罗盘文件，再进入代码实现。具体规则见 `1.2 SpecPlanGate 业务迭代硬门槛`。
 
 ## 1.1 部署拓扑记忆
 
@@ -43,6 +44,96 @@
 5. 本地开发环境可以继续使用 `docker/docker-compose.local.yml` 启动本机 MySQL。
 6. 本地所见必须与线上所见保持一致。凡是本地验证为正确的页面、模板、Excel/Grid 结构、sheet 名、字段标签、默认值和种子主数据，上线时必须使用同一份代码和同一套结构化种子/迁移数据部署；禁止在生产环境长期保留只在线上手工改出的模板或业务默认数据。
 7. 修复线上/本地不一致时，优先同步代码和迁移/种子来源，再处理已生成的历史实例数据；不要只靠临时 SQL 让某一条数据看起来正确。
+
+## 1.2 SpecPlanGate 业务迭代硬门槛
+
+本节是后续业务迭代的最高优先级开发规范。Codex 在处理任何业务功能、流程、状态、页面、接口、数据表、迁移或回归脚本变更时，必须先执行本节；只有纯问答、纯排查、纯格式修复、无业务含义的小型 bugfix 可以不新建罗盘，但仍应读取相关文档。
+
+### 1.2.1 罗盘文件
+
+每个业务迭代必须有唯一 `<iteration-key>`，并维护两个文件：
+
+```text
+docs/compass/<iteration-key>/spec.md
+docs/compass/<iteration-key>/plan.md
+```
+
+- 所有业务规格、产品级规格和执行计划都必须归档在 `docs/compass/` 下。
+- 不再新增或维护顶层 `specs/`、`plans/` 等并行目录，避免 spec 与 plan 分散。
+- `spec.md` 是业务事实罗盘，先讲清楚背景、目标、角色、业务闭环、页面骨架、状态边界、不确定项和验收标准，再落到表、接口、脚本。
+- `plan.md` 是执行罗盘，只能实现 `spec.md` 已确定的内容，记录切分、影响文件、迁移、测试、风险和进度。
+- `spec.md` 与 `plan.md` 都是 living documents。用户在聊天里新增、修改或推翻需求时，Codex 必须先更新对应 spec/plan，再改代码。
+
+### 1.2.2 Spec 生命周期
+
+每个 `spec.md` 必须显式包含 `Spec Lifecycle`，并用以下状态之一标记：
+
+```text
+DRAFT -> REVIEWED -> ACTIVE -> IMPLEMENTED -> ACCEPTED
+                         \-> SUPERSEDED
+```
+
+- `DRAFT`：正在调研或整理用户 prompt，不允许开始业务代码实现。
+- `REVIEWED`：用户或当前上下文已经确认方向，但仍可能有 Open Questions；只允许做无争议的准备工作。
+- `ACTIVE`：本轮开发的权威业务规格。只有 ACTIVE spec 才能进入业务实现。
+- `IMPLEMENTED`：代码已按 spec 实现，等待验收。
+- `ACCEPTED`：用户验收完成，作为历史依据保留。
+- `SUPERSEDED`：被新的 spec 替代，不能继续作为实现依据。
+
+Spec 必须明确：
+
+- `Start Trigger`：这份 spec 从哪个用户请求或业务事件开始。
+- `End Condition`：什么条件下这份 spec 算完成。
+- `Owner Prompt Log`：用户关键 prompt 的摘要和日期，尤其是改变业务规则的 prompt。
+- `Open Questions`：仍不确定的事项。Open Questions 不能被代码里的 fallback、兼容分支或自由发挥绕过。
+
+### 1.2.3 Plan 生命周期
+
+每个 `plan.md` 必须显式包含 `Plan Lifecycle`，并用以下状态之一标记：
+
+```text
+PLANNED -> IN_PROGRESS -> VERIFYING -> DONE
+                       \-> BLOCKED
+                       \-> SUPERSEDED
+```
+
+- `PLANNED`：已根据 ACTIVE spec 拆分实现步骤。
+- `IN_PROGRESS`：正在实现。
+- `VERIFYING`：代码完成，正在跑测试、回归和浏览器验收。
+- `DONE`：计划内实现与验证完成。
+- `BLOCKED`：被 Open Question、环境、数据或权限阻塞。
+- `SUPERSEDED`：被新 plan 替代。
+
+Plan 必须明确：
+
+- 本轮 `Scope In / Scope Out`。
+- 对应的 `Spec Link`。
+- 每个 slice 的状态、影响模块、验收方式。
+- `Prompt Intake`：本轮实现期间用户新增 prompt 如何更新了 plan 或 spec。
+- `Verification Log`：跑过哪些命令、浏览器验证了哪些路径、剩余风险是什么。
+
+### 1.2.4 Codex 工作顺序
+
+处理业务迭代时，Codex 必须按以下顺序工作：
+
+1. 定位或创建对应 `docs/compass/<iteration-key>/spec.md` 和 `plan.md`。
+2. 阅读相关文档：`docs/requirements/`、`docs/architecture/`、`docs/flows/`、`docs/api/`、`docs/db/`，以及当前迭代罗盘。
+3. 如果用户的新 prompt 改变业务规则、页面骨架、状态流、数据对象或验收标准，先更新 spec 的 `Owner Prompt Log`、对应章节和 Open Questions。
+4. 如果用户的新 prompt 改变实现顺序、范围、文件或验证方式，先更新 plan 的 `Prompt Intake`、slice 和 Verification Log。
+5. 只有当 spec 状态为 `ACTIVE`，plan 状态为 `PLANNED` 或 `IN_PROGRESS`，才允许修改业务代码。
+6. 实现过程中发现 spec 不成立时，停止继续扩写代码，先把发现写回 spec/plan，再继续。
+7. 完成实现后，按 plan 的 Verification Log 跑验证，并把结果写回 plan。
+
+### 1.2.5 没有罗盘时的行为
+
+- 用户要求“实现一个业务功能”但没有 ACTIVE spec/plan：Codex 只能先调研并创建/更新 spec 和 plan，不能直接改业务代码。
+- 用户要求“继续上一轮业务迭代”：Codex 必须先找到上一轮 `<iteration-key>`，读取 spec/plan，确认生命周期状态，再继续。
+- 用户临时口述长需求：Codex 必须把口述内容整理进对应 spec 的 `Owner Prompt Log` 和业务章节；如果暂时无法确定，写入 `Open Questions`。
+- 用户明确要求快速修一个非业务小 bug：可以不新建罗盘，但最终回答要说明这是小修，不影响现有 spec/plan。
+
+### 1.2.6 AGENTS.md 自身维护
+
+AGENTS.md 是项目级规则，不记录单次业务细节。单次业务细节进入 `docs/compass/<iteration-key>/spec.md` 和 `plan.md`。如果某次对话暴露出 Codex 行为规则缺陷，才更新 AGENTS.md。
 
 ## 2. 业务核心认知
 

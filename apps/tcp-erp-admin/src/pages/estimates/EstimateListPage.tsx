@@ -1,12 +1,11 @@
 import { ExportOutlined, MoreOutlined, PlusOutlined } from '@ant-design/icons';
 import type { CaseListFilters, DashboardData, PlatformUser } from '@tcp/api-client';
-import type { CaseSummary } from '@tcp/shared';
+import { CASE_QUOTE_STATUSES, type CaseQuoteStatus, type CaseSummary } from '@tcp/shared';
 import { Button, Card, DatePicker, Dropdown, Form, Select, Space, Table, message } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { hasRole } from '../../auth/permissions';
-import { KpiCard } from '../../components/KpiCard';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusTag } from '../../components/StatusTag';
 import { loadSession, platformClient } from '../../services/platformClient';
@@ -33,9 +32,11 @@ export function EstimateListPage() {
   const [cases, setCases] = useState<CaseSummary[]>([]);
   const [dashboard, setDashboard] = useState<DashboardData>();
   const [users, setUsers] = useState<PlatformUser[]>([]);
+  const quoteStatusOptions = Object.entries(CASE_QUOTE_STATUSES).map(([value, label]) => ({ value: value as CaseQuoteStatus, label }));
   const [filters, setFilters] = useState<EstimateFilters>(() => ({
     ...loadStoredFilters(),
-    statusGroup: searchParams.get('statusGroup') ?? loadStoredFilters().statusGroup
+    statusGroup: undefined,
+    quoteStatus: (searchParams.get('quoteStatus') as CaseQuoteStatus | null) ?? loadStoredFilters().quoteStatus
   }));
   const [deliveryRange, setDeliveryRange] = useState<[Dayjs, Dayjs] | null>(null);
   const currentUser = loadSession()?.user;
@@ -44,7 +45,7 @@ export function EstimateListPage() {
   async function loadCases(nextFilters = filters) {
     const deliveryStart = nextFilters.deliveryRange?.[0];
     const deliveryEnd = nextFilters.deliveryRange?.[1];
-    const { deliveryRange: _deliveryRange, ...rest } = nextFilters;
+    const { deliveryRange: _deliveryRange, statusGroup: _statusGroup, ...rest } = nextFilters;
     await platformClient
       .listCases({ ...rest, deliveryStart, deliveryEnd })
       .then((items) => setCases(Array.isArray(items) ? items : []))
@@ -52,8 +53,12 @@ export function EstimateListPage() {
   }
 
   useEffect(() => {
-    const initialStatusGroup = searchParams.get('statusGroup');
-    const initialFilters = initialStatusGroup ? { ...filters, statusGroup: initialStatusGroup } : filters;
+    const initialQuoteStatus = searchParams.get('quoteStatus') as CaseQuoteStatus | null;
+    const initialFilters = {
+      ...filters,
+      statusGroup: undefined,
+      ...(initialQuoteStatus ? { quoteStatus: initialQuoteStatus } : {})
+    };
     setFilters(initialFilters);
     void loadCases(initialFilters);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -75,16 +80,6 @@ export function EstimateListPage() {
       .then(setDashboard)
       .catch((caught) => message.error(caught instanceof Error ? caught.message : 'サマリー取得に失敗しました'));
   }, []);
-
-  function updateQuery(key: string, value?: string) {
-    const next = new URLSearchParams(searchParams);
-    if (value) {
-      next.set(key, value);
-    } else {
-      next.delete(key);
-    }
-    setSearchParams(next);
-  }
 
   function updateFilter<K extends keyof EstimateFilters>(key: K, value: EstimateFilters[K]) {
     setFilters((current) => ({ ...current, [key]: value }));
@@ -109,14 +104,6 @@ export function EstimateListPage() {
     () => cases.map((item) => ({ value: item.caseNo, label: item.caseNo })),
     [cases]
   );
-  const statusGroupOptions = [
-    { value: 'inProgress', label: '進行中案件' },
-    { value: 'estimatePending', label: '概算待ち' },
-    { value: 'proofing', label: '校正中' },
-    { value: 'finalEstimatePending', label: '最終見積待ち' },
-    { value: 'customerOrderPending', label: '顧客発注書未受領' },
-    { value: 'salesDataPending', label: '売上データ未取込' }
-  ];
   async function copyCase(record: CaseSummary) {
     try {
       const copied = await platformClient.copyCase(record.caseId);
@@ -133,11 +120,13 @@ export function EstimateListPage() {
     { title: '商品', dataIndex: 'productName' },
     { title: '数量候補', dataIndex: 'expectedQuantity', render: (value?: number) => value?.toLocaleString() ?? '-' },
     {
-      title: '概算版数',
+      title: '見積ラウンド',
       render: (_: unknown, record: CaseSummary) =>
-        record.currentQuoteVersionNo ? `${record.currentQuoteVersionNo}${record.quoteVersionCount ? ` / ${record.quoteVersionCount}版` : ''}` : '未作成'
+        record.quoteRoundNo
+          ? record.quoteRoundNo === 1 ? '初回見積' : `第${record.quoteRoundNo}回見積`
+          : '-'
     },
-    { title: 'ステータス', dataIndex: 'statusLabel', render: (status: string) => <StatusTag status={status} /> },
+    { title: '見積状態', dataIndex: 'quoteStatusLabel', render: (status?: string) => status ? <StatusTag status={status} /> : '-' },
     { title: '更新日', dataIndex: 'updatedAt', render: (value?: string) => value?.slice(0, 10) ?? '-' },
     ...(canSearchSalesOwner ? [{ title: '担当', dataIndex: 'salesUserName', render: (value?: string) => value ?? '—' }] : []),
     {
@@ -167,28 +156,32 @@ export function EstimateListPage() {
     <div className="page">
       <PageHeader
         title="見積案件一覧"
-        breadcrumb={['QuoteFlow', '見積案件', '見積案件一覧']}
+        breadcrumb={['QuoteFlow', '見積案件管理', '見積案件一覧']}
         actions={
           <>
             <Button icon={<ExportOutlined />}>エクスポート</Button>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/estimates/new')}>新規案件作成</Button>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/estimates/new')}>新規見積案件</Button>
           </>
         }
       />
-      <div className="four-grid">
-        {(dashboard?.kpis ?? []).slice(0, 4).map((item) => <KpiCard key={item.title} title={item.title} value={item.value} />)}
-      </div>
       <Card className="qf-card filter-card">
         <Form layout="inline">
-          <Form.Item label="ステータス">
+          <Form.Item label="見積状態">
             <Select
               allowClear
               style={{ width: 180 }}
-              options={statusGroupOptions}
-              value={filters.statusGroup}
-              onChange={(value?: string) => {
-                updateFilter('statusGroup', value);
-                updateQuery('statusGroup', value);
+              options={quoteStatusOptions}
+              value={filters.quoteStatus}
+              onChange={(value?: CaseQuoteStatus) => {
+                setFilters((current) => ({ ...current, quoteStatus: value, statusGroup: undefined }));
+                const next = new URLSearchParams(searchParams);
+                if (value) {
+                  next.set('quoteStatus', value);
+                } else {
+                  next.delete('quoteStatus');
+                }
+                next.delete('statusGroup');
+                setSearchParams(next);
               }}
             />
           </Form.Item>

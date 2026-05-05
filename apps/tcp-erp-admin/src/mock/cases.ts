@@ -38,7 +38,7 @@ export const estimateCases: EstimateCase[] = [
   },
   {
     id: 'QF-2025-00566',
-    customer: '株式会社高橋企画',
+    customer: '株式会社高さ橋企画',
     product: 'ポスター',
     quantities: '300 / 500',
     versions: 4,
@@ -85,13 +85,13 @@ export const quoteVersions = [
 ];
 
 export const estimateTimeline = [
-  { actor: '営業', time: '2025/05/24 14:20', action: '基础信息と商品仕様を登録', color: 'green' },
+  { actor: '営業', time: '2025/05/24 14:20', action: '基本情報と商品仕様を登録', color: 'green' },
   { actor: '見積担当', time: '2025/05/25 09:30', action: '数量別単価を更新', color: 'green' },
   { actor: '営業', time: '2025/05/26 10:24', action: '概算見積書を顧客へメール送信', color: 'blue' }
 ];
 
 export const customerFeedbackOptions = [
-  { label: '確認してサンプル作成へ', value: 'sample', description: '营业登记客户确认，进入校正依頼' },
-  { label: '数量/条件変更', value: 'change', description: '复制上一版概算，调整数量・条件后重新报价' },
-  { label: '拒否/保留', value: 'lost', description: '关闭询价，记录失注或保留原因' }
+  { label: '確認してサンプル作成へ', value: 'sample', description: '営業登録顧客確認，进入校正依頼' },
+  { label: '数量/条件変更', value: 'change', description: '前回概算を複製し、数量・条件を調整して再見積' },
+  { label: '拒否/保留', value: 'lost', description: '引合をクローズし、失注または保留理由を記録' }
 ];

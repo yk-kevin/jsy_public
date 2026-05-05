@@ -31,7 +31,7 @@ export function ActionStatusPanel({ title, status, nextAction, owner, actions, h
           </div>
         </div>
         {actions ? <div className="inline-actions">{actions}</div> : null}
-        <Typography.Text type="secondary">最近の操作</Typography.Text>
+        <Typography.Text type="secondary">最近のアクション</Typography.Text>
         <Timeline
           items={history.map((item) => ({
             color: item.done ? 'green' : 'blue',

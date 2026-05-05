@@ -218,18 +218,64 @@ remark
 
 `sales_export_history` 用于保存売上データ取込 Excel 的出力履歴，页面刷新后可以重新读取。
 
+## Customer Master
+
+客户主数据不再把联系人、地址、销售财务字段都堆在 `platform_customers` 上。新结构如下：
+
+```text
+platform_customers:
+  customer_id
+  customer_code
+  customer_name
+  customer_short_name
+  status
+  remark
+
+platform_customer_contacts:
+  contact_id
+  customer_id
+  contact_name
+  department
+  position_name
+  email
+  phone
+  is_default_contact
+  status
+
+platform_customer_addresses:
+  customer_address_id
+  customer_id
+  address_code
+  address_name
+  postal_code
+  address
+  is_default_delivery
+  status
+
+platform_customer_billing_settings:
+  customer_id
+  payment_terms
+  payment_type
+  status
+```
+
+业务模块默认读取 `is_default_contact = true` 的联系人和 `is_default_delivery = true` 的收货地址；未显式配置默认时取最早有效记录。
+
 ## SalesImport Master Mapping
 
 売上データ取込 Excel 的字段不再由前端常量拼接，来源如下：
 
 ```text
 platform_customers:
-  sales_customer_code
+  customer_code
   customer_short_name
-  delivery_destination_code
-  delivery_destination_short_name
+
+platform_customer_addresses:
+  address_code
+  address_name
+
+platform_customer_billing_settings:
   payment_type
-  sales_person_code
 
 platform_products:
   product_code

@@ -1,12 +1,16 @@
 import type { PlatformFactory } from '@tcp/api-client';
-import { Button, Drawer, Form, Input, Select, Switch, Table, Tag, message } from 'antd';
+import { Button, Drawer, Form, Input, InputNumber, Select, Switch, Table, Tag, message } from 'antd';
 import { useEffect, useState } from 'react';
 import { PageHeader } from '../../components/PageHeader';
+import { useDropdownOptions } from '../../hooks/useDropdownOptions';
 import { platformClient } from '../../services/platformClient';
 
 export function FactoryMasterPage() {
   const [open, setOpen] = useState(false);
   const [factories, setFactories] = useState<PlatformFactory[]>([]);
+  const { options: factoryTypeOptions } = useDropdownOptions('factory.type');
+  const { options: notificationMethodOptions } = useDropdownOptions('notification.method');
+  const { options: statusOptions } = useDropdownOptions('common.status');
   const [form] = Form.useForm();
 
   async function load() {
@@ -21,13 +25,14 @@ export function FactoryMasterPage() {
     { title: '工場コード', dataIndex: 'factoryCode' },
     { title: '工場名', dataIndex: 'factoryName' },
     { title: '種別', dataIndex: 'factoryType' },
+    { title: '表示順', dataIndex: 'sortOrder' },
     { title: '担当者', dataIndex: 'contactName' },
     { title: '郵便番号', dataIndex: 'postalCode' },
     { title: '電話', dataIndex: 'phone' },
     { title: 'メール', dataIndex: 'email' },
     { title: '通知方式', dataIndex: 'notificationMethod' },
     { title: 'ステータス', dataIndex: 'status', render: (status: string) => <Tag color={status === 'ACTIVE' ? 'green' : 'orange'}>{status}</Tag> },
-    { title: '操作', render: () => <Button onClick={() => setOpen(true)}>編集</Button> }
+    { title: 'アクション', render: () => <Button onClick={() => setOpen(true)}>編集</Button> }
   ];
   return (
     <div className="page">
@@ -47,16 +52,18 @@ export function FactoryMasterPage() {
         >
           <Form.Item label="工場コード" name="factoryCode"><Input /></Form.Item>
           <Form.Item label="工場名" name="factoryName" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item label="種別" name="factoryType"><Select options={['自社', '外包', '海外', '仕入先'].map((value) => ({ value }))} /></Form.Item>
+          <Form.Item label="種別" name="factoryType"><Select options={factoryTypeOptions} /></Form.Item>
+          <Form.Item label="表示順" name="sortOrder"><InputNumber min={0} precision={0} style={{ width: '100%' }} /></Form.Item>
           <Form.Item label="担当者" name="contactName"><Input /></Form.Item>
           <Form.Item label="郵便番号" name="postalCode"><Input /></Form.Item>
           <Form.Item label="電話" name="phone"><Input /></Form.Item>
           <Form.Item label="メール" name="email"><Input /></Form.Item>
-          <Form.Item label="地址" name="address"><Input /></Form.Item>
-          <Form.Item label="通知方式" name="notificationMethod"><Select options={['FAX', 'システム通知', 'メール'].map((value) => ({ value }))} /></Form.Item>
-          <Form.Item label="是否需要FAX" name="faxRequired" valuePropName="checked"><Switch /></Form.Item>
-          <Form.Item label="是否支持系统通知" name="systemNotificationSupported" valuePropName="checked"><Switch defaultChecked /></Form.Item>
-          <Form.Item label="海外工厂是否有进出口手续费用" name="overseasImportCostRequired" valuePropName="checked"><Switch /></Form.Item>
+          <Form.Item label="住所" name="address"><Input /></Form.Item>
+          <Form.Item label="通知方式" name="notificationMethod"><Select options={notificationMethodOptions} /></Form.Item>
+          <Form.Item label="FAX要否" name="faxRequired" valuePropName="checked"><Switch /></Form.Item>
+          <Form.Item label="システム通知対応" name="systemNotificationSupported" valuePropName="checked"><Switch defaultChecked /></Form.Item>
+          <Form.Item label="海外工場の輸出入手続費用" name="overseasImportCostRequired" valuePropName="checked"><Switch /></Form.Item>
+          <Form.Item label="ステータス" name="status"><Select options={statusOptions} /></Form.Item>
           <Button type="primary" htmlType="submit">保存</Button>
         </Form>
       </Drawer>

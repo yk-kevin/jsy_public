@@ -3,44 +3,41 @@ import { Card, Empty, Space, Tag } from 'antd';
 import { Link } from 'react-router-dom';
 import { StatusTag } from './StatusTag';
 
-const baseFlow = ['見積概算', '顧客フィードバック登録', '校正依頼', '校正品生産', '校正品受入'];
-const finalEstimateFlow = ['最終見積', '注文書受領'];
-const productionFlow = ['下版', '量産', '入庫', '出荷', '売上計上'];
-
-const flowSteps = [...baseFlow, ...finalEstimateFlow, ...productionFlow];
+const flowSteps = ['見積中', '校正中', '下版・生産連絡', '生産中', '生産完了', '最終見積', '計上済み'];
 
 const statusStepIndex: Record<string, number> = {
   INQUIRY_DRAFT: 0,
   WAITING_SPEC_INPUT: 0,
   WAITING_ESTIMATE: 0,
   ESTIMATE_PENDING_APPROVAL: 0,
-  ESTIMATE_PENDING_CUSTOMER_CONFIRMATION: 1,
-  WAITING_ARTWORK: 2,
-  ARTWORK_REGISTERED: 2,
-  PROOF_REQUEST_CREATED: 2,
-  PLATEMAKING_IN_PROGRESS: 3,
-  PROOF_PDF_READY: 3,
-  PROOF_SAMPLE_IN_PROGRESS: 3,
-  PROOF_SAMPLE_SHIPPED: 3,
-  CUSTOMER_PROOF_CONFIRMING: 4,
-  PROOF_SAMPLE_RECEIVING: 4,
-  REPROOF_REQUIRED: 2,
+  ESTIMATE_PENDING_CUSTOMER_CONFIRMATION: 0,
   SPEC_CHANGE_RECALCULATION: 0,
-  PROOF_APPROVED: 5,
-  WAITING_FINAL_ESTIMATE: 5,
+  WAITING_ARTWORK: 1,
+  ARTWORK_REGISTERED: 1,
+  PROOF_REQUEST_CREATED: 1,
+  PLATEMAKING_IN_PROGRESS: 1,
+  PROOF_PDF_READY: 1,
+  PROOF_SAMPLE_IN_PROGRESS: 1,
+  PROOF_SAMPLE_SHIPPED: 1,
+  CUSTOMER_PROOF_CONFIRMING: 1,
+  PROOF_SAMPLE_RECEIVING: 1,
+  REPROOF_REQUIRED: 1,
+  PROOF_APPROVED: 2,
+  WAITING_PLATE_RELEASE: 2,
+  PLATE_RELEASED_BOM_LOCKED: 2,
+  WAITING_PRODUCTION_ORDER: 2,
+  PRODUCTION_INSTRUCTION_SENT: 2,
+  PRODUCTION_IN_PROGRESS: 3,
+  PRODUCTION_COMPLETED: 4,
+  RECEIVED: 4,
+  SHIPPED: 4,
+  WAITING_PURCHASE_POSTING: 4,
+  WAITING_FINAL_ESTIMATE: 4,
   FINAL_ESTIMATE_PENDING_CUSTOMER_FEEDBACK: 5,
-  CUSTOMER_ORDER_NOT_RECEIVED: 6,
-  WAITING_PLATE_RELEASE: 7,
-  PLATE_RELEASED_BOM_LOCKED: 8,
-  WAITING_PRODUCTION_ORDER: 8,
-  PRODUCTION_INSTRUCTION_SENT: 8,
-  PRODUCTION_IN_PROGRESS: 8,
-  PRODUCTION_COMPLETED: 9,
-  RECEIVED: 9,
-  SHIPPED: 10,
-  SALES_DATA_NOT_IMPORTED: 11,
-  WAITING_PURCHASE_POSTING: 11,
-  POSTED: 11
+  CUSTOMER_ORDER_NOT_RECEIVED: 5,
+  SALES_DATA_NOT_IMPORTED: 5,
+  POSTED: 6,
+  COMPLETED: 6
 };
 
 type BusinessFlowOverviewProps = {
@@ -66,13 +63,7 @@ function currentIndex(caseItem: CaseSummary) {
 }
 
 function flowLabel(index: number) {
-  if (index < baseFlow.length) {
-    return baseFlow[index];
-  }
-  if (index < baseFlow.length + finalEstimateFlow.length) {
-    return `最終見積ライン: ${flowSteps[index]}`;
-  }
-  return `量産ライン: ${flowSteps[index]}`;
+  return flowSteps[index] ?? flowSteps[0];
 }
 
 function stepClass(index: number, activeIndex: number) {
@@ -83,8 +74,8 @@ function stepClass(index: number, activeIndex: number) {
 
 function proofLabel(roundNo: number, reproofCount: number, firstProofDone: boolean) {
   if (reproofCount > 0) return `再校正 ${reproofCount}件`;
-  if (roundNo > 1) return `第${roundNo}回`;
-  if (firstProofDone || roundNo === 1) return '第1回';
+  if (roundNo > 1) return `第${roundNo}回校正`;
+  if (firstProofDone || roundNo === 1) return '初回校正';
   return '未校正';
 }
 
@@ -102,7 +93,7 @@ export function BusinessFlowOverview({ cases, flowRows }: BusinessFlowOverviewPr
       productName: caseItem.productName,
       salesUserName: caseItem.salesUserName,
       status: String(caseItem.status),
-      statusLabel: caseItem.statusLabel,
+      statusLabel: flowLabel(currentIndex(caseItem)),
       activeIndex: currentIndex(caseItem),
       pinned: false,
       proofLabel: proofLabel(caseItem.latestProofRoundNo ?? 0, caseItem.reproofCount ?? 0, Boolean(caseItem.firstProofDone))
@@ -131,23 +122,9 @@ export function BusinessFlowOverview({ cases, flowRows }: BusinessFlowOverviewPr
                 </div>
                 <div className="case-flow-main">
                   <div className="case-flow-base" aria-label={`${caseItem.caseNo} 基本フロー`}>
-                    {baseFlow.map((step, index) => (
+                    {flowSteps.map((step, index) => (
                       <span className={stepClass(index, activeIndex)} key={step}>{step}</span>
                     ))}
-                  </div>
-                  <div className="case-flow-branches">
-                    <div aria-label={`${caseItem.caseNo} 最終見積ライン`}>
-                      {finalEstimateFlow.map((step, offset) => {
-                        const index = baseFlow.length + offset;
-                        return <span className={stepClass(index, activeIndex)} key={step}>{step}</span>;
-                      })}
-                    </div>
-                    <div aria-label={`${caseItem.caseNo} 量産ライン`}>
-                      {productionFlow.map((step, offset) => {
-                        const index = baseFlow.length + finalEstimateFlow.length + offset;
-                        return <span className={stepClass(index, activeIndex)} key={step}>{step}</span>;
-                      })}
-                    </div>
                   </div>
                 </div>
               </div>

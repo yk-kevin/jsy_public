@@ -1,322 +1,467 @@
-import type { PlatformFactory, PlatformMaterial, PlatformPart, PlatformPartMaterialOption, PlatformPrintSpec, PlatformProcess, PlatformSizeOption } from '@tcp/api-client';
-import { Button, Drawer, Form, Input, InputNumber, Select, Space, Switch, Table, Tabs, Tag, message } from 'antd';
-import { useEffect, useMemo, useState } from 'react';
+import { PlusOutlined } from '@ant-design/icons';
+import type {
+  PlatformFactory,
+  PlatformPart,
+  PlatformPartFactoryCapability,
+  PlatformPartMaterialAttribute,
+  PlatformPartPrintAttribute,
+  PlatformPartProcessAttribute,
+  PlatformPartSizeAttribute,
+  PlatformPartSourceOption
+} from '@tcp/api-client';
+import { Button, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Spin, Table, Tabs, Tag, message } from 'antd';
+import type { TableColumnsType } from 'antd';
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader';
+import { useDropdownOptions } from '../../hooks/useDropdownOptions';
 import { platformClient } from '../../services/platformClient';
 
-type DrawerKind = 'part' | 'material' | 'process' | 'size' | 'print' | 'option';
+type AttributeKind = 'material' | 'size' | 'print' | 'process' | 'factory';
 
 export function PartMaterialMasterPage() {
+  const navigate = useNavigate();
   const [parts, setParts] = useState<PlatformPart[]>([]);
-  const [materials, setMaterials] = useState<PlatformMaterial[]>([]);
-  const [processes, setProcesses] = useState<PlatformProcess[]>([]);
-  const [processors, setProcessors] = useState<PlatformFactory[]>([]);
-  const [sizeOptions, setSizeOptions] = useState<PlatformSizeOption[]>([]);
-  const [printSpecs, setPrintSpecs] = useState<PlatformPrintSpec[]>([]);
-  const [partMaterialOptions, setPartMaterialOptions] = useState<PlatformPartMaterialOption[]>([]);
-  const [drawerKind, setDrawerKind] = useState<DrawerKind>();
-  const [form] = Form.useForm();
+  const [profiles, setProfiles] = useState<PlatformPartSourceOption[]>([]);
 
   async function load() {
-    const [partRows, materialRows, processRows, processorRows, sizeRows, printRows, optionRows] = await Promise.all([
+    const [partRows, profileRows] = await Promise.all([
       platformClient.listParts(),
-      platformClient.listMaterials(),
-      platformClient.listProcesses(),
-      platformClient.listFactories(),
-      platformClient.listSizeOptions(),
-      platformClient.listPrintSpecs(),
-      platformClient.listPartMaterialOptions()
+      platformClient.listPartSourceOptions()
     ]);
     setParts(partRows);
-    setMaterials(materialRows);
-    setProcesses(processRows);
-    setProcessors(processorRows.filter((processor) => processor.status === 'ACTIVE'));
-    setSizeOptions(sizeRows);
-    setPrintSpecs(printRows);
-    setPartMaterialOptions(optionRows);
+    setProfiles(profileRows);
   }
 
   useEffect(() => {
-    void load().catch((caught) => message.error(caught instanceof Error ? caught.message : 'マスタ取得に失敗しました'));
+    void load().catch((caught) => message.error(caught instanceof Error ? caught.message : '部材・材料マスタの取得に失敗しました'));
   }, []);
-
-  const partOptions = useMemo(() => parts.map((part) => ({ value: part.partId, label: part.partName })), [parts]);
-  const materialOptions = useMemo(() => materials.map((material) => ({ value: material.materialId, label: material.materialName })), [materials]);
-  const processOptions = useMemo(() => processes.map((process) => ({ value: process.processId, label: process.processName })), [processes]);
-  const processorOptions = useMemo(() => processors.map((processor) => ({ value: processor.factoryId, label: processor.factoryName })), [processors]);
-  const sizeSelectOptions = useMemo(() => sizeOptions.map((size) => ({ value: size.sizeOptionId, label: size.sizeText })), [sizeOptions]);
-  const printSelectOptions = useMemo(() => printSpecs.map((print) => ({ value: print.printSpecId, label: print.printSpecText })), [printSpecs]);
-
-  function openDrawer(kind: DrawerKind) {
-    form.resetFields();
-    form.setFieldsValue({
-      status: 'ACTIVE',
-      requiresSize: true,
-      requiresPrint: false,
-      requiresProcess: false
-    });
-    setDrawerKind(kind);
-  }
-
-  async function submit(values: Record<string, unknown>) {
-    if (!drawerKind) return;
-    if (drawerKind === 'part') {
-      await platformClient.createPart(values as Partial<PlatformPart> & { partName: string });
-    }
-    if (drawerKind === 'material') {
-      await platformClient.createMaterial(values as Partial<PlatformMaterial> & { materialName: string });
-    }
-    if (drawerKind === 'process') {
-      await platformClient.createProcess(values as Partial<PlatformProcess> & { processName: string });
-    }
-    if (drawerKind === 'size') {
-      await platformClient.createSizeOption(values as Partial<PlatformSizeOption> & { sizeText: string });
-    }
-    if (drawerKind === 'print') {
-      await platformClient.createPrintSpec(values as Partial<PlatformPrintSpec> & { printSpecText: string });
-    }
-    if (drawerKind === 'option') {
-      await platformClient.createPartMaterialOption(values as Partial<PlatformPartMaterialOption> & {
-        partId: number;
-        materialId: number;
-        sizeOptionIds?: number[];
-        printSpecIds?: number[];
-        processIds?: number[];
-        processorIds?: number[];
-      });
-    }
-    message.success('保存しました');
-    setDrawerKind(undefined);
-    form.resetFields();
-    await load();
-  }
 
   return (
     <div className="page">
-      <PageHeader title="部材・材料" breadcrumb={['SalesOne', 'マスタ管理', '部材・材料']} />
-      <Tabs
-        items={[
+      <PageHeader
+        title="部材・材料マスタ"
+        breadcrumb={['SalesOne', 'マスタ管理', '原価計算マスタ', '部材・材料マスタ']}
+        actions={<Button type="primary" onClick={() => navigate('/masters/parts-materials/new')}>新規部材</Button>}
+      />
+      <Table
+        rowKey="partId"
+        className="qf-card"
+        columns={[
+          { title: '部材コード', dataIndex: 'partCode' },
+          { title: '部材名称', dataIndex: 'partName' },
+          { title: '既定材料', render: (_: unknown, record: PlatformPart) => profiles.find((item) => item.partId === record.partId)?.defaultMaterialName ?? '-' },
+          { title: '既定工場', render: (_: unknown, record: PlatformPart) => profiles.find((item) => item.partId === record.partId)?.defaultProcessorName ?? '-' },
+          { title: '既定単位', dataIndex: 'defaultUnit', render: (value?: string) => value ?? '-' },
+          { title: '既定単価', dataIndex: 'defaultUnitPrice', render: (value?: number) => value == null ? '-' : Math.round(Number(value)).toLocaleString() },
+          { title: '表示順', dataIndex: 'sortOrder' },
+          { title: '状態', dataIndex: 'status', render: (status: string) => <Tag color={status === 'ACTIVE' ? 'green' : 'default'}>{status}</Tag> },
           {
-            key: 'options',
-            label: `部材・材料组合 (${partMaterialOptions.length})`,
-            children: (
-              <Table
-                rowKey="optionId"
-                className="qf-card"
-                columns={[
-                  { title: 'コード', dataIndex: 'optionCode', width: 170 },
-                  { title: '部材', dataIndex: 'partName', width: 110 },
-                  { title: '材料', dataIndex: 'materialName', width: 220 },
-                  { title: 'サイズ', dataIndex: 'sizeOptions', render: (items: PlatformSizeOption[]) => <Space wrap>{items.map((item) => <Tag key={item.sizeOptionId}>{item.sizeText}</Tag>)}</Space> },
-                  { title: '印刷色', dataIndex: 'printOptions', render: (items: PlatformPrintSpec[]) => <Space wrap>{items.map((item) => <Tag key={item.printSpecId}>{item.printSpecText}</Tag>)}</Space> },
-                  { title: '加工', dataIndex: 'processOptions', render: (items: PlatformProcess[]) => <Space wrap>{items.map((item) => <Tag key={item.processId}>{item.processName}</Tag>)}</Space> },
-                  {
-                    title: '加工方',
-                    dataIndex: 'processorOptions',
-                    render: (items: PlatformPartMaterialOption['processorOptions']) => (
-                      <Space wrap>
-                        {items.map((item) => (
-                          <Tag key={item.optionProcessorId}>
-                            {item.processorName}
-                            {item.unitPrice === undefined ? '' : ` / ${Number(item.unitPrice).toLocaleString()}`}
-                          </Tag>
-                        ))}
-                      </Space>
-                    )
-                  },
-                  { title: '発注数量ルール', dataIndex: 'defaultOrderQtyFormula', width: 150 },
-                  { title: '状態', dataIndex: 'status', width: 90, render: (status: string) => <Tag color={status === 'ACTIVE' ? 'green' : 'default'}>{status}</Tag> }
-                ]}
-                dataSource={partMaterialOptions}
-                scroll={{ x: 1200 }}
-                title={() => <Button type="primary" onClick={() => openDrawer('option')}>组合追加</Button>}
-              />
-            )
-          },
-          {
-            key: 'parts',
-            label: `部材 (${parts.length})`,
-            children: (
-              <Table
-                rowKey="partId"
-                className="qf-card"
-                columns={[
-                  { title: 'コード', dataIndex: 'partCode' },
-                  { title: '部材名', dataIndex: 'partName' },
-                  { title: '親部材', dataIndex: 'parentPartId', render: (value?: number) => parts.find((item) => item.partId === value)?.partName ?? '—' },
-                  { title: '順序', dataIndex: 'sortOrder' },
-                  { title: '状態', dataIndex: 'status', render: (status: string) => <Tag color={status === 'ACTIVE' ? 'green' : 'default'}>{status}</Tag> }
-                ]}
-                dataSource={parts}
-                title={() => <Button type="primary" onClick={() => openDrawer('part')}>部材追加</Button>}
-              />
-            )
-          },
-          {
-            key: 'materials',
-            label: `材料 (${materials.length})`,
-            children: (
-              <Table
-                rowKey="materialId"
-                className="qf-card"
-                columns={[
-                  { title: 'コード', dataIndex: 'materialCode' },
-                  { title: '材料名', dataIndex: 'materialName' },
-                  { title: 'カテゴリ', dataIndex: 'materialCategory' },
-                  { title: '親材料', dataIndex: 'parentMaterialId', render: (value?: number) => materials.find((item) => item.materialId === value)?.materialName ?? '—' },
-                  { title: '単位', dataIndex: 'defaultUnit' },
-                  { title: '順序', dataIndex: 'sortOrder' }
-                ]}
-                dataSource={materials}
-                title={() => <Button type="primary" onClick={() => openDrawer('material')}>材料追加</Button>}
-              />
-            )
-          },
-          {
-            key: 'sizes',
-            label: `サイズ (${sizeOptions.length})`,
-            children: (
-              <Table
-                rowKey="sizeOptionId"
-                className="qf-card"
-                columns={[
-                  { title: 'コード', dataIndex: 'sizeCode' },
-                  { title: 'サイズ', dataIndex: 'sizeText' },
-                  { title: 'タテ', dataIndex: 'verticalMm' },
-                  { title: 'ヨコ', dataIndex: 'horizontalMm' },
-                  { title: '高', dataIndex: 'heightMm' },
-                  { title: '状態', dataIndex: 'status', render: (status: string) => <Tag color={status === 'ACTIVE' ? 'green' : 'default'}>{status}</Tag> }
-                ]}
-                dataSource={sizeOptions}
-                title={() => <Button type="primary" onClick={() => openDrawer('size')}>サイズ追加</Button>}
-              />
-            )
-          },
-          {
-            key: 'prints',
-            label: `印刷色 (${printSpecs.length})`,
-            children: (
-              <Table
-                rowKey="printSpecId"
-                className="qf-card"
-                columns={[
-                  { title: 'コード', dataIndex: 'printSpecCode' },
-                  { title: '印刷色', dataIndex: 'printSpecText' },
-                  { title: '表面', dataIndex: 'frontColor' },
-                  { title: '裏面', dataIndex: 'backColor' },
-                  { title: '状態', dataIndex: 'status', render: (status: string) => <Tag color={status === 'ACTIVE' ? 'green' : 'default'}>{status}</Tag> }
-                ]}
-                dataSource={printSpecs}
-                title={() => <Button type="primary" onClick={() => openDrawer('print')}>印刷色追加</Button>}
-              />
-            )
-          },
-          {
-            key: 'processes',
-            label: `加工 (${processes.length})`,
-            children: (
-              <Table
-                rowKey="processId"
-                className="qf-card"
-                columns={[
-                  { title: 'コード', dataIndex: 'processCode' },
-                  { title: '加工名', dataIndex: 'processName' },
-                  { title: 'カテゴリ', dataIndex: 'processCategory' },
-                  { title: '単位', dataIndex: 'defaultUnit' },
-                  { title: '状態', dataIndex: 'status', render: (status: string) => <Tag color={status === 'ACTIVE' ? 'green' : 'default'}>{status}</Tag> }
-                ]}
-                dataSource={processes}
-                title={() => <Button type="primary" onClick={() => openDrawer('process')}>加工追加</Button>}
-              />
+            title: 'アクション',
+            fixed: 'right' as const,
+            width: 170,
+            render: (_: unknown, record: PlatformPart) => (
+              <Space>
+                <Button onClick={() => navigate(`/masters/parts-materials/${record.partId}`)}>詳細編集</Button>
+                <Popconfirm
+                  title="この部材を削除しますか？"
+                  okText="削除"
+                  cancelText="キャンセル"
+                  onConfirm={async () => {
+                    await platformClient.deletePart(record.partId);
+                    message.success('部材を削除しました');
+                    await load();
+                  }}
+                >
+                  <Button danger>削除</Button>
+                </Popconfirm>
+              </Space>
             )
           }
         ]}
+        dataSource={parts}
+        scroll={{ x: 1180 }}
       />
-      <Drawer
-        title={
-          drawerKind === 'part'
-            ? '部材追加'
-            : drawerKind === 'material'
-              ? '材料追加'
-              : drawerKind === 'process'
-                ? '加工追加'
-                : drawerKind === 'size'
-                  ? 'サイズ追加'
-                  : drawerKind === 'print'
-                    ? '印刷色追加'
-                    : '部材・材料组合追加'
-        }
-        open={Boolean(drawerKind)}
-        onClose={() => setDrawerKind(undefined)}
-        width={drawerKind === 'option' ? 560 : 420}
-      >
-        <Form form={form} layout="vertical" onFinish={(values) => void submit(values)}>
-          {drawerKind === 'part' ? (
-            <>
-              <Form.Item label="部材コード" name="partCode"><Input /></Form.Item>
-              <Form.Item label="部材名" name="partName" rules={[{ required: true }]}><Input /></Form.Item>
-              <Form.Item label="親部材" name="parentPartId"><Select allowClear options={partOptions} /></Form.Item>
-              <Form.Item label="順序" name="sortOrder"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
-            </>
-          ) : null}
-          {drawerKind === 'material' ? (
-            <>
-              <Form.Item label="材料コード" name="materialCode"><Input /></Form.Item>
-              <Form.Item label="材料名" name="materialName" rules={[{ required: true }]}><Input /></Form.Item>
-              <Form.Item label="カテゴリ" name="materialCategory"><Input /></Form.Item>
-              <Form.Item label="親材料" name="parentMaterialId"><Select allowClear options={materialOptions} /></Form.Item>
-              <Form.Item label="単位" name="defaultUnit"><Input /></Form.Item>
-              <Form.Item label="順序" name="sortOrder"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
-            </>
-          ) : null}
-          {drawerKind === 'size' ? (
-            <>
-              <Form.Item label="サイズコード" name="sizeCode"><Input /></Form.Item>
-              <Form.Item label="サイズ" name="sizeText" rules={[{ required: true }]}><Input placeholder="200×120" /></Form.Item>
-              <Form.Item label="タテ(mm)" name="verticalMm"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
-              <Form.Item label="ヨコ(mm)" name="horizontalMm"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
-              <Form.Item label="高(mm)" name="heightMm"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
-            </>
-          ) : null}
-          {drawerKind === 'print' ? (
-            <>
-              <Form.Item label="印刷色コード" name="printSpecCode"><Input /></Form.Item>
-              <Form.Item label="印刷色" name="printSpecText" rules={[{ required: true }]}><Input placeholder="スミ1C / 0C" /></Form.Item>
-              <Form.Item label="表面" name="frontColor"><Input /></Form.Item>
-              <Form.Item label="裏面" name="backColor"><Input /></Form.Item>
-            </>
-          ) : null}
-          {drawerKind === 'process' ? (
-            <>
-              <Form.Item label="加工コード" name="processCode"><Input /></Form.Item>
-              <Form.Item label="加工名" name="processName" rules={[{ required: true }]}><Input /></Form.Item>
-              <Form.Item label="カテゴリ" name="processCategory"><Input /></Form.Item>
-              <Form.Item label="単位" name="defaultUnit"><Input /></Form.Item>
-            </>
-          ) : null}
-          {drawerKind === 'option' ? (
-            <>
-              <Form.Item label="组合コード" name="optionCode"><Input /></Form.Item>
-              <Form.Item label="部材" name="partId" rules={[{ required: true }]}><Select showSearch optionFilterProp="label" options={partOptions} /></Form.Item>
-              <Form.Item label="材料" name="materialId" rules={[{ required: true }]}><Select showSearch optionFilterProp="label" options={materialOptions} /></Form.Item>
-              <Form.Item label="可选サイズ" name="sizeOptionIds"><Select mode="multiple" allowClear showSearch optionFilterProp="label" options={sizeSelectOptions} /></Form.Item>
-              <Form.Item label="默认サイズ" name="defaultSizeOptionId"><Select allowClear showSearch optionFilterProp="label" options={sizeSelectOptions} /></Form.Item>
-              <Form.Item label="可选印刷色" name="printSpecIds"><Select mode="multiple" allowClear showSearch optionFilterProp="label" options={printSelectOptions} /></Form.Item>
-              <Form.Item label="默认印刷色" name="defaultPrintSpecId"><Select allowClear showSearch optionFilterProp="label" options={printSelectOptions} /></Form.Item>
-              <Form.Item label="可选加工" name="processIds"><Select mode="multiple" allowClear showSearch optionFilterProp="label" options={processOptions} /></Form.Item>
-              <Form.Item label="可选加工方" name="processorIds"><Select mode="multiple" allowClear showSearch optionFilterProp="label" options={processorOptions} /></Form.Item>
-              <Form.Item label="默认单位" name="defaultUnit"><Input /></Form.Item>
-              <Form.Item label="発注数量ルール" name="defaultOrderQtyFormula"><Input placeholder="订购数量+500" /></Form.Item>
-              <Form.Item label="サイズ选择" name="requiresSize" valuePropName="checked"><Switch /></Form.Item>
-              <Form.Item label="印刷色选择" name="requiresPrint" valuePropName="checked"><Switch /></Form.Item>
-              <Form.Item label="加工选择" name="requiresProcess" valuePropName="checked"><Switch /></Form.Item>
-            </>
-          ) : null}
-          <Form.Item label="状態" name="status"><Select options={[{ value: 'ACTIVE' }, { value: 'INACTIVE' }]} /></Form.Item>
-          <Form.Item label="备注" name="remark"><Input.TextArea rows={3} /></Form.Item>
-          <Button type="primary" htmlType="submit">保存</Button>
-        </Form>
-      </Drawer>
     </div>
   );
+}
+
+export function PartMaterialDetailPage() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { partId } = useParams();
+  const isNew = partId === 'new' || location.pathname.endsWith('/new');
+  const numericPartId = Number(partId);
+  const [part, setPart] = useState<PlatformPart>();
+  const [parts, setParts] = useState<PlatformPart[]>([]);
+  const [materials, setMaterials] = useState<PlatformPartMaterialAttribute[]>([]);
+  const [sizes, setSizes] = useState<PlatformPartSizeAttribute[]>([]);
+  const [prints, setPrints] = useState<PlatformPartPrintAttribute[]>([]);
+  const [processes, setProcesses] = useState<PlatformPartProcessAttribute[]>([]);
+  const [factories, setFactories] = useState<PlatformPartFactoryCapability[]>([]);
+  const [factoryMasters, setFactoryMasters] = useState<PlatformFactory[]>([]);
+  const [loading, setLoading] = useState(!isNew);
+  const [modalKind, setModalKind] = useState<AttributeKind>();
+  const [form] = Form.useForm();
+  const [attributeForm] = Form.useForm();
+  const { options: statusOptions } = useDropdownOptions('common.status');
+
+  async function load() {
+    const [partRows, factoryRows] = await Promise.all([
+      platformClient.listParts(),
+      platformClient.listFactories()
+    ]);
+    setParts(partRows);
+    setFactoryMasters(factoryRows.filter((item) => item.status === 'ACTIVE'));
+    if (isNew || !numericPartId) {
+      form.setFieldsValue({ status: 'ACTIVE' });
+      setLoading(false);
+      return;
+    }
+    const current = partRows.find((item) => item.partId === numericPartId);
+    if (!current) {
+      throw new Error('部材が見つかりません');
+    }
+    setPart(current);
+    form.setFieldsValue(current);
+    const [materialRows, sizeRows, printRows, processRows, factoryCapabilities] = await Promise.all([
+      platformClient.listPartMaterials(numericPartId),
+      platformClient.listPartSizes(numericPartId),
+      platformClient.listPartPrints(numericPartId),
+      platformClient.listPartProcesses(numericPartId),
+      platformClient.listPartFactoryCapabilities(numericPartId)
+    ]);
+    setMaterials(materialRows);
+    setSizes(sizeRows);
+    setPrints(printRows);
+    setProcesses(processRows);
+    setFactories(factoryCapabilities);
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    void load().catch((caught) => {
+      setLoading(false);
+      message.error(caught instanceof Error ? caught.message : '部材詳細の取得に失敗しました');
+    });
+  }, [partId]);
+
+  async function savePart(values: Partial<PlatformPart>) {
+    const saved = isNew
+      ? await platformClient.createPart(values as Partial<PlatformPart> & { partName: string })
+      : await platformClient.updatePart(numericPartId, values);
+    setPart(saved);
+    form.setFieldsValue(saved);
+    message.success('部材を保存しました');
+    if (isNew) {
+      navigate(`/masters/parts-materials/${saved.partId}`, { replace: true });
+    }
+  }
+
+  function openAttribute(kind: AttributeKind) {
+    attributeForm.resetFields();
+    attributeForm.setFieldsValue({ status: 'ACTIVE' });
+    setModalKind(kind);
+  }
+
+  async function reloadAttributes() {
+    if (!part) return;
+    const [materialRows, sizeRows, printRows, processRows, factoryCapabilities] = await Promise.all([
+      platformClient.listPartMaterials(part.partId),
+      platformClient.listPartSizes(part.partId),
+      platformClient.listPartPrints(part.partId),
+      platformClient.listPartProcesses(part.partId),
+      platformClient.listPartFactoryCapabilities(part.partId)
+    ]);
+    setMaterials(materialRows);
+    setSizes(sizeRows);
+    setPrints(printRows);
+    setProcesses(processRows);
+    setFactories(factoryCapabilities);
+  }
+
+  async function saveAttribute(values: Record<string, unknown>) {
+    if (!part || !modalKind) return;
+    if (modalKind === 'material') {
+      await platformClient.createPartMaterial(part.partId, values as Partial<PlatformPartMaterialAttribute> & { materialName: string });
+    }
+    if (modalKind === 'size') {
+      await platformClient.createPartSize(part.partId, values as Partial<PlatformPartSizeAttribute> & { sizeText: string });
+    }
+    if (modalKind === 'print') {
+      await platformClient.createPartPrint(part.partId, values as Partial<PlatformPartPrintAttribute> & { printSpecText: string });
+    }
+    if (modalKind === 'process') {
+      await platformClient.createPartProcess(part.partId, values as Partial<PlatformPartProcessAttribute> & { processName: string });
+    }
+    if (modalKind === 'factory') {
+      await platformClient.createPartFactoryCapability(part.partId, values as { factoryId: number; processName?: string; sortOrder: number; status: string; remark?: string });
+    }
+    message.success('明細を保存しました');
+    setModalKind(undefined);
+    attributeForm.resetFields();
+    await reloadAttributes();
+  }
+
+  if (loading) {
+    return (
+      <div className="page">
+        <PageHeader title="部材・材料マスタ詳細" breadcrumb={['SalesOne', 'マスタ管理', '原価計算マスタ', String(partId)]} actions={<Button onClick={() => navigate('/masters/parts-materials')}>一覧へ戻る</Button>} />
+        <section className="qf-card"><Spin /></section>
+      </div>
+    );
+  }
+
+  const parentPartOptions = parts
+    .filter((item) => item.partId !== part?.partId)
+    .map((item) => ({ value: item.partId, label: item.partName }));
+  const factoryOptions = factoryMasters.map((item) => ({ value: item.factoryId, label: item.factoryName }));
+  const canEditChildren = Boolean(part);
+
+  return (
+    <div className="page">
+      <PageHeader
+        title={isNew ? '部材・材料マスタ新規作成' : '部材・材料マスタ詳細'}
+        breadcrumb={['SalesOne', 'マスタ管理', '原価計算マスタ', isNew ? '新規' : part?.partName ?? String(partId)]}
+        actions={<Button onClick={() => navigate('/masters/parts-materials')}>一覧へ戻る</Button>}
+      />
+      <section className="qf-card customer-detail-shell">
+        <Tabs
+          className="customer-detail-tabs"
+          items={[
+            {
+              key: 'basic',
+              label: '基本情報',
+              children: (
+                <Form form={form} layout="vertical" onFinish={savePart}>
+                  <div className="customer-detail-form-grid">
+                    <div className="customer-detail-form-section">
+                      <div className="module-section-title"><span>部材識別</span></div>
+                      <div className="two-form-column">
+                        <Form.Item label="部材コード" name="partCode"><Input placeholder="未入力の場合は自動採番" /></Form.Item>
+                        <Form.Item label="部材名" name="partName" rules={[{ required: true }]}><Input /></Form.Item>
+                        <Form.Item label="親部材" name="parentPartId"><Select allowClear options={parentPartOptions} /></Form.Item>
+                        <Form.Item label="状態" name="status"><Select options={statusOptions} /></Form.Item>
+                        <Form.Item label="既定単位" name="defaultUnit"><Input /></Form.Item>
+                        <Form.Item label="既定単価" name="defaultUnitPrice"><InputNumber min={0} precision={0} style={{ width: '100%' }} /></Form.Item>
+                        <Form.Item label="発注数量ルール" name="defaultOrderQtyFormula"><Input placeholder="発注数量+500" /></Form.Item>
+                        <Form.Item label="表示順" name="sortOrder"><InputNumber min={0} precision={0} style={{ width: '100%' }} /></Form.Item>
+                      </div>
+                      <Form.Item label="備考" name="remark"><Input.TextArea rows={3} /></Form.Item>
+                    </div>
+                  </div>
+                  <div className="customer-detail-actions">
+                    <Button type="primary" htmlType="submit">部材を保存</Button>
+                  </div>
+                </Form>
+              )
+            },
+            ...(canEditChildren
+              ? [
+                  {
+                    key: 'materials',
+                    label: '材料',
+                    children: (
+                      <AttributeTable
+                        buttonText="材料を追加"
+                        onAdd={() => openAttribute('material')}
+                        rowKey="partMaterialId"
+                        data={materials}
+                        columns={[
+                          { title: '材料名称', dataIndex: 'materialName' },
+                          { title: '仕様説明', dataIndex: 'materialSpec', render: (value?: string) => value ?? '-' },
+                          { title: '単位', dataIndex: 'unit', render: (value?: string) => value ?? '-' },
+                          { title: '単価', dataIndex: 'unitPrice', render: (value?: number) => value == null ? '-' : Math.round(Number(value)).toLocaleString() },
+                          { title: '表示順', dataIndex: 'sortOrder' },
+                          { title: '状態', dataIndex: 'status', render: statusTag },
+                          { title: 'アクション', render: (_: unknown, record: PlatformPartMaterialAttribute) => <DeleteButton onConfirm={async () => { await platformClient.deletePartMaterial(record.partMaterialId); await reloadAttributes(); }} /> }
+                        ]}
+                      />
+                    )
+                  },
+                  {
+                    key: 'sizes',
+                    label: 'サイズ',
+                    children: (
+                      <AttributeTable
+                        buttonText="サイズを追加"
+                        onAdd={() => openAttribute('size')}
+                        rowKey="partSizeOptionId"
+                        data={sizes}
+                        columns={[
+                          { title: 'サイズ説明', dataIndex: 'sizeText' },
+                          { title: '縦', dataIndex: 'verticalMm', render: (value?: number) => value ?? '-' },
+                          { title: '横', dataIndex: 'horizontalMm', render: (value?: number) => value ?? '-' },
+                          { title: '高さ', dataIndex: 'heightMm', render: (value?: number) => value ?? '-' },
+                          { title: '単位', dataIndex: 'unit', render: (value?: string) => value ?? '-' },
+                          { title: '表示順', dataIndex: 'sortOrder' },
+                          { title: '状態', dataIndex: 'status', render: statusTag },
+                          { title: 'アクション', render: (_: unknown, record: PlatformPartSizeAttribute) => <DeleteButton onConfirm={async () => { await platformClient.deletePartSize(record.partSizeOptionId); await reloadAttributes(); }} /> }
+                        ]}
+                      />
+                    )
+                  },
+                  {
+                    key: 'prints',
+                    label: '印刷色',
+                    children: (
+                      <AttributeTable
+                        buttonText="印刷色を追加"
+                        onAdd={() => openAttribute('print')}
+                        rowKey="partPrintSpecId"
+                        data={prints}
+                        columns={[
+                          { title: '印刷説明', dataIndex: 'printSpecText' },
+                          { title: '表面色', dataIndex: 'frontColor', render: (value?: string) => value ?? '-' },
+                          { title: '背面色', dataIndex: 'backColor', render: (value?: string) => value ?? '-' },
+                          { title: '表示順', dataIndex: 'sortOrder' },
+                          { title: '状態', dataIndex: 'status', render: statusTag },
+                          { title: 'アクション', render: (_: unknown, record: PlatformPartPrintAttribute) => <DeleteButton onConfirm={async () => { await platformClient.deletePartPrint(record.partPrintSpecId); await reloadAttributes(); }} /> }
+                        ]}
+                      />
+                    )
+                  },
+                  {
+                    key: 'processes',
+                    label: '加工',
+                    children: (
+                      <AttributeTable
+                        buttonText="加工を追加"
+                        onAdd={() => openAttribute('process')}
+                        rowKey="partProcessId"
+                        data={processes}
+                        columns={[
+                          { title: '加工名称', dataIndex: 'processName' },
+                          { title: '分類', dataIndex: 'processCategory', render: (value?: string) => value ?? '-' },
+                          { title: '単位', dataIndex: 'unit', render: (value?: string) => value ?? '-' },
+                          { title: '単価', dataIndex: 'unitPrice', render: (value?: number) => value == null ? '-' : Math.round(Number(value)).toLocaleString() },
+                          { title: '表示順', dataIndex: 'sortOrder' },
+                          { title: '状態', dataIndex: 'status', render: statusTag },
+                          { title: 'アクション', render: (_: unknown, record: PlatformPartProcessAttribute) => <DeleteButton onConfirm={async () => { await platformClient.deletePartProcess(record.partProcessId); await reloadAttributes(); }} /> }
+                        ]}
+                      />
+                    )
+                  },
+                  {
+                    key: 'factories',
+                    label: '可加工工場',
+                    children: (
+                      <AttributeTable
+                        buttonText="工場を追加"
+                        onAdd={() => openAttribute('factory')}
+                        rowKey="partFactoryCapabilityId"
+                        data={factories}
+                        columns={[
+                          { title: '工場', dataIndex: 'processorName' },
+                          { title: '加工説明', dataIndex: 'processName', render: (value?: string) => value ?? '-' },
+                          { title: '表示順', dataIndex: 'sortOrder' },
+                          { title: '状態', dataIndex: 'status', render: statusTag },
+                          { title: 'アクション', render: (_: unknown, record: PlatformPartFactoryCapability) => <DeleteButton onConfirm={async () => { if (record.partFactoryCapabilityId) await platformClient.deletePartFactoryCapability(record.partFactoryCapabilityId); await reloadAttributes(); }} /> }
+                        ]}
+                      />
+                    )
+                  }
+                ]
+              : [])
+          ]}
+        />
+      </section>
+      <Modal
+        title={modalTitle(modalKind)}
+        open={Boolean(modalKind)}
+        onCancel={() => setModalKind(undefined)}
+        onOk={() => attributeForm.submit()}
+        okText="保存"
+        cancelText="キャンセル"
+        destroyOnHidden
+        forceRender
+      >
+        <Form form={attributeForm} layout="vertical" onFinish={saveAttribute}>
+          {modalKind === 'material' ? (
+            <>
+              <Form.Item label="材料名称" name="materialName" rules={[{ required: true }]}><Input /></Form.Item>
+              <Form.Item label="仕様説明" name="materialSpec"><Input /></Form.Item>
+              <div className="two-form-column">
+                <Form.Item label="単位" name="unit"><Input /></Form.Item>
+                <Form.Item label="単価" name="unitPrice"><InputNumber min={0} precision={0} style={{ width: '100%' }} /></Form.Item>
+              </div>
+            </>
+          ) : null}
+          {modalKind === 'size' ? (
+            <>
+              <Form.Item label="サイズ説明" name="sizeText" rules={[{ required: true }]}><Input placeholder="W50×H70mm" /></Form.Item>
+              <div className="two-form-column">
+                <Form.Item label="縦" name="verticalMm"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
+                <Form.Item label="横" name="horizontalMm"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
+                <Form.Item label="高さ" name="heightMm"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
+                <Form.Item label="単位" name="unit"><Input placeholder="mm" /></Form.Item>
+              </div>
+            </>
+          ) : null}
+          {modalKind === 'print' ? (
+            <>
+              <Form.Item label="印刷説明" name="printSpecText" rules={[{ required: true }]}><Input placeholder="4C+白" /></Form.Item>
+              <div className="two-form-column">
+                <Form.Item label="表面色" name="frontColor"><Input /></Form.Item>
+                <Form.Item label="背面色" name="backColor"><Input /></Form.Item>
+              </div>
+            </>
+          ) : null}
+          {modalKind === 'process' ? (
+            <>
+              <Form.Item label="加工名称" name="processName" rules={[{ required: true }]}><Input /></Form.Item>
+              <div className="two-form-column">
+                <Form.Item label="分類" name="processCategory"><Input /></Form.Item>
+                <Form.Item label="単位" name="unit"><Input /></Form.Item>
+                <Form.Item label="単価" name="unitPrice"><InputNumber min={0} precision={0} style={{ width: '100%' }} /></Form.Item>
+              </div>
+            </>
+          ) : null}
+          {modalKind === 'factory' ? (
+            <>
+              <Form.Item label="工場" name="factoryId" rules={[{ required: true }]}><Select showSearch optionFilterProp="label" options={factoryOptions} /></Form.Item>
+              <Form.Item label="加工説明" name="processName"><Input /></Form.Item>
+            </>
+          ) : null}
+          <div className="two-form-column">
+            <Form.Item label="表示順" name="sortOrder"><InputNumber min={0} precision={0} style={{ width: '100%' }} /></Form.Item>
+            <Form.Item label="状態" name="status"><Select options={statusOptions} /></Form.Item>
+          </div>
+          <Form.Item label="備考" name="remark"><Input.TextArea rows={2} /></Form.Item>
+        </Form>
+      </Modal>
+    </div>
+  );
+}
+
+function AttributeTable<T extends object>({ buttonText, onAdd, rowKey, data, columns }: { buttonText: string; onAdd: () => void; rowKey: string; data: T[]; columns: TableColumnsType<T> }) {
+  return (
+    <>
+      <div className="customer-detail-actions">
+        <Button type="primary" icon={<PlusOutlined />} onClick={onAdd}>{buttonText}</Button>
+      </div>
+      <Table<T> rowKey={rowKey} size="small" pagination={false} dataSource={data} columns={columns} />
+    </>
+  );
+}
+
+function DeleteButton({ onConfirm }: { onConfirm: () => Promise<void> }) {
+  return (
+    <Popconfirm title="この明細を削除しますか？" okText="削除" cancelText="キャンセル" onConfirm={onConfirm}>
+      <Button danger size="small">削除</Button>
+    </Popconfirm>
+  );
+}
+
+function statusTag(status: string) {
+  return <Tag color={status === 'ACTIVE' ? 'green' : 'default'}>{status}</Tag>;
+}
+
+function modalTitle(kind?: AttributeKind) {
+  if (kind === 'material') return '材料を追加';
+  if (kind === 'size') return 'サイズを追加';
+  if (kind === 'print') return '印刷色を追加';
+  if (kind === 'process') return '加工を追加';
+  if (kind === 'factory') return '工場を追加';
+  return '';
 }

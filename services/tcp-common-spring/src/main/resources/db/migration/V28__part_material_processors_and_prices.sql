@@ -13,11 +13,11 @@ CREATE TABLE IF NOT EXISTS platform_part_material_processors (
   INDEX idx_part_material_processors_processor (processor_id, status)
 );
 
-ALTER TABLE platform_supplier_prices ADD COLUMN part_material_option_id BIGINT NULL AFTER supplier_id;
-ALTER TABLE platform_supplier_prices ADD COLUMN size_option_id BIGINT NULL AFTER material_id;
-ALTER TABLE platform_supplier_prices ADD COLUMN print_spec_id BIGINT NULL AFTER size_option_id;
-ALTER TABLE platform_supplier_prices ADD INDEX idx_supplier_prices_option_processor (part_material_option_id, supplier_id, status);
-ALTER TABLE platform_supplier_prices ADD INDEX idx_supplier_prices_size_print (size_option_id, print_spec_id, status);
+ALTER TABLE platform_supplier_prices ADD COLUMN part_material_option_id BIGINT NULL;
+ALTER TABLE platform_supplier_prices ADD COLUMN size_option_id BIGINT NULL;
+ALTER TABLE platform_supplier_prices ADD COLUMN print_spec_id BIGINT NULL;
+CREATE INDEX idx_supplier_prices_option_processor ON platform_supplier_prices (part_material_option_id, supplier_id, status);
+CREATE INDEX idx_supplier_prices_size_print ON platform_supplier_prices (size_option_id, print_spec_id, status);
 
 INSERT INTO platform_factories
   (factory_code, factory_name, factory_type, notification_method, fax_required, system_notification_supported, overseas_import_cost_required, status)
@@ -63,11 +63,19 @@ WHERE o.default_processor_name IS NOT NULL
   );
 
 UPDATE platform_supplier_prices p
-JOIN platform_part_material_options o
-  ON o.part_id = p.part_id
- AND o.material_id = p.material_id
-SET p.part_material_option_id = o.option_id
-WHERE p.part_material_option_id IS NULL;
+SET part_material_option_id = (
+  SELECT MIN(o.option_id)
+  FROM platform_part_material_options o
+  WHERE o.part_id = p.part_id
+    AND o.material_id = p.material_id
+)
+WHERE p.part_material_option_id IS NULL
+  AND EXISTS (
+    SELECT 1
+    FROM platform_part_material_options o
+    WHERE o.part_id = p.part_id
+      AND o.material_id = p.material_id
+  );
 
 INSERT INTO platform_part_material_processors
   (option_id, processor_id, is_default, sort_order, status, remark)

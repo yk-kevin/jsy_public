@@ -1,6 +1,6 @@
 {
   "schema": "tcp-erp-current-frontend/v1",
-  "generatedAt": "2026-04-29",
+  "generatedAt": "2026-05-05",
   "sourceApp": {
     "name": "tcp-erp-admin",
     "path": "apps/tcp-erp-admin",
@@ -64,7 +64,7 @@
     },
     {
       "key": "estimates",
-      "label": "見積案件",
+      "label": "見積案件管理",
       "icon": "FileSearchOutlined",
       "children": [
         {
@@ -74,20 +74,44 @@
         },
         {
           "key": "/estimates/new",
-          "label": "案件作成",
+          "label": "新規見積案件",
           "path": "/estimates/new"
         }
       ]
     },
     {
       "key": "proofs",
-      "label": "校正依頼",
+      "label": "校正管理",
       "icon": "FormOutlined",
       "children": [
         {
           "key": "/proofs",
           "label": "校正依頼一覧",
           "path": "/proofs"
+        }
+      ]
+    },
+    {
+      "key": "production-purchase",
+      "label": "生産・仕入管理",
+      "icon": "ToolOutlined",
+      "children": [
+        {
+          "key": "/production/instructions",
+          "label": "生産指示・仕入一覧",
+          "path": "/production/instructions"
+        }
+      ]
+    },
+    {
+      "key": "finance",
+      "label": "売上・入金管理",
+      "icon": "DollarOutlined",
+      "children": [
+        {
+          "key": "/finance/sales-postings",
+          "label": "売上計上・入金確認",
+          "path": "/finance/sales-postings"
         }
       ]
     },
@@ -103,7 +127,7 @@
         },
         {
           "key": "/masters/product-types",
-          "label": "商品タイプ",
+          "label": "商品区分マスタ",
           "path": "/masters/product-types"
         },
         {
@@ -120,12 +144,12 @@
     },
     {
       "key": "settings",
-      "label": "設定",
+      "label": "システム設定",
       "icon": "SettingOutlined",
       "children": [
         {
           "key": "/settings/users",
-          "label": "ユーザー・権限設定",
+          "label": "ユーザー・権限管理",
           "path": "/settings/users"
         }
       ]
@@ -133,12 +157,12 @@
   ],
   "documentedPhaseOneMenus": [
     "ダッシュボード",
-    "見積案件",
-    "校正依頼",
-    "最終見積",
-    "受注・売上",
+    "見積案件管理",
+    "校正管理",
+    "生産・仕入管理",
+    "売上・入金管理",
     "マスタ管理",
-    "設定"
+    "システム設定"
   ],
   "routes": [
     {
@@ -174,7 +198,7 @@
       "file": "src/pages/estimates/EstimateListPage.tsx",
       "domain": "core",
       "menuPlacement": "runtimeMenu",
-      "title": "案件・見積一覧",
+      "title": "見積案件一覧",
       "primaryApiCalls": [
         "listCases",
         "getDashboard"
@@ -186,7 +210,7 @@
       "file": "src/pages/estimates/EstimateCreatePage.tsx",
       "domain": "core",
       "menuPlacement": "runtimeMenu",
-      "title": "案件作成",
+      "title": "新規見積案件",
       "primaryApiCalls": [
         "listCustomers",
         "listCustomerContacts",
@@ -235,7 +259,7 @@
       "file": "src/pages/estimates/EstimateQuotePreviewPage.tsx",
       "domain": "quote",
       "menuPlacement": "routeOnly",
-      "title": "概算报价书生成",
+      "title": "概算見積書生成",
       "primaryApiCalls": [
         "getCaseByNo",
         "getQuoteDocumentDraft",
@@ -288,30 +312,6 @@
       ]
     },
     {
-      "path": "/final-estimates/:id",
-      "page": "FinalEstimateOrderPage",
-      "file": "src/pages/finalEstimates/FinalEstimateOrderPage.tsx",
-      "domain": "quote",
-      "menuPlacement": "routeOnly",
-      "title": "最終見積・受注",
-      "primaryApiCalls": [
-        "getCaseByNo",
-        "getFinalEstimate",
-        "getCustomerOrder",
-        "getPurchaseReceiving",
-        "getSalesImport",
-        "getProductionInstruction",
-        "getCompletionChecks",
-        "getCaseCompletion",
-        "listBusinessFiles",
-        "receiveCustomerOrder",
-        "completeCase",
-        "generateFinalQuotePdf",
-        "sendFinalEstimate",
-        "registerFinalFeedback"
-      ]
-    },
-    {
       "path": "/production/:id/instruction",
       "page": "ProductionInstructionPage",
       "file": "src/pages/finalEstimates/ProductionInstructionPage.tsx",
@@ -329,48 +329,57 @@
       ]
     },
     {
-      "path": "/purchases/:id/receiving",
-      "page": "PurchaseReceivingPage",
-      "file": "src/pages/finalEstimates/PurchaseReceivingPage.tsx",
+      "path": "/production/:id/delivery-preparation",
+      "page": "DeliveryPreparationPage",
+      "file": "src/pages/finalEstimates/DeliveryPreparationPage.tsx",
       "domain": "delivery_finance",
       "menuPlacement": "routeOnly",
-      "title": "仕入れ・入荷",
+      "title": "納品準備",
       "primaryApiCalls": [
         "getCaseByNo",
-        "getPurchaseReceiving",
-        "savePurchaseReceiving",
-        "importPurchase"
+        "getDeliveryPreparation"
       ]
     },
     {
-      "path": "/sales/:id/customer-order",
-      "page": "CustomerOrderReceivingPage",
-      "file": "src/pages/sales/CustomerOrderReceivingPage.tsx",
-      "domain": "delivery_finance",
-      "menuPlacement": "routeOnly",
-      "title": "顧客注文書 / 顧客発注書受領",
+      "path": "/production/instructions",
+      "page": "WorkflowCaseListPage",
+      "file": "src/pages/WorkflowCaseListPage.tsx",
+      "domain": "production",
+      "menuPlacement": "runtimeMenu",
+      "title": "生産指示・仕入一覧",
       "primaryApiCalls": [
-        "getCaseByNo",
-        "getCustomerOrder",
-        "listBusinessFiles",
-        "uploadBusinessFile",
-        "receiveCustomerOrder"
+        "getDashboard"
       ]
     },
     {
-      "path": "/sales/:id/import",
-      "page": "SalesImportPage",
-      "file": "src/pages/sales/SalesImportPage.tsx",
+      "path": "/finance/sales-postings",
+      "page": "WorkflowCaseListPage",
+      "file": "src/pages/WorkflowCaseListPage.tsx",
+      "domain": "delivery_finance",
+      "menuPlacement": "runtimeMenu",
+      "title": "売上計上・入金確認",
+      "primaryApiCalls": [
+        "getDashboard"
+      ]
+    },
+    {
+      "path": "/finance/:id/sales-posting",
+      "page": "FinanceOrderIssuePage",
+      "file": "src/pages/finance/FinanceOrderIssuePage.tsx",
       "domain": "delivery_finance",
       "menuPlacement": "routeOnly",
-      "title": "売上データ取込",
+      "title": "売上計上データ作成・入金確認",
       "primaryApiCalls": [
         "getCaseByNo",
+        "getSalesPosting",
+        "saveSalesPosting",
+        "confirmSalesPostingPayment",
+        "finalizeSalesPosting",
         "getSalesImport",
-        "getSalesImportPreview",
+        "getFinalEstimate",
+        "getCustomerOrder",
         "listSalesExportHistory",
-        "uploadBusinessFile",
-        "createSalesExportHistory",
+        "generateSalesImportExport",
         "importSales"
       ]
     },
@@ -407,7 +416,7 @@
       "file": "src/pages/masters/ProductTypeMasterPage.tsx",
       "domain": "platform",
       "menuPlacement": "runtimeMenu",
-      "title": "商品タイプ",
+      "title": "商品区分マスタ",
       "primaryApiCalls": [
         "listProductTypes",
         "createProductType"
@@ -431,7 +440,7 @@
       "file": "src/pages/settings/UserPermissionPage.tsx",
       "domain": "platform",
       "menuPlacement": "runtimeMenu",
-      "title": "ユーザー・権限設定",
+      "title": "ユーザー・権限管理",
       "primaryApiCalls": [
         "listPlatformRoles",
         "listPlatformUsers",
@@ -460,7 +469,7 @@
         "/proofs",
         "/masters/cost-grid-templates"
       ],
-      "description": "営業向け。見積案件、校正依頼、原価計算テンプレートを中心に利用。"
+      "description": "営業向け。見積案件管理、校正管理、原価計算テンプレートを中心に利用。"
     },
     "SALES_MANAGER": {
       "menuPaths": [
@@ -473,7 +482,7 @@
         "/dashboard",
         "/proofs"
       ],
-      "description": "制版担当。校正依頼中心。"
+      "description": "制版担当。校正管理中心。"
     },
     "FACTORY": {
       "menuPaths": [
@@ -579,7 +588,6 @@
       "status": "presentButNotImportedByRuntimePages",
       "files": [
         "cases.ts",
-        "finalEstimates.ts",
         "masters.ts",
         "proofs.ts"
       ]
@@ -597,7 +605,7 @@
   "observations": [
     {
       "type": "gap",
-      "message": "文档规划了「最終見積」「受注・売上」一级菜单，但当前 MainLayout 运行时菜单未挂出这些一级菜单；对应页面以 routeOnly 形式存在。"
+      "message": "旧「最終見積」「受注・売上」一级菜单已收敛到「売上・入金管理」的「売上計上・入金確認」和案件内流程入口。"
     },
     {
       "type": "gap",

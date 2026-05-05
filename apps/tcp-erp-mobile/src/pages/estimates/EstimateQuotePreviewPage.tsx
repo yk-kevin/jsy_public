@@ -1,7 +1,7 @@
-import { DownloadOutlined, FileExcelOutlined, FilePdfOutlined, MailOutlined, ReloadOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons';
-import type { BusinessFile, EstimateDetail, QuoteDocumentDraft, QuoteLine, QuoteRecipient, QuoteSendHistory, QuoteVersion } from '@tcp/api-client';
+import { FileExcelOutlined, FilePdfOutlined, ReloadOutlined, SaveOutlined } from '@ant-design/icons';
+import type { BusinessFile, EstimateDetail, QuoteDocumentDraft, QuoteLine, QuoteRecipient, QuoteVersion } from '@tcp/api-client';
 import type { CaseSummary } from '@tcp/shared';
-import { Alert, Button, Card, Checkbox, Empty, Input, InputNumber, Modal, Select, Space, Table, Tabs, Timeline, message } from 'antd';
+import { Button, Card, Checkbox, Empty, Input, InputNumber, Modal, Space, Table, Tabs, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
@@ -14,7 +14,7 @@ import { platformClient } from '../../services/platformClient';
 
 type EditableQuoteLine = QuoteLine & { clientKey: string };
 type EditableQuoteDocumentDraft = Omit<QuoteDocumentDraft, 'lines'> & { lines: EditableQuoteLine[] };
-type LoadingAction = 'load' | 'save' | 'generate' | 'excel' | 'pdf' | 'send';
+type LoadingAction = 'load' | 'save' | 'generate' | 'excel';
 
 function normalizeDraft(draft: QuoteDocumentDraft, caseId: number): EditableQuoteDocumentDraft {
   return {
@@ -59,15 +59,12 @@ export function EstimateQuotePreviewPage() {
   const [estimateDetail, setEstimateDetail] = useState<EstimateDetail>();
   const [originalLines, setOriginalLines] = useState<EditableQuoteLine[]>([]);
   const [files, setFiles] = useState<BusinessFile[]>([]);
-  const [sendHistory, setSendHistory] = useState<QuoteSendHistory[]>([]);
   const [loadingAction, setLoadingAction] = useState<LoadingAction | undefined>('load');
   const [error, setError] = useState('');
   const [recipientModalOpen, setRecipientModalOpen] = useState(false);
   const [recipientDraft, setRecipientDraft] = useState<QuoteRecipient>({});
 
   const selected = useMemo(() => selectedLines(draft), [draft]);
-  const activeRecipient = draft?.recipient;
-  const sendDisabled = !activeRecipient?.email || !draft?.id || Boolean(loadingAction);
 
   async function refreshFiles(quoteDraftId?: number) {
     setFiles(quoteDraftId ? await platformClient.listBusinessFiles('quote_draft', String(quoteDraftId)) : []);
@@ -89,7 +86,6 @@ export function EstimateQuotePreviewPage() {
       setQuoteVersions(versions);
       setEstimateDetail(detail);
       setOriginalLines(nextDraft.lines.map((line) => ({ ...line })));
-      setSendHistory(apiDraft.sendHistory ?? []);
       await refreshFiles(apiDraft.id);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : '报价书数据无法取得。');
@@ -135,7 +131,6 @@ export function EstimateQuotePreviewPage() {
     const saved = await platformClient.saveQuoteDocumentDraft(draft.caseId, stripDraft(draft));
     const nextDraft = normalizeDraft(saved, draft.caseId);
     setDraft(nextDraft);
-    setSendHistory(saved.sendHistory ?? []);
     await refreshFiles(saved.id);
     return nextDraft;
   }
@@ -146,7 +141,6 @@ export function EstimateQuotePreviewPage() {
     const generated = await platformClient.generateQuoteDocumentFromDraft(draft.caseId, stripDraft(draft));
     const nextDraft = normalizeDraft(generated, draft.caseId);
     setDraft(nextDraft);
-    setSendHistory(generated.sendHistory ?? []);
     await refreshFiles(generated.id);
     setEstimateDetail(await platformClient.getEstimateDetail(draft.caseId));
   }, '报价书已生成', '报价书生成失败');
@@ -158,35 +152,6 @@ export function EstimateQuotePreviewPage() {
     await platformClient.exportQuoteExcel(saved.id);
     await refreshFiles(saved.id);
   }, 'Excel已生成', 'Excel下载失败');
-  const exportPdf = () => runAction('pdf', async () => {
-    const saved = await ensureSavedDraft();
-    if (!saved.id) throw new Error('报价书草稿尚未保存。');
-    await platformClient.exportQuotePdf(saved.id);
-    await refreshFiles(saved.id);
-  }, 'PDF已生成', 'PDF下载失败');
-
-  const sendToCustomer = () => {
-    if (!draft || !activeRecipient?.email || !draft.id) {
-      message.error('需要补充收件邮箱并保存草稿。');
-      return;
-    }
-    Modal.confirm({
-      title: '发送给客户',
-      content: `发送对象：${display(activeRecipient.name)} <${activeRecipient.email}>，附件类型：PDF`,
-      okText: '发送',
-      cancelText: '取消',
-      onOk: async () => {
-        await runAction('send', async () => {
-          const history = await platformClient.sendQuoteToCustomer(draft.id!, {
-            attachmentType: 'PDF',
-            recipientName: activeRecipient.name,
-            recipientEmail: activeRecipient.email!
-          });
-          setSendHistory((current) => [history, ...current]);
-        }, '发送记录已登记', '发送记录登记失败');
-      }
-    });
-  };
 
   const lineColumns: ColumnsType<EditableQuoteLine> = [
     { title: '输出', dataIndex: 'enabled', width: 70, render: (_, record) => <Checkbox checked={record.enabled} onChange={(event) => updateLine(record.clientKey, { enabled: event.target.checked })} /> },
@@ -274,24 +239,17 @@ export function EstimateQuotePreviewPage() {
                   >
                     {draft.lines.length ? <Table rowKey="clientKey" size="small" columns={lineColumns} dataSource={draft.lines} pagination={false} scroll={{ x: 650 }} /> : <Empty description="暂无报价明细" />}
                   </Card>
-                  <Card className="qf-card" title="下载 / 发送操作">
+                  <Card className="qf-card" title="下载操作">
                     <Space orientation="vertical" className="full-width">
-                      <Select value={activeRecipient?.email || undefined} placeholder="发送对象" options={activeRecipient?.email ? [{ value: activeRecipient.email, label: `${display(activeRecipient.name)} <${activeRecipient.email}>` }] : []} notFoundContent="暂无收件邮箱" />
                       <Space wrap>
                         <Button icon={<FileExcelOutlined />} loading={loadingAction === 'excel'} disabled={!draft || Boolean(loadingAction)} onClick={() => void exportExcel()}>下载 Excel</Button>
-                        <Button icon={<DownloadOutlined />} loading={loadingAction === 'pdf'} disabled={!draft || Boolean(loadingAction)} onClick={() => void exportPdf()}>下载 PDF</Button>
-                        <Button type="primary" icon={<SendOutlined />} loading={loadingAction === 'send'} disabled={sendDisabled} onClick={sendToCustomer}>发送给客户</Button>
                       </Space>
-                      {!activeRecipient?.email ? <Alert showIcon type="warning" title="需要补充收件邮箱后才能发送。" /> : null}
                       <Table rowKey="id" size="small" columns={[
                         { title: '文件名', dataIndex: 'fileName' },
                         { title: '类型', dataIndex: 'fileType' },
                         { title: '生成时间', dataIndex: 'uploadedAt', render: display }
-                      ]} dataSource={files.filter((file) => file.fileType === 'quote_pdf' || file.fileType === 'quote_excel')} pagination={false} scroll={{ x: 520 }} />
+                      ]} dataSource={files.filter((file) => file.fileType === 'quote_excel')} pagination={false} scroll={{ x: 520 }} />
                     </Space>
-                  </Card>
-                  <Card className="qf-card" title="发送记录">
-                    {sendHistory.length ? <Timeline items={sendHistory.map((item) => ({ dot: <MailOutlined />, children: `${display(item.sentAt)} ${display(item.recipientName)} <${display(item.recipientEmail)}> ${display(item.attachmentType)} ${display(item.sentBy)}` }))} /> : <Empty description="暂无发送记录" />}
                   </Card>
                 </div>
               )

@@ -35,6 +35,7 @@ public class CaseService {
         CaseStatus.ESTIMATE_PENDING_CUSTOMER_CONFIRMATION,
         List.of(
             CaseStatus.WAITING_ARTWORK,
+            CaseStatus.PROOF_REQUEST_CREATED,
             CaseStatus.SPEC_CHANGE_RECALCULATION,
             CaseStatus.LOST_OR_CANCELLED));
     ALLOWED_TRANSITIONS.put(CaseStatus.WAITING_ARTWORK, List.of(CaseStatus.ARTWORK_REGISTERED));
@@ -105,6 +106,7 @@ public class CaseService {
             request.productName(),
             request.productCategory(),
             request.expectedQuantity(),
+            request.actualQuantity(),
             request.expectedQuantityCandidates(),
             request.styleCount(),
             request.expectedDeliveryDate(),
@@ -127,7 +129,7 @@ public class CaseService {
   }
 
   public List<CaseRecord> list(CurrentUser user) {
-    return list(user, new CaseListFilter(null, null, null, null, null, null));
+    return list(user, new CaseListFilter(null, null, null, null, null, null, null));
   }
 
   public List<CaseRecord> list(CurrentUser user, CaseListFilter filter) {
@@ -189,6 +191,47 @@ public class CaseService {
             "case",
             String.valueOf(caseId),
             request.remark(),
+            Instant.now()));
+    return updated;
+  }
+
+  public CaseRecord updateActualQuantity(long caseId, Integer actualQuantity, CurrentUser user) {
+    CaseRecord current = repository.get(caseId);
+    CaseRecord updated = repository.updateActualQuantity(caseId, actualQuantity);
+    repository.appendHistory(
+        new CaseStatusHistory(
+            repository.nextHistoryId(),
+            caseId,
+            user == null ? updated.salesUserId() : user.userId(),
+            current.status(),
+            updated.status(),
+            "actual quantity updated",
+            "case",
+            String.valueOf(caseId),
+            actualQuantity == null ? "真实数量 cleared" : "真实数量: " + actualQuantity,
+            Instant.now()));
+    return updated;
+  }
+
+  public CaseRecord syncProductionCostInputs(long caseId, Integer deliveryQuantity, Integer styleCount, CurrentUser user) {
+    if (deliveryQuantity == null || deliveryQuantity <= 0) {
+      throw new IllegalArgumentException("Delivery quantity is required");
+    }
+    CaseRecord current = repository.get(caseId);
+    CaseRecord updated = repository.syncProductionCostInputs(caseId, deliveryQuantity, styleCount);
+    repository.appendHistory(
+        new CaseStatusHistory(
+            repository.nextHistoryId(),
+            caseId,
+            user == null ? updated.salesUserId() : user.userId(),
+            current.status(),
+            updated.status(),
+            "production cost inputs synced",
+            "case",
+            String.valueOf(caseId),
+            styleCount == null
+                ? "deliveryQuantity=" + deliveryQuantity
+                : "deliveryQuantity=" + deliveryQuantity + ", styleCount=" + styleCount,
             Instant.now()));
     return updated;
   }

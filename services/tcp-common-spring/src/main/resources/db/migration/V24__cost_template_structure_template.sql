@@ -142,51 +142,71 @@ WHERE r.template_sheet_id IN (
   );
 
 UPDATE quote_cost_grid_template_cells c
-JOIN quote_cost_grid_template_rows r
-  ON r.template_sheet_id = c.template_sheet_id AND r.row_key = c.row_key
-SET c.default_value = NULL,
-    c.formula_text = NULL,
-    c.cell_role = 'input',
-    c.value_type = 'number',
-    c.editable = TRUE
+SET default_value = NULL,
+    formula_text = NULL,
+    cell_role = 'input',
+    value_type = 'number',
+    editable = TRUE
 WHERE c.template_sheet_id IN (
     SELECT template_sheet_id
     FROM quote_cost_grid_template_sheets
     WHERE template_version_id = 1 AND sheet_role = 'cost_quantity'
   )
   AND c.column_key = 'AC'
-  AND r.row_key <> 'summary';
+  AND EXISTS (
+    SELECT 1
+    FROM quote_cost_grid_template_rows r
+    WHERE r.template_sheet_id = c.template_sheet_id
+      AND r.row_key = c.row_key
+      AND r.row_key <> 'summary'
+  );
 
 UPDATE quote_cost_grid_template_cells c
-JOIN quote_cost_grid_template_rows r
-  ON r.template_sheet_id = c.template_sheet_id AND r.row_key = c.row_key
-SET c.default_value = CASE WHEN r.row_key = 'body' THEN COALESCE(NULLIF(c.default_value, ''), '228.48') ELSE NULL END,
-    c.formula_text = NULL,
-    c.cell_role = 'input',
-    c.value_type = 'money',
-    c.editable = TRUE
+SET default_value = CASE WHEN c.row_key = 'body' THEN COALESCE(NULLIF(c.default_value, ''), '228.48') ELSE NULL END,
+    formula_text = NULL,
+    cell_role = 'input',
+    value_type = 'money',
+    editable = TRUE
 WHERE c.template_sheet_id IN (
     SELECT template_sheet_id
     FROM quote_cost_grid_template_sheets
     WHERE template_version_id = 1 AND sheet_role = 'cost_quantity'
   )
   AND c.column_key = 'AF'
-  AND r.row_key <> 'summary';
+  AND EXISTS (
+    SELECT 1
+    FROM quote_cost_grid_template_rows r
+    WHERE r.template_sheet_id = c.template_sheet_id
+      AND r.row_key = c.row_key
+      AND r.row_key <> 'summary'
+  );
 
 UPDATE quote_cost_grid_template_cells c
-JOIN quote_cost_grid_template_rows r
-  ON r.template_sheet_id = c.template_sheet_id AND r.row_key = c.row_key
-SET c.default_value = NULL,
-    c.formula_text = CASE WHEN r.row_key = 'summary' THEN '=SUM(AH13:AH42)' ELSE CONCAT('=AC', r.row_no, '*AF', r.row_no) END,
-    c.cell_role = 'formula',
-    c.value_type = 'money',
-    c.editable = TRUE
+SET default_value = NULL,
+    formula_text = CASE
+      WHEN c.row_key = 'summary' THEN '=SUM(AH13:AH42)'
+      ELSE CONCAT(
+        '=AC',
+        (SELECT MAX(r.row_no) FROM quote_cost_grid_template_rows r WHERE r.template_sheet_id = c.template_sheet_id AND r.row_key = c.row_key),
+        '*AF',
+        (SELECT MAX(r.row_no) FROM quote_cost_grid_template_rows r WHERE r.template_sheet_id = c.template_sheet_id AND r.row_key = c.row_key)
+      )
+    END,
+    cell_role = 'formula',
+    value_type = 'money',
+    editable = TRUE
 WHERE c.template_sheet_id IN (
     SELECT template_sheet_id
     FROM quote_cost_grid_template_sheets
     WHERE template_version_id = 1 AND sheet_role = 'cost_quantity'
   )
-  AND c.column_key = 'AH';
+  AND c.column_key = 'AH'
+  AND EXISTS (
+    SELECT 1
+    FROM quote_cost_grid_template_rows r
+    WHERE r.template_sheet_id = c.template_sheet_id
+      AND r.row_key = c.row_key
+  );
 
 UPDATE quote_cost_grid_template_cells
 SET default_value = NULL,
@@ -284,27 +304,31 @@ WHERE s.template_version_id = 1
   );
 
 UPDATE quote_cost_grid_template_columns c
-JOIN quote_cost_grid_template_sheets s ON s.template_sheet_id = c.template_sheet_id
-SET c.label = CASE c.column_key
+SET label = CASE c.column_key
       WHEN 'A' THEN '入力フィールド'
       WHEN 'B' THEN '入力タイプ'
       WHEN 'C' THEN '画像枠'
       WHEN 'D' THEN '必須'
       WHEN 'E' THEN '備考'
-      ELSE c.label
+      ELSE label
     END,
-    c.value_type = 'text',
-    c.sort_order = CASE c.column_key
+    value_type = 'text',
+    sort_order = CASE c.column_key
       WHEN 'A' THEN 1
       WHEN 'B' THEN 2
       WHEN 'C' THEN 3
       WHEN 'D' THEN 4
       WHEN 'E' THEN 5
-      ELSE c.sort_order
+      ELSE sort_order
     END
-WHERE s.template_version_id = 1
-  AND s.sheet_role IN ('spec_template', 'style_detail_template', 'content_template')
-  AND c.column_key IN ('A', 'B', 'C', 'D', 'E');
+WHERE c.column_key IN ('A', 'B', 'C', 'D', 'E')
+  AND EXISTS (
+    SELECT 1
+    FROM quote_cost_grid_template_sheets s
+    WHERE s.template_sheet_id = c.template_sheet_id
+      AND s.template_version_id = 1
+      AND s.sheet_role IN ('spec_template', 'style_detail_template', 'content_template')
+  );
 
 INSERT INTO quote_cost_grid_template_rows
   (template_sheet_id, row_key, row_no, label, sort_order)

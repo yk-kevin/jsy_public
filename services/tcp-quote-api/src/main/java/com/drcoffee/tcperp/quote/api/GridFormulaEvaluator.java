@@ -35,8 +35,9 @@ final class GridFormulaEvaluator {
     }
     Map<CellKey, CellResult> results = new LinkedHashMap<>();
     for (CellKey key : cells.keySet()) {
+      CellInput input = cells.get(key);
       Value value = values.getOrDefault(key, Value.number(BigDecimal.ZERO));
-      results.put(key, new CellResult(format(value), errors.get(key)));
+      results.put(key, new CellResult(format(value, input == null ? null : input.valueType()), errors.get(key)));
     }
     return results;
   }
@@ -65,6 +66,7 @@ final class GridFormulaEvaluator {
       } else {
         value = parseRaw(input.rawValue());
       }
+      value = normalizeValue(value, input.valueType());
       values.put(key, value);
       errors.remove(key);
       return value;
@@ -103,11 +105,26 @@ final class GridFormulaEvaluator {
     return new BigDecimal(cleaned, MATH_CONTEXT);
   }
 
-  private static String format(Value value) {
+  private static Value normalizeValue(Value value, String valueType) {
+    if (value.kind() == ValueKind.NUMBER && isMoney(valueType)) {
+      return Value.number(roundYen(value.number()));
+    }
+    return value;
+  }
+
+  private static boolean isMoney(String valueType) {
+    return valueType != null && "money".equalsIgnoreCase(valueType.trim());
+  }
+
+  private static BigDecimal roundYen(BigDecimal value) {
+    return value == null ? BigDecimal.ZERO : value.setScale(0, RoundingMode.HALF_UP);
+  }
+
+  private static String format(Value value, String valueType) {
     if (value.kind() == ValueKind.TEXT) {
       return value.text();
     }
-    BigDecimal number = value.number().stripTrailingZeros();
+    BigDecimal number = (isMoney(valueType) ? roundYen(value.number()) : value.number()).stripTrailingZeros();
     if (number.scale() < 0) {
       number = number.setScale(0);
     }
@@ -116,7 +133,11 @@ final class GridFormulaEvaluator {
 
   record CellKey(String sheetName, String cellRef) {}
 
-  record CellInput(String sheetName, String cellRef, String rawValue, String formulaText) {}
+  record CellInput(String sheetName, String cellRef, String rawValue, String formulaText, String valueType) {
+    CellInput(String sheetName, String cellRef, String rawValue, String formulaText) {
+      this(sheetName, cellRef, rawValue, formulaText, "number");
+    }
+  }
 
   record CellResult(String calculatedValue, String errorMessage) {}
 
@@ -473,7 +494,7 @@ final class GridFormulaEvaluator {
     }
 
     private String asText(Value value) {
-      return value.kind() == ValueKind.TEXT ? value.text() : format(value);
+      return value.kind() == ValueKind.TEXT ? value.text() : format(value, null);
     }
 
     private FormulaException error(String message) {

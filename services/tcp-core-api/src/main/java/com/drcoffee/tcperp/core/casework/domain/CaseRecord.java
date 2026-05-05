@@ -1,6 +1,7 @@
 package com.drcoffee.tcperp.core.casework.domain;
 
 import com.drcoffee.tcperp.common.domain.CaseStatus;
+import com.drcoffee.tcperp.common.domain.CaseQuoteStatus;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -15,9 +16,13 @@ public record CaseRecord(
     String salesUserName,
     CaseStatus status,
     String statusLabel,
+    CaseQuoteStatus quoteStatus,
+    String quoteStatusLabel,
+    Integer quoteRoundNo,
     String productName,
     String productCategory,
     Integer expectedQuantity,
+    Integer actualQuantity,
     List<Integer> expectedQuantityCandidates,
     Integer styleCount,
     LocalDate expectedDeliveryDate,

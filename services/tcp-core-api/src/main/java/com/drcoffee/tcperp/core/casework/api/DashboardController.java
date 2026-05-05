@@ -1,6 +1,7 @@
 package com.drcoffee.tcperp.core.casework.api;
 
 import com.drcoffee.tcperp.common.security.CurrentUser;
+import com.drcoffee.tcperp.common.domain.CaseQuoteStatus;
 import com.drcoffee.tcperp.core.casework.domain.CaseRecord;
 import com.drcoffee.tcperp.core.casework.infrastructure.JdbcCaseRepository;
 import java.sql.ResultSet;
@@ -30,6 +31,7 @@ class DashboardController {
     List<CaseRecord> cases = caseRepository.list(user);
     return new DashboardDto(
         kpis(cases),
+        productionKpis(cases),
         todos(),
         activities(cases),
         flowSteps(),
@@ -53,12 +55,62 @@ class DashboardController {
 
   private List<KpiDto> kpis(List<CaseRecord> cases) {
     return List.of(
-        new KpiDto("進行中案件", cases.stream().filter(this::inProgress).count()),
-        new KpiDto("概算待ち", cases.stream().filter(this::estimatePending).count()),
-        new KpiDto("校正中", cases.stream().filter(this::proofing).count()),
-        new KpiDto("最終見積待ち", cases.stream().filter(this::finalEstimatePending).count()),
-        new KpiDto("顧客発注書未受領", cases.stream().filter(c -> "CUSTOMER_ORDER_NOT_RECEIVED".equals(c.status().name())).count()),
-        new KpiDto("売上データ未取込", cases.stream().filter(c -> "SALES_DATA_NOT_IMPORTED".equals(c.status().name())).count()));
+        quoteKpi(CaseQuoteStatus.FIRST_QUOTE_IN_PROGRESS, cases),
+        quoteKpi(CaseQuoteStatus.REQUOTE_IN_PROGRESS, cases),
+        quoteKpi(CaseQuoteStatus.FINAL_QUOTE_IN_PROGRESS, cases),
+        quoteKpi(CaseQuoteStatus.QUOTE_CONFIRMED, cases),
+        quoteKpi(CaseQuoteStatus.QUOTE_TERMINATED, cases));
+  }
+
+  private KpiDto quoteKpi(CaseQuoteStatus status, List<CaseRecord> cases) {
+    return new KpiDto(
+        status.label(),
+        cases.stream().filter(item -> status.equals(item.quoteStatus())).count(),
+        status.name(),
+        null);
+  }
+
+  private List<KpiDto> productionKpis(List<CaseRecord> cases) {
+    return List.of(
+        productionKpi("下版/生产联络", "productionContact", cases),
+        productionKpi("生产中", "productionInProgress", cases),
+        productionKpi("生産完了", "productionCompleted", cases),
+        productionKpi("最终报价", "finalQuote", cases),
+        productionKpi("入账", "posted", cases));
+  }
+
+  private KpiDto productionKpi(String title, String statusGroup, List<CaseRecord> cases) {
+    return new KpiDto(
+        title,
+        cases.stream().filter(item -> productionStatusGroup(statusGroup).contains(item.status().name())).count(),
+        null,
+        statusGroup);
+  }
+
+  private Set<String> productionStatusGroup(String statusGroup) {
+    return switch (statusGroup) {
+      case "productionContact" ->
+          Set.of(
+              "WAITING_PLATE_RELEASE",
+              "PLATE_RELEASED_BOM_LOCKED",
+              "WAITING_PRODUCTION_ORDER",
+              "PRODUCTION_INSTRUCTION_SENT");
+      case "productionInProgress" -> Set.of("PRODUCTION_IN_PROGRESS");
+      case "productionCompleted" ->
+          Set.of(
+              "PRODUCTION_COMPLETED",
+              "SHIPPED",
+              "RECEIVED",
+              "WAITING_PURCHASE_POSTING",
+              "WAITING_FINAL_ESTIMATE");
+      case "finalQuote" ->
+          Set.of(
+              "FINAL_ESTIMATE_PENDING_CUSTOMER_FEEDBACK",
+              "CUSTOMER_ORDER_NOT_RECEIVED",
+              "SALES_DATA_NOT_IMPORTED");
+      case "posted" -> Set.of("POSTED", "COMPLETED");
+      default -> Set.of();
+    };
   }
 
   private List<TodoDto> todos() {
@@ -128,7 +180,7 @@ class DashboardController {
                     item.salesUserId(),
                     item.salesUserName(),
                     item.status().name(),
-                    item.statusLabel(),
+                    flowStatusLabel(item),
                     stepIndex(item),
                     item.latestProofRoundNo() == null ? 0 : item.latestProofRoundNo(),
                     item.reproofCount() == null ? 0 : item.reproofCount(),
@@ -153,57 +205,66 @@ class DashboardController {
     return !"COMPLETED".equals(item.status().name()) && !"LOST_OR_CANCELLED".equals(item.status().name());
   }
 
-  private boolean estimatePending(CaseRecord item) {
-    return "WAITING_ESTIMATE".equals(item.status().name()) || "ESTIMATE_PENDING_APPROVAL".equals(item.status().name());
-  }
-
-  private boolean proofing(CaseRecord item) {
-    String status = item.status().name();
-    return status.startsWith("PROOF") || status.startsWith("PLATEMAKING") || "REPROOF_REQUIRED".equals(status);
-  }
-
-  private boolean finalEstimatePending(CaseRecord item) {
-    return "WAITING_FINAL_ESTIMATE".equals(item.status().name())
-        || "FINAL_ESTIMATE_PENDING_CUSTOMER_FEEDBACK".equals(item.status().name());
-  }
-
   private int stepIndex(CaseRecord item) {
     String status = item.status().name();
-    if (Set.of("INQUIRY_DRAFT", "WAITING_SPEC_INPUT", "WAITING_ESTIMATE", "ESTIMATE_PENDING_APPROVAL", "SPEC_CHANGE_RECALCULATION").contains(status)) {
+    if (Set.of(
+            "INQUIRY_DRAFT",
+            "WAITING_SPEC_INPUT",
+            "WAITING_ESTIMATE",
+            "ESTIMATE_PENDING_APPROVAL",
+            "ESTIMATE_PENDING_CUSTOMER_CONFIRMATION",
+            "SPEC_CHANGE_RECALCULATION")
+        .contains(status)) {
       return 0;
     }
-    if ("ESTIMATE_PENDING_CUSTOMER_CONFIRMATION".equals(status)) {
+    if (Set.of(
+            "WAITING_ARTWORK",
+            "ARTWORK_REGISTERED",
+            "PROOF_REQUEST_CREATED",
+            "PLATEMAKING_IN_PROGRESS",
+            "PROOF_PDF_READY",
+            "PROOF_SAMPLE_IN_PROGRESS",
+            "PROOF_SAMPLE_SHIPPED",
+            "PROOF_SAMPLE_RECEIVING",
+            "CUSTOMER_PROOF_CONFIRMING",
+            "REPROOF_REQUIRED")
+        .contains(status)) {
       return 1;
     }
-    if (Set.of("WAITING_ARTWORK", "ARTWORK_REGISTERED", "PROOF_REQUEST_CREATED", "REPROOF_REQUIRED").contains(status)) {
+    if (productionStatusGroup("productionContact").contains(status) || "PROOF_APPROVED".equals(status)) {
       return 2;
     }
-    if (status.startsWith("PLATEMAKING") || "PROOF_PDF_READY".equals(status) || "PROOF_SAMPLE_IN_PROGRESS".equals(status)) {
+    if (productionStatusGroup("productionInProgress").contains(status)) {
       return 3;
     }
-    if (Set.of("PROOF_SAMPLE_SHIPPED", "PROOF_SAMPLE_RECEIVING", "CUSTOMER_PROOF_CONFIRMING").contains(status)) {
+    if (productionStatusGroup("productionCompleted").contains(status)) {
       return 4;
     }
-    if (Set.of("PROOF_APPROVED", "WAITING_PLATE_RELEASE", "WAITING_FINAL_ESTIMATE", "FINAL_ESTIMATE_PENDING_CUSTOMER_FEEDBACK").contains(status)) {
+    if (productionStatusGroup("finalQuote").contains(status)) {
       return 5;
     }
-    if ("CUSTOMER_ORDER_NOT_RECEIVED".equals(status)) {
+    if (productionStatusGroup("posted").contains(status)) {
       return 6;
     }
-    if ("PLATE_RELEASED_BOM_LOCKED".equals(status) || "WAITING_PRODUCTION_ORDER".equals(status)) {
-      return 7;
-    }
-    if (status.startsWith("PRODUCTION")) {
-      return 8;
-    }
-    if ("RECEIVED".equals(status) || "SHIPPED".equals(status)) {
-      return 9;
-    }
-    return 10;
+    return 0;
+  }
+
+  private String flowStatusLabel(CaseRecord item) {
+    return switch (stepIndex(item)) {
+      case 0 -> "报价中";
+      case 1 -> "打样中";
+      case 2 -> "下版/生产联络";
+      case 3 -> "生产中";
+      case 4 -> "生産完了";
+      case 5 -> "最终报价";
+      case 6 -> "入账";
+      default -> item.statusLabel();
+    };
   }
 
   record DashboardDto(
       List<KpiDto> kpis,
+      List<KpiDto> productionKpis,
       List<TodoDto> todos,
       List<ActivityDto> activities,
       List<FlowStepDto> flowSteps,
@@ -211,7 +272,7 @@ class DashboardController {
       ProofSummaryDto proofSummary,
       Long currentUserId) {}
 
-  record KpiDto(String title, long value) {}
+  record KpiDto(String title, long value, String quoteStatus, String statusGroup) {}
 
   record TodoDto(String no, String title, String ownerRole, String status) {}
 

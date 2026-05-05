@@ -55,6 +55,7 @@ class TcpPlatformApiApplicationTests {
           login_id varchar(120) not null unique,
           display_name varchar(120) not null,
           role_code varchar(64) not null,
+          sales_staff_code varchar(64),
           sales_group varchar(40),
           manager_user_id bigint,
           email varchar(200),
@@ -78,9 +79,9 @@ class TcpPlatformApiApplicationTests {
     jdbcTemplate.update(
         """
         insert into platform_users
-          (user_no, login_id, display_name, role_code, email, department, status, password_hash)
+          (user_no, login_id, display_name, role_code, sales_staff_code, email, department, status, password_hash)
         values
-          ('U0001', 'admin', 'Admin User', 'ADMIN', 'admin@tcp.local', 'System', 'ACTIVE', 'admin')
+          ('U0001', 'admin', 'Admin User', 'ADMIN', 'U0001', 'admin@tcp.local', 'System', 'ACTIVE', 'admin')
         """);
   }
 
@@ -128,6 +129,7 @@ class TcpPlatformApiApplicationTests {
                       "loginId": "sales01",
                       "displayName": "Sales User",
                       "roleCode": "SALES",
+                      "salesStaffCode": "S001",
                       "email": "sales01@example.com",
                       "department": "Sales",
                       "password": "admin"
@@ -135,6 +137,7 @@ class TcpPlatformApiApplicationTests {
                     """))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.loginId").value("sales01"))
+        .andExpect(jsonPath("$.salesStaffCode").value("S001"))
         .andExpect(jsonPath("$.roleName").value("Sales"));
 
     mockMvc
@@ -159,6 +162,7 @@ class TcpPlatformApiApplicationTests {
                           "loginId": "sales01",
                           "displayName": "Sales User",
                           "roleCode": "SALES",
+                          "salesStaffCode": "S001",
                           "department": "Sales"
                         },
                         {

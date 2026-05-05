@@ -1,13 +1,11 @@
 import { ConfigProvider } from 'antd';
 import jaJP from 'antd/locale/ja_JP';
-import zhCN from 'antd/locale/zh_CN';
-import { shouldUseTemporaryChineseUi } from './dev/temporaryChineseUi';
 import { AppRoutes } from './routes';
 
 export function App() {
   return (
     <ConfigProvider
-      locale={shouldUseTemporaryChineseUi() ? zhCN : jaJP}
+      locale={jaJP}
       theme={{
         token: {
           colorPrimary: '#2563EB',

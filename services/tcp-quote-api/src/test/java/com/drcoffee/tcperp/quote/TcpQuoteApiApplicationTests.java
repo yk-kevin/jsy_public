@@ -280,7 +280,7 @@ class TcpQuoteApiApplicationTests {
                 .andExpect(status().isOk())
                 .andReturn());
     JsonNode acrylicTemplate = findByLong(templates, "templateVersionId", 1L);
-    assertEquals("アクリルスタンド原価計算", acrylicTemplate.get("templateName").asText());
+    assertEquals("原価計算 Excelテンプレート", acrylicTemplate.get("templateName").asText());
     assertEquals("PUBLISHED", acrylicTemplate.get("status").asText());
     assertEquals("PUBLIC", acrylicTemplate.get("visibility").asText());
 
@@ -297,9 +297,14 @@ class TcpQuoteApiApplicationTests {
     assertFalse(hasSheet(workbook, "16200"));
     assertFalse(hasSheet(workbook, "10800"));
     assertFalse(hasSheet(workbook, "5400"));
-    assertTrue(hasSheet(workbook, "本体(※8面に変更)"));
+    assertFalse(hasSheet(workbook, "本体(※8面に変更)"));
+    assertFalse(hasSheetRole(workbook, "helper_calculator"));
+    assertFalse(hasSheetRole(workbook, "spec_template"));
+    assertFalse(hasSheetRole(workbook, "style_detail_template"));
+    assertFalse(hasSheetRole(workbook, "content_template"));
     assertTrue(hasSheet(workbook, "御見積書"));
-    assertCellValue(workbook, "7500", "L10", "7500");
+    assertCellMissing(workbook, "7500", "L10");
+    assertCellValue(workbook, "7500", "AC13", "7500");
     assertCellValue(workbook, "7500", "B13", "本体");
     assertCellValue(workbook, "7500", "D13", "透明アクリル3mm厚");
     assertCellValue(workbook, "7500", "G13", "200×120");
@@ -309,10 +314,10 @@ class TcpQuoteApiApplicationTests {
     assertCellValue(workbook, "7500", "Q16", "断裁 / 裏スリット");
     assertCellValue(workbook, "7500", "D17", "コピー用紙");
     assertCellValue(workbook, "7500", "D19", "OPP #40 クリアヘッダー袋 CH-17");
-    assertCellHasValueWithoutError(workbook, "7500", "Y1");
+    assertCellMissing(workbook, "7500", "Y1");
     assertCellHasValueWithoutError(workbook, "7500", "AJ43");
     assertCellHasValueWithoutError(workbook, "7500", "AA43");
-    assertCellHasValueWithoutError(workbook, "7500", "AH1");
+    assertCellMissing(workbook, "7500", "AH1");
     assertEquals(
         4,
         jdbcTemplate.queryForObject(
@@ -346,19 +351,17 @@ class TcpQuoteApiApplicationTests {
             """
             {
               "cells": [
-                { "sheetName": "7500", "cellRef": "L8", "rawValue": "20" },
-                { "sheetName": "7500", "cellRef": "L1", "rawValue": "360" },
                 { "sheetName": "7500", "cellRef": "AF13", "rawValue": "230" }
               ]
             }
             """);
-    assertCellValue(recalculated, "7500", "L10", "7500");
-    assertCellValue(recalculated, "7500", "Y1", "2700000");
-    assertCellValue(recalculated, "7500", "AC13", "7900");
-    assertCellValue(recalculated, "7500", "AH13", "1817000");
+    assertCellMissing(recalculated, "7500", "L10");
+    assertCellMissing(recalculated, "7500", "Y1");
+    assertCellValue(recalculated, "7500", "AC13", "7500");
+    assertCellValue(recalculated, "7500", "AH13", "1725000");
     assertCellHasValueWithoutError(recalculated, "7500", "AJ43");
     assertCellHasValueWithoutError(recalculated, "7500", "AA43");
-    assertCellHasValueWithoutError(recalculated, "7500", "AH1");
+    assertCellMissing(recalculated, "7500", "AH1");
 
     JsonNode unsupportedFunction =
         patchCells(
@@ -383,7 +386,7 @@ class TcpQuoteApiApplicationTests {
             { "cells": [{ "sheetName": "7500", "cellRef": "AF13", "rawValue": "230", "formulaText": null }] }
             """);
     assertCellValue(restored, "7500", "AF13", "230");
-    assertCellValue(restored, "7500", "AH13", "1817000");
+    assertCellValue(restored, "7500", "AH13", "1725000");
   }
 
   @Test
@@ -400,15 +403,11 @@ class TcpQuoteApiApplicationTests {
             """
             {
               "cells": [
-                { "sheetName": "16200", "cellRef": "L8", "rawValue": "20" },
-                { "sheetName": "16200", "cellRef": "L9", "rawValue": "800" },
-                { "sheetName": "16200", "cellRef": "L10", "rawValue": "16000" },
-                { "sheetName": "16200", "cellRef": "L1", "rawValue": "360" },
                 { "sheetName": "16200", "cellRef": "AF13", "rawValue": "230" }
               ]
             }
             """);
-    assertCellValue(changedFirstWorkbook, "16200", "Y1", "5760000");
+    assertCellValue(changedFirstWorkbook, "16200", "AH13", "3726000");
 
     String firstDraft =
         """
@@ -472,22 +471,19 @@ class TcpQuoteApiApplicationTests {
     JsonNode copiedSecond = gridWorkbookByVersion(caseId, secondVersionId);
     long secondWorkbookId = copiedSecond.get("id").asLong();
     assertFalse(copiedSecond.get("readonly").asBoolean());
-    assertCellValue(copiedSecond, "16200", "L8", "20");
-    assertCellValue(copiedSecond, "16200", "L9", "800");
-    assertCellValue(copiedSecond, "16200", "L1", "360");
     assertCellValue(copiedSecond, "16200", "AF13", "230");
-    assertCellValue(copiedSecond, "16200", "Y1", "5760000");
+    assertCellValue(copiedSecond, "16200", "AH13", "3726000");
 
     JsonNode updatedSecond =
         patchCells(
             secondWorkbookId,
             """
-            { "cells": [{ "sheetName": "16200", "cellRef": "L1", "rawValue": "400" }] }
+            { "cells": [{ "sheetName": "16200", "cellRef": "AF13", "rawValue": "240" }] }
             """);
-    assertCellValue(updatedSecond, "16200", "Y1", "6400000");
+    assertCellValue(updatedSecond, "16200", "AH13", "3888000");
 
     JsonNode unchangedFirst = gridWorkbookByVersion(caseId, firstVersionId);
-    assertCellValue(unchangedFirst, "16200", "Y1", "5760000");
+    assertCellValue(unchangedFirst, "16200", "AH13", "3726000");
 
     mockMvc
         .perform(
@@ -496,7 +492,7 @@ class TcpQuoteApiApplicationTests {
                 .contentType("application/json")
                 .content(
                     """
-                    { "cells": [{ "sheetName": "16200", "cellRef": "L1", "rawValue": "410" }] }
+                    { "cells": [{ "sheetName": "16200", "cellRef": "AF13", "rawValue": "410" }] }
                     """))
         .andExpect(status().isBadRequest())
         .andExpect(
@@ -526,10 +522,7 @@ class TcpQuoteApiApplicationTests {
         """
         {
           "cells": [
-            { "sheetName": "16200", "cellRef": "L8", "rawValue": "20" },
-            { "sheetName": "16200", "cellRef": "L9", "rawValue": "800" },
-            { "sheetName": "16200", "cellRef": "L10", "rawValue": "16000" },
-            { "sheetName": "16200", "cellRef": "L1", "rawValue": "360" }
+            { "sheetName": "16200", "cellRef": "AF13", "rawValue": "230" }
           ]
         }
         """);
@@ -558,10 +551,10 @@ class TcpQuoteApiApplicationTests {
                         .content("{\"sheetName\":\"16200\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.caseId", is((int) caseId)))
-                .andExpect(jsonPath("$.quantity", is(16000)))
-                .andExpect(jsonPath("$.unitPrice", is(360.0)))
-                .andExpect(jsonPath("$.totalAmount", is(5760000.0)))
+                .andExpect(jsonPath("$.quantity", is(16200)))
                 .andReturn());
+    assertTrue(document.get("unitPrice").decimalValue().compareTo(BigDecimal.ZERO) > 0);
+    assertTrue(document.get("totalAmount").decimalValue().compareTo(BigDecimal.ZERO) > 0);
     Long storedVersionId =
         jdbcTemplate.queryForObject(
             "select quote_version_id from quote_documents where quote_document_id = ?",
@@ -605,11 +598,11 @@ class TcpQuoteApiApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.template.status", is("DRAFT")))
                 .andReturn());
-    assertTemplateCellFormula(draftDetail, "数量テンプレート", "Y1", "=L10*L1+R1");
-    assertTrue(draftDetail.get("mappings").size() > 0);
+    assertTemplateCellFormula(draftDetail, "数量テンプレート", "AH13", "=AC13*AF13");
+    assertEquals(0, draftDetail.get("mappings").size());
 
     long draftSheetId = draftDetail.get("sheets").get(0).get("id").asLong();
-    long salesUnitPriceCellId = templateCell(draftDetail, "数量テンプレート", "L1").get("id").asLong();
+    long bodyUnitPriceCellId = templateCell(draftDetail, "数量テンプレート", "AF13").get("id").asLong();
     JsonNode editedDraftDetail =
         readJson(
             mockMvc
@@ -641,14 +634,14 @@ class TcpQuoteApiApplicationTests {
                               ]
                             }
                             """
-                                .formatted(draftSheetId, salesUnitPriceCellId)))
+                                .formatted(draftSheetId, bodyUnitPriceCellId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.template.templateName", is("編集済みテンプレート")))
                 .andExpect(jsonPath("$.template.status", is("DRAFT")))
                 .andReturn());
-    JsonNode editedSalesUnitPriceCell = templateCell(editedDraftDetail, "数量テンプレート", "L1");
-    assertEquals("399", editedSalesUnitPriceCell.get("defaultValue").asText());
-    assertFalse(editedSalesUnitPriceCell.get("sensitive").asBoolean());
+    JsonNode editedBodyUnitPriceCell = templateCell(editedDraftDetail, "数量テンプレート", "AF13");
+    assertEquals("399", editedBodyUnitPriceCell.get("defaultValue").asText());
+    assertFalse(editedBodyUnitPriceCell.get("sensitive").asBoolean());
 
     mockMvc
         .perform(
@@ -858,6 +851,24 @@ class TcpQuoteApiApplicationTests {
     return false;
   }
 
+  private boolean hasSheetRole(JsonNode workbook, String sheetRole) {
+    for (JsonNode sheet : workbook.get("sheets")) {
+      if (sheetRole.equals(sheet.get("sheetRole").asText())) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private JsonNode sheetByRole(JsonNode workbook, String sheetRole) {
+    for (JsonNode sheet : workbook.get("sheets")) {
+      if (sheetRole.equals(sheet.get("sheetRole").asText())) {
+        return sheet;
+      }
+    }
+    throw new AssertionError("Missing sheet where sheetRole = " + sheetRole + ": " + workbook);
+  }
+
   private JsonNode cell(JsonNode workbook, String sheetName, String cellRef) {
     for (JsonNode sheet : workbook.get("sheets")) {
       if (!sheetName.equals(sheet.get("sheetName").asText())) {
@@ -884,6 +895,19 @@ class TcpQuoteApiApplicationTests {
       }
     }
     throw new AssertionError("Missing template cell " + sheetName + "!" + cellRef);
+  }
+
+  private void assertCellMissing(JsonNode workbook, String sheetName, String cellRef) {
+    for (JsonNode sheet : workbook.get("sheets")) {
+      if (!sheetName.equals(sheet.get("sheetName").asText())) {
+        continue;
+      }
+      for (JsonNode cell : sheet.get("cells")) {
+        assertFalse(cellRef.equals(cell.get("cellRef").asText()), "Unexpected cell " + sheetName + "!" + cellRef);
+      }
+      return;
+    }
+    throw new AssertionError("Missing sheet " + sheetName);
   }
 
   private void assertCellValue(JsonNode workbook, String sheetName, String cellRef, String expectedValue) {

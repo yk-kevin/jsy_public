@@ -4,7 +4,7 @@
 
 現状の目的は `.xlsx` 解析ではなく、系统内の structured grid seed / 草稿として业务ロジックを沉淀すること。
 
-`helper_calculator` sheet は案件数量候補ではなく、Excel テンプレートに紐づく補助計算ルール sheet として扱う。行 key、列 key、セル位置、初期値、公式はテンプレート版の `sheets / rows / columns / cells` に保存し、案件 workbook へは数量候補とは独立して 1 sheet だけ継承する。
+2026-05-04 以降、`helper_calculator` sheet は一期の概算报价工作台では使用しない。案件 workbook へ継承せず、既存 workbook/template に残った補助計算 sheet は cleanup migration で削除する。
 
 ## P0: 見積金額に直接影響する行
 
@@ -17,9 +17,8 @@
 ## P1: 成本解释に影響する行
 
 - 包装: OPP 入れ、台紙セット、個装、外装箱などの说明と成本拆分。
-- helper calculator 入力/输出: 本体面付け、板代、歩留まり、候補単価を案件 workbook から参照可能にする。
 - 数量档比较: `16200 / 10800 / 5400` 間の単価差、原価差、利益率差。
-- 手动覆盖履历: helper 结果を AF13 等に採用したか、営業が手动覆盖したかの说明。
+- 手动覆盖履历: 営業が原価計算 sheet 上で手动覆盖した値の说明。
 
 ## P2: 表示完整度に影響する行
 

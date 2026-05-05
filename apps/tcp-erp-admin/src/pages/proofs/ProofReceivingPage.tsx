@@ -1,160 +1,487 @@
-import { InboxOutlined } from '@ant-design/icons';
-import type { ProofDetail, ReproofResult } from '@tcp/api-client';
-import { Alert, Button, Card, Checkbox, DatePicker, Form, Input, InputNumber, Radio, Select, Space, Table, Upload, message } from 'antd';
-import { useEffect, useState } from 'react';
+import { SaveOutlined } from '@ant-design/icons';
+import type { ProofDetail, ProofSampleItem, ReproofResult } from '@tcp/api-client';
+import { Alert, Button, Card, Checkbox, Form, Input, InputNumber, Radio, Select, Space, Statistic, Table, message } from 'antd';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ActionStatusPanel } from '../../components/ActionStatusPanel';
-import { BusinessTimeline } from '../../components/BusinessTimeline';
-import { DecisionPanel } from '../../components/DecisionPanel';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusTag } from '../../components/StatusTag';
+import { PermissionButton, currentUser, hasRole } from '../../auth/permissions';
+import { useDropdownOptions } from '../../hooks/useDropdownOptions';
 import { platformClient } from '../../services/platformClient';
-import { PermissionButton } from '../../auth/permissions';
 
-const { Dragger } = Upload;
-const sampleFeedbackOptions = [
-  { label: 'OK', value: 'ok', description: '样品 OK，进入下版・生産連絡' },
-  { label: '一部不満', value: 'partial', description: '记录不满原因，営業判断是否再校正' },
-  { label: '再校正', value: 'reproof', description: '回到校正依頼書，制作下一回校正' }
-];
+const movementLabels: Record<string, string> = {
+  SALES_EFFECTIVE_RECEIVE: '営業受領有効サンプル',
+  CUSTOMER_SEND: '寄给顧客',
+  SALES_KEEP: '営業保管サンプル',
+  INTERNAL_DISTRIBUTION: '内部配布'
+};
+const distributionMovementTypes = new Set(['INTERNAL_DISTRIBUTION', 'CUSTOMER_SEND']);
+
+function shipmentQuantity(proof: ProofDetail | undefined, sampleItemId: number, destinationType: string) {
+  return (proof?.sampleShipments ?? [])
+    .filter((shipment) => shipment.sampleItemId === sampleItemId && shipment.destinationType === destinationType)
+    .reduce((sum, shipment) => sum + shipment.quantity, 0);
+}
+
+function movementQuantity(proof: ProofDetail | undefined, sampleItemId: number, movementType: string) {
+  return (proof?.sampleStockMovements ?? [])
+    .filter((movement) => movement.sampleItemId === sampleItemId && movement.movementType === movementType)
+    .reduce((sum, movement) => sum + movement.quantity, 0);
+}
+
+function salesAvailableQuantity(proof: ProofDetail | undefined, sampleItemId: number) {
+  const received = movementQuantity(proof, sampleItemId, 'SALES_EFFECTIVE_RECEIVE');
+  const out =
+    movementQuantity(proof, sampleItemId, 'CUSTOMER_SEND') +
+    movementQuantity(proof, sampleItemId, 'INTERNAL_DISTRIBUTION') +
+    movementQuantity(proof, sampleItemId, 'SALES_KEEP');
+  return received - out;
+}
+
+type FeedbackInputItem = {
+  sampleItemId?: number;
+  decision?: string;
+  reason?: string | string[];
+  comment?: string;
+};
+
+type EffectiveReceiveInputItem = {
+  sampleItemId?: number;
+  sourceShipmentId?: number;
+  quantity?: number;
+  movedDate?: string;
+  operatorName?: string;
+  remark?: string;
+};
+
+type DistributionInput = {
+  movementType: string;
+  destinationName?: string;
+  quantity?: number;
+  movedDate?: string;
+  operatorName?: string;
+  remark?: string;
+};
+
+function todayDateString() {
+  const date = new Date();
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function factoryToSalesShipmentsForItem(proof: ProofDetail, sampleItemId: number) {
+  return proof.sampleShipments.filter((shipment) => shipment.sampleItemId === sampleItemId && shipment.destinationType === 'SALES');
+}
+
+function defaultEffectiveReceiveItems(proof: ProofDetail, operatorName?: string): EffectiveReceiveInputItem[] {
+  const movedDate = todayDateString();
+  return proof.sampleItems.map((item) => {
+    const shipments = factoryToSalesShipmentsForItem(proof, item.sampleItemId);
+    return {
+      sampleItemId: item.sampleItemId,
+      sourceShipmentId: shipments.length === 1 ? shipments[0].shipmentId : undefined,
+      quantity: shipments.reduce((sum, shipment) => sum + shipment.quantity, 0),
+      movedDate,
+      operatorName
+    };
+  });
+}
+
+function hasSampleItem(item: FeedbackInputItem): item is FeedbackInputItem & { sampleItemId: number } {
+  return Boolean(item.sampleItemId);
+}
+
+function normalizeFeedbackItems(items: FeedbackInputItem[]) {
+  return items.filter(hasSampleItem).map((item) => ({
+    ...item,
+    decision: item.decision ?? 'OK',
+    reason: Array.isArray(item.reason) ? item.reason.join(',') : item.reason
+  }));
+}
+
+function remakeReasons(items: FeedbackInputItem[]) {
+  return items
+    .filter((item) => item.decision === 'REMAKE')
+    .flatMap((item) => Array.isArray(item.reason) ? item.reason : item.reason ? [item.reason] : [])
+    .filter(Boolean);
+}
 
 export function ProofReceivingPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [proof, setProof] = useState<ProofDetail>();
-  const [feedback, setFeedback] = useState('ok');
-  const [reasons, setReasons] = useState<string[]>([]);
   const [comment, setComment] = useState('');
   const [reproofResult, setReproofResult] = useState<ReproofResult>();
+  const [receiveForm] = Form.useForm();
+  const [distributionForm] = Form.useForm();
+  const [feedbackForm] = Form.useForm();
+  const { options: departmentOptions } = useDropdownOptions('sample.department');
+  const distributionType = Form.useWatch('movementType', distributionForm);
+
+  async function loadProof() {
+    if (!id) {
+      throw new Error('校正依頼番号が指定されていません。');
+    }
+    const loaded = await platformClient.getProof(id);
+    setProof(loaded);
+    receiveForm.setFieldsValue({
+      items: defaultEffectiveReceiveItems(loaded, currentUser()?.displayName)
+    });
+    distributionForm.setFieldsValue({
+      movementType: distributionForm.getFieldValue('movementType') ?? 'INTERNAL_DISTRIBUTION',
+      movedDate: distributionForm.getFieldValue('movedDate') ?? todayDateString(),
+      operatorName: distributionForm.getFieldValue('operatorName') ?? currentUser()?.displayName
+    });
+    feedbackForm.setFieldsValue({
+      items: (loaded.sampleItems ?? []).map((item) => ({
+        sampleItemId: item.sampleItemId,
+        decision: item.feedback?.decision ?? 'OK',
+        reason: item.feedback?.reason,
+        comment: item.feedback?.comment
+      }))
+    });
+  }
 
   useEffect(() => {
-    if (!id) {
-      message.error('校正依頼番号が指定されていません。');
-      return;
-    }
-    void platformClient.getProof(id).then(setProof).catch((caught) => message.error(caught instanceof Error ? caught.message : '受入情報の取得に失敗しました'));
+    void loadProof().catch((caught) => message.error(caught instanceof Error ? caught.message : '受入情報の取得に失敗しました'));
   }, [id]);
 
   const main = proof?.main;
-  const receiving = proof?.receiving;
-  const columns = [
-    { title: '仕分け先', dataIndex: 'destinationName' },
-    { title: '数量', dataIndex: 'quantity' },
-    { title: '配送/保管', dataIndex: 'deliveryMethod' },
-    { title: 'ステータス', dataIndex: 'status', render: (status: string) => <StatusTag status={status} /> }
-  ];
+  const user = currentUser();
+  const latestRound = Math.max(...(proof?.rounds ?? []).map((round) => round.roundNo), main?.roundNo ?? 1);
+  const readonly = !main || main.roundNo < latestRound || ['PROOF_APPROVED', 'COMPLETED', '済み完結'].includes(main.status);
+  const canEditSales = hasRole(user, ['ADMIN', 'SALES', 'SALES_MANAGER']) && !readonly && main?.status === 'PROOF_SAMPLE_RECEIVING';
+  const productionRows = useMemo(
+    () => (proof?.sampleItems ?? []).map((item) => ({
+      ...item,
+      factoryToSales: shipmentQuantity(proof, item.sampleItemId, 'SALES'),
+      factoryToCustomer: shipmentQuantity(proof, item.sampleItemId, 'CUSTOMER'),
+      salesReceived: movementQuantity(proof, item.sampleItemId, 'SALES_EFFECTIVE_RECEIVE'),
+      customerSent: movementQuantity(proof, item.sampleItemId, 'CUSTOMER_SEND'),
+      internalDepartment: movementQuantity(proof, item.sampleItemId, 'INTERNAL_DISTRIBUTION'),
+      salesKeep: movementQuantity(proof, item.sampleItemId, 'SALES_KEEP'),
+      salesAvailable: salesAvailableQuantity(proof, item.sampleItemId)
+    })),
+    [proof]
+  );
+  const totalFactoryToSales = productionRows.reduce((sum, item) => sum + item.factoryToSales, 0);
+  const totalFactoryToCustomer = productionRows.reduce((sum, item) => sum + item.factoryToCustomer, 0);
+  const totalSalesReceived = productionRows.reduce((sum, item) => sum + item.salesReceived, 0);
+  const totalSalesDistributed = productionRows.reduce((sum, item) => sum + item.customerSent + item.internalDepartment, 0);
+  const factoryToSalesShipments = (proof?.sampleShipments ?? []).filter((shipment) => shipment.destinationType === 'SALES');
+  const salesDistributionMovements = (proof?.sampleStockMovements ?? []).filter((movement) => distributionMovementTypes.has(movement.movementType));
+  const sampleOptions = productionRows.map((item) => ({
+    value: item.sampleItemId,
+    label: `${item.itemName} / 可分配 ${item.salesAvailable} 件`
+  }));
 
-  function registerResult() {
-    if (feedback === 'reproof') {
-      if (!id) {
-        message.error('校正依頼番号が指定されていません。');
-        return;
-      }
-      void platformClient
-        .createReproof(id, { reasonTypes: reasons, comment, copyFiles: true })
-        .then((result) => {
-          setReproofResult(result);
-          setProof(result.proof);
-          message.success(`再校正依頼 ${result.proofNo} を作成しました`);
-        })
-        .catch((caught) => message.error(caught instanceof Error ? caught.message : '再校正依頼の作成に失敗しました'));
+  useEffect(() => {
+    if (distributionType !== 'CUSTOMER_SEND') {
       return;
     }
-    if (!receiving) {
+    distributionForm.setFieldsValue({
+      destinationName: main?.customerName ?? ''
+    });
+  }, [distributionType, main?.customerName, distributionForm]);
+
+  async function registerEffectiveReceive() {
+    if (!id || !canEditSales) return;
+    const values = await receiveForm.validateFields();
+    const items = ((values.items ?? []) as EffectiveReceiveInputItem[]).filter((item) => item.sampleItemId && (item.quantity ?? 0) > 0);
+    if (!items.length) {
+      message.warning('保存対象の有効サンプル数量がありません');
       return;
     }
-    void platformClient
-      .registerSampleFeedback(receiving.proofReceivingId, { decision: feedback, reasons: reasons.join(','), comment: '' })
-      .then((updated) => {
-        setProof(updated);
-        message.success(feedback === 'ok' ? '样品OKとして登録しました' : feedback === 'reproof' ? '再校正として登録しました' : '一部不満として登録しました');
-      })
-      .catch((caught) => message.error(caught instanceof Error ? caught.message : '結果登録に失敗しました'));
+    let updated: ProofDetail | undefined;
+    for (const item of items) {
+      updated = await platformClient.createProofSampleStockMovement(id, {
+        sampleItemId: item.sampleItemId!,
+        sourceShipmentId: item.sourceShipmentId,
+        movementType: 'SALES_EFFECTIVE_RECEIVE',
+        destinationName: '営業有効サンプル',
+        quantity: item.quantity!,
+        movedDate: item.movedDate,
+        operatorName: item.operatorName || user?.displayName,
+        remark: item.remark
+      });
+    }
+    if (updated) {
+      setProof(updated);
+    }
+    message.success('営業有効サンプル数量を保存しました');
+  }
+
+  async function registerDistribution() {
+    if (!id || !canEditSales) return;
+    const values = await distributionForm.validateFields() as DistributionInput;
+    const customerSend = values.movementType === 'CUSTOMER_SEND';
+    const quantity = Number(values.quantity ?? 0);
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      message.error('数量を入力してください');
+      return;
+    }
+    const updated = await platformClient.createProofSampleStockMovementBatch(id, {
+      movementType: values.movementType,
+      destinationName: customerSend ? (main?.customerName ?? values.destinationName ?? '') : (values.destinationName ?? ''),
+      quantity,
+      movedDate: values.movedDate,
+      operatorName: values.operatorName || user?.displayName,
+      remark: values.remark
+    });
+    setProof(updated);
+    distributionForm.resetFields();
+    distributionForm.setFieldsValue({ movementType: 'INTERNAL_DISTRIBUTION', movedDate: todayDateString(), operatorName: user?.displayName });
+    message.success('サンプル配布・発送記録を保存しました');
+  }
+
+  async function saveStyleFeedback() {
+    if (!id || !canEditSales) return;
+    const values = await feedbackForm.validateFields();
+    const feedbackItems = normalizeFeedbackItems(values.items ?? []);
+    const updated = await platformClient.saveProofSampleFeedback(id, {
+      items: feedbackItems
+    });
+    setProof(updated);
+    message.success('スタイル判定を保存しました');
+    return updated;
+  }
+
+  async function createNextRoundFromRemakes() {
+    if (!id || !canEditSales) return;
+    const values = await feedbackForm.validateFields();
+    const rawFeedbackItems = (values.items ?? []).filter(hasSampleItem);
+    const feedbackItems = normalizeFeedbackItems(rawFeedbackItems);
+    await platformClient.saveProofSampleFeedback(id, { items: feedbackItems });
+    const remakeReasonValues = remakeReasons(rawFeedbackItems);
+    if (!remakeReasonValues.length) {
+      message.warning('再校正スタイルがありません');
+      return;
+    }
+    const result = await platformClient.createReproof(id, { reasonTypes: remakeReasonValues, comment, copyFiles: true });
+    setReproofResult(result);
+    setProof(result.proof);
+    message.success(`再校正依頼 ${result.proofNo} を作成しました`);
+  }
+
+  async function registerFeedbackResult() {
+    const values = await feedbackForm.validateFields();
+    const feedbackItems = (values.items ?? []).filter(hasSampleItem);
+    if (feedbackItems.some((item: { decision?: string }) => item.decision === 'REMAKE')) {
+      await createNextRoundFromRemakes();
+      return;
+    }
+    const updated = await saveStyleFeedback();
+    if (updated?.main?.caseNo) {
+      navigate(`/production/${encodeURIComponent(updated.main.caseNo)}/instruction`);
+    }
   }
 
   return (
     <div className="page">
-      <PageHeader title="校正品受入・仕分け" breadcrumb={['校正依頼', id ?? '—', '校正品受入・仕分け']} />
+      <PageHeader
+        title="校正品受入・仕分け"
+        breadcrumb={['校正管理', id ?? '—', '校正品受入・仕分け']}
+        actions={
+          <Space wrap>
+            <Button disabled={!id} onClick={() => id && navigate(`/proofs/${id}`)}>戻る校正依頼書</Button>
+            <Button disabled={!id} onClick={() => id && navigate(`/proofs/${id}/factory`)}>閲覧工場生産・発送</Button>
+          </Space>
+        }
+      />
+
       <Card className="qf-card">
-        <Space wrap>
+        <Space wrap size="large">
           <span>校正依頼番号: <strong>{main?.proofNo ?? id}</strong></span>
-          <span>顧客: {main?.customerName}</span>
-          <span>商品: {main?.productName}</span>
-          <span>校正回数: 第{main?.roundNo ?? '-'}回</span>
-          <StatusTag status={receiving?.status ?? '校正品完成'} />
+          <span>ケース番号: <strong>{main?.caseNo ?? '-'}</strong></span>
+          <span>顧客: <strong>{main?.customerName ?? '-'}</strong></span>
+          <span>商品: <strong>{main?.productName ?? '-'}</strong></span>
+          <span>ラウンド: <strong>第{main?.roundNo ?? '-'}回</strong></span>
+          <StatusTag status={main?.status ?? '未着手'} />
         </Space>
       </Card>
-      <ActionStatusPanel
-        title="受入・仕分けステータス"
-        status={receiving?.status ?? '顧客フィードバック待ち'}
-        nextAction={receiving?.status === 'OK' ? '下版・生産連絡へ進む' : receiving?.status === '再校正' ? '校正依頼書を再作成' : '顧客サンプル反馈を登録'}
-        owner="—"
-        actions={
-          <>
-            <Button onClick={() => message.success('受入情報を保存しました')}>受入保存</Button>
-            <Button type="primary" disabled={!main?.caseNo} onClick={() => main?.caseNo && navigate(`/production/${encodeURIComponent(main.caseNo)}/instruction`)}>下版へ</Button>
-          </>
-        }
-        history={[{ time: receiving?.receivedDate ?? '現在', content: receiving?.status ?? '顧客フィードバック待ち' }]}
-      />
-      <div className="two-column">
-        <div className="page">
-          <Card className="qf-card" title="受入情報">
-            <Form layout="vertical">
-              <div className="three-column">
-                <Form.Item label="校正品受入日"><DatePicker style={{ width: '100%' }} /></Form.Item>
-                <Form.Item label="受入担当"><Input defaultValue={receiving?.receiverName} /></Form.Item>
-                <Form.Item label="数量"><InputNumber min={1} defaultValue={receiving?.receivedQuantity} style={{ width: '100%' }} /></Form.Item>
-              </div>
-              <Form.Item label="外観確認結果"><Radio.Group options={['問題なし', '軽微な傷あり', '要確認']} defaultValue={receiving?.appearanceResult ?? '問題なし'} /></Form.Item>
-              <Form.Item label="備考"><Input.TextArea rows={3} defaultValue={receiving?.remark} /></Form.Item>
-            </Form>
-          </Card>
-          <Card className="qf-card" title="物流情報">
-            <div className="three-column">
-              <Input placeholder="送り状番号" defaultValue={receiving?.trackingNo} />
-              <Select placeholder="配送会社" defaultValue={receiving?.deliveryCompany} options={[{ value: 'ヤマト運輸' }, { value: '佐川急便' }]} />
-              <DatePicker placeholder="出荷日" />
-              <DatePicker placeholder="到着日" />
-            </div>
-          </Card>
-          <Table rowKey="sortingId" className="qf-card" title={() => '仕分け列表'} columns={columns} dataSource={proof?.sorting ?? []} pagination={false} />
-        </div>
-        <div className="page">
-          <DecisionPanel title="顧客フィードバック" value={feedback} options={sampleFeedbackOptions} onChange={setFeedback}>
-            {feedback !== 'ok' ? (
-              <Space orientation="vertical">
-                <span className="muted">再校正原因</span>
-                <Checkbox.Group options={['色', '材質', '印刷', '工艺', 'サイズ', 'その他']} onChange={(values) => setReasons(values.map(String))} />
-                <Input.TextArea rows={3} placeholder="再校正コメント" value={comment} onChange={(event) => setComment(event.target.value)} />
-              </Space>
-            ) : (
-              <Alert type="success" showIcon title="样品 OK の場合は下版へ進めます" />
-            )}
-            <Space wrap style={{ marginTop: 16 }}>
-              <PermissionButton permission="registerSampleFeedback" type="primary" onClick={registerResult}>結果を登録</PermissionButton>
-              {reproofResult ? <Button onClick={() => navigate(`/proofs/${reproofResult.proofNo}`)}>新しい校正依頼を開く</Button> : null}
-            </Space>
-          </DecisionPanel>
-          {reproofResult ? (
-            <Card className="qf-card" title="新しい校正依頼">
-              <Alert
-                type="success"
-                showIcon
-                title={`${reproofResult.proofNo} / 第${reproofResult.roundNo}回校正`}
-                description={`コピー元校正依頼: ${reproofResult.parentProofNo ?? id}`}
-              />
-            </Card>
-          ) : null}
-          <Card className="qf-card" title="受入写真">
-            <Dragger beforeUpload={() => false}>
-              <p className="ant-upload-drag-icon"><InboxOutlined /></p>
-              <p>写真・検品メモを添付</p>
-            </Dragger>
-          </Card>
-          <Card className="qf-card" title="受入・配送履歴"><BusinessTimeline items={(proof?.feedback ?? []).map((item) => ({ actor: '営業', time: item.registeredAt ?? '', action: item.decision, color: 'blue' }))} /></Card>
-        </div>
+
+      <div className="proof-sales-summary-grid">
+        <Card className="qf-card"><Statistic title="工場送付先営業" value={totalFactoryToSales} suffix="件" /></Card>
+        <Card className="qf-card"><Statistic title="工場から顧客へ直送" value={totalFactoryToCustomer} suffix="件" /></Card>
+        <Card className="qf-card"><Statistic title="営業済み登録受領" value={totalSalesReceived} suffix="件" /></Card>
+        <Card className="qf-card"><Statistic title="営業済み登録配布" value={totalSalesDistributed} suffix="件" /></Card>
       </div>
+
+      <Card className="qf-card" title="営業有効サンプル集計">
+        <Table
+          rowKey="sampleItemId"
+          size="small"
+          dataSource={productionRows}
+          pagination={false}
+          columns={[
+            { title: 'スタイル', dataIndex: 'itemName' },
+            { title: '予定', dataIndex: 'plannedQuantity', render: (value?: number) => value ?? '-' },
+            { title: '生産数', render: (_: unknown, item: ProofSampleItem) => item.productionResult?.producedQuantity ?? 0 },
+            { title: '廃棄数', render: (_: unknown, item: ProofSampleItem) => item.productionResult?.discardedQuantity ?? 0 },
+            { title: '工場→営業', dataIndex: 'factoryToSales' },
+            { title: '工場→顧客', dataIndex: 'factoryToCustomer' },
+            { title: '営業有効サンプル', dataIndex: 'salesReceived' },
+            { title: '顧客発送済み', dataIndex: 'customerSent' },
+            { title: '内部部門', dataIndex: 'internalDepartment' },
+            { title: '営業配布可能残数', dataIndex: 'salesAvailable' }
+          ]}
+        />
+      </Card>
+
+      <Card className="qf-card" title="登録営業有効サンプル">
+        {!canEditSales ? (
+          <Alert type="info" showIcon title="現行ラウンドは編集できません。営業有効サンプル登録は参照のみです。" style={{ marginBottom: 16 }} />
+        ) : null}
+        <Form form={receiveForm} layout="vertical" disabled={!canEditSales} onFinish={() => void registerEffectiveReceive()}>
+          <Form.List name="items">
+            {(fields) => (
+              <Space direction="vertical" style={{ width: '100%' }}>
+                {fields.map((field) => {
+                  const sampleItemId = receiveForm.getFieldValue(['items', field.name, 'sampleItemId']);
+                  const item = productionRows.find((row) => row.sampleItemId === sampleItemId) ?? productionRows[field.name];
+                  const shipmentOptions = factoryToSalesShipments
+                    .filter((shipment) => !sampleItemId || shipment.sampleItemId === sampleItemId)
+                    .map((shipment) => ({
+                      value: shipment.shipmentId,
+                      label: `${shipment.itemName} / ${shipment.recipientName} / ${shipment.quantity}件`
+                    }));
+                  return (
+                    <div className="proof-stock-form proof-sales-stock-form" key={field.key}>
+                      <Form.Item label="スタイル" name={[field.name, 'sampleItemId']} rules={[{ required: true, message: 'スタイルを選択してください' }]}>
+                        <Select options={sampleOptions} />
+                      </Form.Item>
+                      <Form.Item label="参考工場発送" name={[field.name, 'sourceShipmentId']}>
+                        <Select allowClear options={shipmentOptions} />
+                      </Form.Item>
+                      <Form.Item label="営業受領有効サンプル数量" name={[field.name, 'quantity']} rules={[{ required: true, message: '数量を入力してください' }]}>
+                        <InputNumber min={0} style={{ width: '100%' }} />
+                      </Form.Item>
+                      <Form.Item label="日付" name={[field.name, 'movedDate']} rules={[{ required: true, message: '日付を選択してください' }]}>
+                        <Input type="date" />
+                      </Form.Item>
+                      <Form.Item label="担当者" name={[field.name, 'operatorName']}><Input /></Form.Item>
+                      <Form.Item label="備考" name={[field.name, 'remark']}><Input placeholder={`工場送付先営業: ${item?.factoryToSales ?? 0}件`} /></Form.Item>
+                    </div>
+                  );
+                })}
+                <Button htmlType="submit" type="primary" disabled={!canEditSales}>有効サンプル数量を保存</Button>
+              </Space>
+            )}
+          </Form.List>
+        </Form>
+      </Card>
+
+      <Card className="qf-card" title="サンプル配布 / 発送">
+        <Form form={distributionForm} layout="vertical" disabled={!canEditSales} onFinish={() => void registerDistribution()} initialValues={{ movementType: 'INTERNAL_DISTRIBUTION', movedDate: todayDateString(), operatorName: user?.displayName }}>
+          <div className="proof-stock-form proof-sales-stock-form">
+            <Form.Item label="登録種別" name="movementType" rules={[{ required: true }]}>
+              <Select
+                onChange={(value) => {
+                  if (value === 'CUSTOMER_SEND') {
+                    distributionForm.setFieldsValue({
+                      destinationName: main?.customerName ?? ''
+                    });
+                  } else {
+                    distributionForm.setFieldsValue({
+                      quantity: undefined,
+                      destinationName: undefined
+                    });
+                  }
+                }}
+                options={[
+                  { value: 'INTERNAL_DISTRIBUTION', label: movementLabels.INTERNAL_DISTRIBUTION },
+                  { value: 'CUSTOMER_SEND', label: movementLabels.CUSTOMER_SEND }
+                ]}
+              />
+            </Form.Item>
+            <Form.Item label={distributionType === 'INTERNAL_DISTRIBUTION' ? '社内部門' : '顧客'} name="destinationName" rules={[{ required: true, message: distributionType === 'INTERNAL_DISTRIBUTION' ? '部門を選択してください' : '顧客を入力してください' }]}>
+              {distributionType === 'INTERNAL_DISTRIBUTION' ? (
+                <Select
+                  showSearch
+                  options={departmentOptions}
+                  placeholder="管理者が選択肢マスタ sample.department で管理"
+                  notFoundContent="先にマスタ管理 > 選択肢マスタで部門を登録してください"
+                />
+              ) : (
+                <Input disabled placeholder="案件情報から顧客名を反映します" />
+              )}
+            </Form.Item>
+            <Form.Item label="スタイルごと数量" name="quantity" rules={[{ required: true, message: '数量を入力してください' }]}>
+              <InputNumber min={1} style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item label="日付" name="movedDate"><Input type="date" /></Form.Item>
+            <Form.Item label="担当者" name="operatorName"><Input /></Form.Item>
+            <Form.Item label="備考" name="remark"><Input /></Form.Item>
+            <Button htmlType="submit" type="primary" disabled={!canEditSales}>配布記録を保存</Button>
+          </div>
+        </Form>
+      </Card>
+
+      <Card className="qf-card" title="営業サンプル流水">
+        <Table
+          rowKey="movementId"
+          size="small"
+          dataSource={salesDistributionMovements}
+          pagination={false}
+          columns={[
+            { title: 'スタイル', dataIndex: 'itemName' },
+            { title: '種別', dataIndex: 'movementType', render: (value: string) => movementLabels[value] ?? value },
+            { title: '送付先/部門/顧客', dataIndex: 'destinationName' },
+            { title: '数量', dataIndex: 'quantity' },
+            { title: '日付', dataIndex: 'movedDate', render: (value?: string) => value ?? '-' },
+            { title: '担当者', dataIndex: 'operatorName', render: (value?: string) => value ?? '-' },
+            { title: '備考', dataIndex: 'remark', render: (value?: string) => value ?? '-' }
+          ]}
+        />
+      </Card>
+
+      <Card className="qf-card" title="顧客フィードバック">
+        <Alert type="info" showIcon title="顧客の受領確認はシステムでは行いません。営業がオフラインで取得したフィードバックをスタイルごとに OK または再校正として登録します。" />
+        <Form form={feedbackForm} layout="vertical" style={{ marginTop: 16 }} disabled={!canEditSales}>
+          <Form.List name="items">
+            {(fields) => (
+              <Space direction="vertical" style={{ width: '100%' }}>
+                {fields.map((field) => {
+                  const item = proof?.sampleItems?.[field.name];
+                  return (
+                    <div className="proof-feedback-row" key={field.key}>
+                      <Form.Item name={[field.name, 'sampleItemId']} hidden><Input /></Form.Item>
+                      <strong>{item?.itemName ?? `スタイル${field.name + 1}`}</strong>
+                      <Form.Item label="判定" name={[field.name, 'decision']} initialValue="OK">
+                        <Radio.Group options={[{ value: 'OK', label: 'OK' }, { value: 'REMAKE', label: '再校正' }]} />
+                      </Form.Item>
+                      <Form.Item label="再校正理由" name={[field.name, 'reason']}>
+                        <Checkbox.Group options={['色', '材質', '印刷', '加工', 'サイズ', 'その他']} />
+                      </Form.Item>
+                      <Form.Item label="備考" name={[field.name, 'comment']}>
+                        <Input />
+                      </Form.Item>
+                    </div>
+                  );
+                })}
+              </Space>
+            )}
+          </Form.List>
+        </Form>
+        <Input.TextArea rows={3} placeholder="再校正コメント" value={comment} onChange={(event) => setComment(event.target.value)} style={{ marginTop: 16 }} disabled={!canEditSales} />
+        <Space wrap style={{ marginTop: 16 }}>
+          <PermissionButton permission="registerSampleFeedback" type="primary" icon={<SaveOutlined />} disabled={!canEditSales} onClick={() => void registerFeedbackResult()}>結果を登録</PermissionButton>
+          <PermissionButton permission="registerSampleFeedback" disabled={!canEditSales} onClick={() => void createNextRoundFromRemakes()}>再校正依頼を作成</PermissionButton>
+          {reproofResult ? <Button onClick={() => navigate(`/proofs/${reproofResult.proofNo}`)}>新しい校正依頼を開く</Button> : null}
+        </Space>
+      </Card>
+      {reproofResult ? (
+        <Card className="qf-card" title="新しい校正依頼">
+          <Alert
+            type="success"
+            showIcon
+            title={`${reproofResult.proofNo} / 第${reproofResult.roundNo}回校正`}
+            description={`コピー元校正依頼: ${reproofResult.parentProofNo ?? id}`}
+          />
+        </Card>
+      ) : null}
     </div>
   );
 }
