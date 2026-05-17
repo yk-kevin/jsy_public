@@ -10,6 +10,6 @@ class OpenApiConfiguration {
   @Bean
   OpenAPI coreOpenApi() {
     return new OpenAPI()
-        .info(new Info().title("TCP Core API").version("v1").description("案件、状态机、流程履历"));
+        .info(new Info().title("TCP Core API").version("v1").description("案件、ステータス管理、業務履歴"));
   }
 }

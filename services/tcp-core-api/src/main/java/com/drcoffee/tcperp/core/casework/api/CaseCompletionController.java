@@ -26,14 +26,14 @@ class CaseCompletionController {
   CaseCompletionDto checks(@PathVariable("caseId") long caseId) {
     List<CaseCompletionCheckDto> checks =
         List.of(
-            check("工厂出荷完了", factoryShipmentDone(caseId), "工場の出荷完了が記録済みであること"),
-            check("入荷/直送确认済み", receivingOrDirectConfirmed(caseId), "入荷確認または直送・納品確認が保存済みであること"),
+            check("工場出荷完了", factoryShipmentDone(caseId), "工場の出荷完了が記録済みであること"),
+            check("入荷/直送確認済み", receivingOrDirectConfirmed(caseId), "入荷確認または直送・納品確認が保存済みであること"),
             check("発注書内容最終確認済み", purchaseOrderFinalConfirmed(caseId), "発注書内容の最終確認が完了していること"),
             check("仕入側完成", purchaseDone(caseId), "仕入データ取込が完了していること"),
             check("売上側完成", salesDone(caseId), "売上データ取込が完了していること"),
             check("顧客発注書受領済み", customerOrderReceived(caseId), "顧客発注書が受領済みであること"),
-            check("最終見積确认済み", finalEstimateConfirmed(caseId), "最終見積の顧客確認が登録済みであること"),
-            check("必要文件已关联", requiredFilesLinked(caseId), "仕様書、発注書、顧客発注書、売上取込文件が関連付け済みであること"));
+            check("最終見積確認済み", finalEstimateConfirmed(caseId), "最終見積の顧客確認が登録済みであること"),
+            check("必要書類関連付け済み", requiredFilesLinked(caseId), "仕様書、発注書、顧客発注書、売上取込ファイルが関連付け済みであること"));
     boolean canComplete = checks.stream().allMatch(CaseCompletionCheckDto::passed);
     String status =
         jdbcTemplate.queryForObject("select status from core_cases where case_id = ?", String.class, caseId);
@@ -159,7 +159,7 @@ class CaseCompletionController {
         return;
       }
     }
-    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Forbidden");
+    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "この操作を行う権限がありません。");
   }
 
   record CaseCompletionDto(

@@ -1,0 +1,11 @@
+UPDATE platform_customer_billing_settings
+SET payment_terms = CONVERT(UNHEX('E381AAE38197') USING utf8mb4)
+WHERE HEX(payment_terms) IN ('E697A0', 'C3A3C281C2AAC3A3C281E28094');
+
+UPDATE platform_customers
+SET remark = CONVERT(UNHEX('E381AAE38197') USING utf8mb4)
+WHERE HEX(remark) IN ('E697A0', 'C3A3C281C2AAC3A3C281E28094');
+
+UPDATE delivery_purchase_order_confirmations
+SET difference_note = CONVERT(UNHEX('E5B7AEE795B0E381AAE38197') USING utf8mb4)
+WHERE HEX(difference_note) IN ('E697A0E5B7AEE5BC82', 'E381AAE38197E5B7AEE5BC82');

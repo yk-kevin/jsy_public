@@ -26,7 +26,7 @@ SET
     ELSE main_menu_label
   END,
   sub_menu_label = CASE category_key
-    WHEN 'common.status' THEN '下拉主数据'
+    WHEN 'common.status' THEN '選択肢マスタ'
     WHEN 'factory.type' THEN '工場・仕入先マスタ'
     WHEN 'notification.method' THEN '下版・生産連絡'
     WHEN 'production.route' THEN '下版・生産連絡'
@@ -51,7 +51,7 @@ SET
     ELSE sub_menu_label
   END,
   page_label = CASE category_key
-    WHEN 'common.status' THEN '下拉主数据'
+    WHEN 'common.status' THEN '選択肢マスタ'
     WHEN 'factory.type' THEN '工場・仕入先マスタ'
     WHEN 'notification.method' THEN '下版・生産連絡'
     WHEN 'production.route' THEN '下版・生産連絡'
@@ -63,7 +63,7 @@ SET
     WHEN 'delivery.company' THEN '校正品受入・仕分け'
     WHEN 'purchase.inspection_result' THEN '仕入れ・入荷'
     WHEN 'purchase.order_check_result' THEN '仕入れ・入荷'
-    WHEN 'quote.feedback_decision' THEN '给客户的报价书'
+    WHEN 'quote.feedback_decision' THEN '顧客向け見積書'
     WHEN 'estimate.status_group' THEN '見積案件一覧'
     WHEN 'sales.group' THEN 'ユーザー・権限設定'
     WHEN 'template.sheet_role' THEN '原価計算テンプレート'
@@ -76,7 +76,7 @@ SET
     ELSE page_label
   END,
   field_label = CASE category_key
-    WHEN 'common.status' THEN '状态'
+    WHEN 'common.status' THEN 'ステータス'
     WHEN 'factory.type' THEN '種別'
     WHEN 'notification.method' THEN '通知方式'
     WHEN 'production.route' THEN '生産経路'
@@ -88,7 +88,7 @@ SET
     WHEN 'delivery.company' THEN '配送会社'
     WHEN 'purchase.inspection_result' THEN '検品結果'
     WHEN 'purchase.order_check_result' THEN '発注書内容確認'
-    WHEN 'quote.feedback_decision' THEN '客户反馈登记'
+    WHEN 'quote.feedback_decision' THEN '顧客回答登録'
     WHEN 'estimate.status_group' THEN 'ステータス'
     WHEN 'sales.group' THEN '営業グループ'
     WHEN 'template.sheet_role' THEN 'Sheet 役割'

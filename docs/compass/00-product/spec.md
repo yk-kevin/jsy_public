@@ -1,14 +1,20 @@
-# Product Spec: TCP ERP Phase 1
+# Archived Product Spec: TCP ERP Phase 1
 
 ## Spec Lifecycle
 
 | 项目 | 内容 |
 | --- | --- |
-| Status | DRAFT |
+| Status | ACCEPTED |
 | Start Trigger | 建立产品级 spec 入口，用于汇总一期主流程中已明确的业务边界和关键决策。 |
-| End Condition | 一期主流程核心规格被拆分到各 compass spec，并完成用户验收。 |
-| Owner Prompt Log | 2026-05-02：用户要求后续迭代必须遵循 spec + plan；2026-05-02：用户要求基于产品 spec 和当前代码更新打样样品接收・分发・客户反馈闭环风险决策；2026-05-02：用户要求 spec 和 plan 统一放到同一个罗盘目录体系。 |
-| Last Updated | 2026-05-02 |
+| End Condition | 客户 demo 已完成，demo 前暂存目标在后续规划中可视为完成；未来需求进入 root `product.md` / `plan.md` / version ExecPlan。 |
+| Owner Prompt Log | 2026-05-02：用户要求后续迭代必须遵循 spec + plan；2026-05-02：用户要求基于产品 spec 和当前代码更新打样样品接收・分发・客户反馈闭环风险决策；2026-05-02：用户要求 spec 和 plan 统一放到同一个罗盘目录体系；2026-05-16：用户说明项目已 demo 给客户，后续推进参考 AegisFlow 的 product.md + master plan + version ExecPlan，当前暂存资料目标均可认为完成。 |
+| Last Updated | 2026-05-16 |
+
+## 0. Archive Notice / 归档说明
+
+本文件是 demo 前的产品级 compass 记录。2026-05-16 之后，当前产品基线以根目录 [product.md](../../../product.md) 为准，仓库主计划以 [plan.md](../../../plan.md) 为准。
+
+本文件继续作为历史业务事实参考，但不再代表活跃实现计划。
 
 ## 1. Product Boundary / 产品边界
 
@@ -20,11 +26,9 @@ TCP ERP 一期只做内部 ERP 前端，不做客户门户，不做独立工厂�
 - [状态机](../../flows/state-machine.md)
 - [一期模块范围](../../requirements/module-scope.md)
 
-## 2. Active Compass Specs / 当前活跃规格
+## 2. Archived Compass Pointer / 归档指针
 
-| 业务域 | Spec | Plan | 状态 |
-| --- | --- | --- | --- |
-| 打样样品接收・分发・客户反馈闭环 | [spec.md](../proof-sample-receiving-distribution/spec.md) | [plan.md](../proof-sample-receiving-distribution/plan.md) | DRAFT |
+当前没有活跃 compass。未来客户反馈以根目录 master plan 和 version ExecPlan 为准。
 
 ## 3. Global Risk and Decision Log / 全局风险决策
 

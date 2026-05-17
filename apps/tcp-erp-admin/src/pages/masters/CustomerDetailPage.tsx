@@ -138,31 +138,31 @@ export function CustomerDetailPage() {
                     {isNew && (
                       <>
                         <div className="customer-detail-form-section">
-                          <div className="module-section-title"><span>初始担当者</span></div>
+                          <div className="module-section-title"><span>初期担当者</span></div>
                           <Form.List name="contacts">
                             {(fields) => fields.map((field) => (
                               <div className="two-form-column" key={field.key}>
-                                <Form.Item label="担当者姓名" name={[field.name, 'contactName']} rules={[{ required: true }]}><Input /></Form.Item>
+                                <Form.Item label="担当者名" name={[field.name, 'contactName']} rules={[{ required: true }]}><Input /></Form.Item>
                                 <Form.Item label="所属部門" name={[field.name, 'department']}><Input /></Form.Item>
-                                <Form.Item label="职位" name={[field.name, 'positionName']}><Input /></Form.Item>
+                                <Form.Item label="役職" name={[field.name, 'positionName']}><Input /></Form.Item>
                                 <Form.Item label="メール" name={[field.name, 'email']}><Input /></Form.Item>
                                 <Form.Item label="電話" name={[field.name, 'phone']}><Input /></Form.Item>
-                                <Form.Item label="既定担当者" name={[field.name, 'isDefaultContact']} valuePropName="checked"><Checkbox>设为既定</Checkbox></Form.Item>
+                                <Form.Item label="既定担当者" name={[field.name, 'isDefaultContact']} valuePropName="checked"><Checkbox>既定に設定</Checkbox></Form.Item>
                               </div>
                             ))}
                           </Form.List>
                         </div>
 
                         <div className="customer-detail-form-section">
-                          <div className="module-section-title"><span>初始受領住所</span></div>
+                          <div className="module-section-title"><span>初期納品先住所</span></div>
                           <Form.List name="addresses">
                             {(fields) => fields.map((field) => (
                               <div key={field.key}>
                                 <div className="two-form-column">
                                   <Form.Item label="住所コード" name={[field.name, 'addressCode']}><Input /></Form.Item>
-                                  <Form.Item label="住所名称" name={[field.name, 'addressName']}><Input /></Form.Item>
+                                  <Form.Item label="住所名" name={[field.name, 'addressName']}><Input /></Form.Item>
                                   <Form.Item label="郵便番号" name={[field.name, 'postalCode']}><Input /></Form.Item>
-                                  <Form.Item label="既定納品先" name={[field.name, 'isDefaultDelivery']} valuePropName="checked"><Checkbox>设为既定</Checkbox></Form.Item>
+                                  <Form.Item label="既定納品先" name={[field.name, 'isDefaultDelivery']} valuePropName="checked"><Checkbox>既定に設定</Checkbox></Form.Item>
                                 </div>
                                 <Form.Item label="住所" name={[field.name, 'address']} rules={[{ required: true }]}><Input.TextArea rows={2} /></Form.Item>
                               </div>
@@ -173,7 +173,7 @@ export function CustomerDetailPage() {
                     )}
                   </div>
                   <div className="customer-detail-actions">
-                    <Button type="primary" htmlType="submit">保存顧客</Button>
+                    <Button type="primary" htmlType="submit">顧客を保存</Button>
                   </div>
                 </Form>
               )
@@ -194,7 +194,7 @@ export function CustomerDetailPage() {
                               setContactOpen(true);
                             }}
                           >
-                            追加担当者
+                            担当者を追加
                           </Button>
                         </div>
                         <Table
@@ -205,7 +205,7 @@ export function CustomerDetailPage() {
                             { title: '既定', dataIndex: 'isDefaultContact', render: (value: boolean) => value ? <Tag color="blue">既定</Tag> : '-' },
                             { title: '顧客担当', dataIndex: 'contactName' },
                             { title: '部門', dataIndex: 'department', render: (value?: string) => value ?? '-' },
-                            { title: '职位', dataIndex: 'positionName', render: (value?: string) => value ?? '-' },
+                            { title: '役職', dataIndex: 'positionName', render: (value?: string) => value ?? '-' },
                             { title: 'メール', dataIndex: 'email', render: (value?: string) => value ?? '-' },
                             { title: '電話', dataIndex: 'phone', render: (value?: string) => value ?? '-' },
                             { title: '状態', dataIndex: 'status', render: (status: string) => <Tag color={status === 'ACTIVE' ? 'green' : 'default'}>{status}</Tag> }
@@ -213,7 +213,7 @@ export function CustomerDetailPage() {
                           dataSource={contacts}
                         />
                         <Modal
-                          title="追加担当者"
+                          title="担当者を追加"
                           open={contactOpen}
                           onCancel={() => {
                             setContactOpen(false);
@@ -237,12 +237,12 @@ export function CustomerDetailPage() {
                             }}
                           >
                             <div className="two-form-column">
-                              <Form.Item label="担当者姓名" name="contactName" rules={[{ required: true }]}><Input /></Form.Item>
+                              <Form.Item label="担当者名" name="contactName" rules={[{ required: true }]}><Input /></Form.Item>
                               <Form.Item label="所属部門" name="department"><Input /></Form.Item>
-                              <Form.Item label="职位" name="positionName"><Input /></Form.Item>
+                              <Form.Item label="役職" name="positionName"><Input /></Form.Item>
                               <Form.Item label="メール" name="email"><Input /></Form.Item>
                               <Form.Item label="電話" name="phone"><Input /></Form.Item>
-                              <Form.Item label="既定担当者" name="isDefaultContact" valuePropName="checked"><Checkbox>设为既定</Checkbox></Form.Item>
+                              <Form.Item label="既定担当者" name="isDefaultContact" valuePropName="checked"><Checkbox>既定に設定</Checkbox></Form.Item>
                               <Form.Item label="状態" name="status"><Select options={statusOptions} /></Form.Item>
                             </div>
                             <Form.Item label="備考" name="remark"><Input.TextArea rows={2} /></Form.Item>
@@ -265,7 +265,7 @@ export function CustomerDetailPage() {
                               setAddressOpen(true);
                             }}
                           >
-                            追加受領住所
+                            納品先住所を追加
                           </Button>
                         </div>
                         <Table
@@ -276,7 +276,7 @@ export function CustomerDetailPage() {
                             expandedRowRender: (record) => (
                               <Space direction="vertical" style={{ width: '100%' }}>
                                 <Upload showUploadList={false} beforeUpload={(file) => uploadAddressFile(file, record)}>
-                                  <Button>アップロード住所添付ファイル</Button>
+                                  <Button>住所添付ファイルをアップロード</Button>
                                 </Upload>
                                 <Table<BusinessFile>
                                   rowKey="id"
@@ -295,14 +295,14 @@ export function CustomerDetailPage() {
                           columns={[
                             { title: '既定', dataIndex: 'isDefaultDelivery', render: (value: boolean) => value ? <Tag color="blue">既定</Tag> : '-' },
                             { title: '住所コード', dataIndex: 'addressCode', render: (value?: string) => value ?? '-' },
-                            { title: '住所名称', dataIndex: 'addressName', render: (value?: string) => value ?? '-' },
+                            { title: '住所名', dataIndex: 'addressName', render: (value?: string) => value ?? '-' },
                             { title: '郵便番号', dataIndex: 'postalCode', render: (value?: string) => value ?? '-' },
                             { title: '住所', dataIndex: 'address', render: (value?: string) => value ?? '-' },
                             { title: '状態', dataIndex: 'status', render: (status: string) => <Tag color={status === 'ACTIVE' ? 'green' : 'default'}>{status}</Tag> }
                           ]}
                         />
                         <Modal
-                          title="追加受領住所"
+                          title="納品先住所を追加"
                           open={addressOpen}
                           onCancel={() => {
                             setAddressOpen(false);
@@ -322,14 +322,14 @@ export function CustomerDetailPage() {
                               setAddressOpen(false);
                               addressForm.resetFields();
                               await reloadAddresses();
-                              message.success('受領住所を保存しました');
+                              message.success('納品先住所を保存しました');
                             }}
                           >
                             <div className="two-form-column">
                               <Form.Item label="住所コード" name="addressCode"><Input /></Form.Item>
-                              <Form.Item label="住所名称" name="addressName"><Input /></Form.Item>
+                              <Form.Item label="住所名" name="addressName"><Input /></Form.Item>
                               <Form.Item label="郵便番号" name="postalCode"><Input /></Form.Item>
-                              <Form.Item label="既定納品先" name="isDefaultDelivery" valuePropName="checked"><Checkbox>设为既定</Checkbox></Form.Item>
+                              <Form.Item label="既定納品先" name="isDefaultDelivery" valuePropName="checked"><Checkbox>既定に設定</Checkbox></Form.Item>
                               <Form.Item label="状態" name="status"><Select options={statusOptions} /></Form.Item>
                             </div>
                             <Form.Item label="住所" name="address" rules={[{ required: true }]}><Input.TextArea rows={2} /></Form.Item>

@@ -33,7 +33,7 @@ export const proofs: Proof[] = [
     product: '中綴じ冊子',
     round: '第1回',
     dueDate: '2025/06/04',
-    status: '工場制作中',
+    status: '工場製作中',
     salesOwner: '佐藤 花子',
     prepressOwner: '田中 健',
     factory: '外包・横浜印刷',
@@ -68,7 +68,7 @@ export const proofHandoffFiles = [
 export const proofTimeline = [
   { actor: '営業', time: '2025/05/26 09:00', action: 'サンプル条件を登録', color: 'green' },
   { actor: '制版', time: '2025/05/26 11:20', action: 'PDF校正データを補足', color: 'blue' },
-  { actor: '工場', time: '未共有', action: '工場制作待ち', color: 'gray' }
+  { actor: '工場', time: '未共有', action: '工場製作待ち', color: 'gray' }
 ];
 
 export const receivingTimeline = [
@@ -78,7 +78,7 @@ export const receivingTimeline = [
 ];
 
 export const sampleFeedbackOptions = [
-  { label: 'OK', value: 'ok', description: 'サンプル OK，下版へ・生産連絡' },
+  { label: 'OK', value: 'ok', description: 'サンプル OK。下版・生産連絡へ進めます' },
   { label: '一部不満', value: 'partial', description: '不満理由を記録し、営業が再校正要否を判断' },
   { label: '再校正', value: 'reproof', description: '校正依頼書に戻って次回校正を作成' }
 ];

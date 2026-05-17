@@ -91,7 +91,7 @@ export const estimateTimeline = [
 ];
 
 export const customerFeedbackOptions = [
-  { label: '確認してサンプル作成へ', value: 'sample', description: '営業登録顧客確認，进入校正依頼' },
+  { label: '確認してサンプル作成へ', value: 'sample', description: '営業が顧客確認を登録し、校正依頼へ進めます' },
   { label: '数量/条件変更', value: 'change', description: '前回概算を複製し、数量・条件を調整して再見積' },
   { label: '拒否/保留', value: 'lost', description: '引合をクローズし、失注または保留理由を記録' }
 ];

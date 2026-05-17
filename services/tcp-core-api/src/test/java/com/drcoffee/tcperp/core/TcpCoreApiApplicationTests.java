@@ -53,7 +53,7 @@ class TcpCoreApiApplicationTests {
         .perform(get("/api/core/v1/cases/{caseId}", 9901).header("Authorization", bearerToken()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status", is("ESTIMATE_PENDING_CUSTOMER_CONFIRMATION")))
-        .andExpect(jsonPath("$.statusLabel", is("概算报价待客户确认")));
+        .andExpect(jsonPath("$.statusLabel", is("概算見積顧客確認待ち")));
   }
 
   @Test
@@ -78,7 +78,7 @@ class TcpCoreApiApplicationTests {
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.status", is("INQUIRY_DRAFT")))
             .andExpect(jsonPath("$.quoteStatus", is("FIRST_QUOTE_IN_PROGRESS")))
-            .andExpect(jsonPath("$.quoteStatusLabel", is("首轮报价中")))
+            .andExpect(jsonPath("$.quoteStatusLabel", is("初回見積中")))
             .andExpect(jsonPath("$.quoteRoundNo", is(1)))
             .andReturn();
 

@@ -23,11 +23,11 @@ const adminUser = {
 };
 
 const platformRoles = [
-  { roleCode: 'ADMIN', roleName: '管理者', description: '第一段階拥有全部功能', effectiveRoleCode: 'ADMIN' },
-  { roleCode: 'SALES', roleName: '営業', description: '第一段階按管理者権限处理', effectiveRoleCode: 'ADMIN' },
-  { roleCode: 'SALES_MANAGER', roleName: '営業主管', description: '第一段階按管理者権限处理', effectiveRoleCode: 'ADMIN' },
-  { roleCode: 'PREPRESS', roleName: '制版担当', description: '第一段階按管理者権限处理', effectiveRoleCode: 'ADMIN' },
-  { roleCode: 'FACTORY', roleName: '工場担当', description: '第一段階按管理者権限处理', effectiveRoleCode: 'ADMIN' }
+  { roleCode: 'ADMIN', roleName: '管理者', description: '第一段階では全機能を利用できます', effectiveRoleCode: 'ADMIN' },
+  { roleCode: 'SALES', roleName: '営業', description: '第一段階では管理者権限として扱います', effectiveRoleCode: 'ADMIN' },
+  { roleCode: 'SALES_MANAGER', roleName: '営業責任者', description: '第一段階では管理者権限として扱います', effectiveRoleCode: 'ADMIN' },
+  { roleCode: 'PREPRESS', roleName: '制版担当', description: '第一段階では管理者権限として扱います', effectiveRoleCode: 'ADMIN' },
+  { roleCode: 'FACTORY', roleName: '工場担当', description: '第一段階では管理者権限として扱います', effectiveRoleCode: 'ADMIN' }
 ];
 
 const platformUsers = [
@@ -1036,19 +1036,19 @@ const quoteDraftApi = {
   status: 'DRAFT',
   quoteDate: '2026-04-28',
   validUntilText: '3個月',
-  deliveryDateText: '另行协商',
+  deliveryDateText: '別途相談',
   deliveryPlaceText: '顧客指定地点',
-  paymentTermsText: '另行协商',
+  paymentTermsText: '別途相談',
   taxNoteText: '以上金額未含税',
   displayProductName: 'A4クリアファイル',
-  bodySpecText: 'サイズ：A4\n材质：PP',
+  bodySpecText: 'サイズ：A4\n材質：PP',
   backingSpecText: '',
   assemblyMethodText: '',
   remarks: '以上金額未含税。',
   sourceGridWorkbookId: 77,
   sourceGridSheetName: '10800',
   sourceGridTemplateVersionId: 1,
-  recipient: { name: '宮地', email: 'miyaji@example.com', department: '制造部' },
+  recipient: { name: '宮地', email: 'miyaji@example.com', department: '製造部' },
   lines: [
     {
       id: 901,
@@ -1231,7 +1231,7 @@ beforeEach(() => {
       { name: '売上側完了', passed: salesImported, status: salesImported ? '完了' : '未完了', detail: '売上データ取込が完了していること' },
       { name: '顧客発注書受領済み', passed: customerOrderReceived, status: customerOrderReceived ? '完了' : '未完了', detail: '顧客発注書が受領済みであること' },
       { name: '最終見積確認済み', passed: finalConfirmed, status: finalConfirmed ? '完了' : '未完了', detail: '最終見積の顧客確認が登録済みであること' },
-      { name: '必要ファイル済み关联', passed: fileLinked, status: fileLinked ? '完了' : '未完了', detail: '業務ファイルが1件以上関連付け済みであること' }
+      { name: '必要ファイル関連付け済み', passed: fileLinked, status: fileLinked ? '完了' : '未完了', detail: '業務ファイルが1件以上関連付け済みであること' }
     ];
     return {
       caseId: 568,
@@ -1952,8 +1952,8 @@ describe('App', () => {
     render(<App />);
     await waitFor(() => expect(screen.getByRole('button', { name: /御見積書を生成/ })).toBeTruthy());
     expect(screen.queryByText('ダウンロード / 送信アクション')).toBeNull();
-    expect(screen.queryByText('送信给顧客')).toBeNull();
-    expect(screen.queryByText('新页面開く御見積書')).toBeNull();
+    expect(screen.queryByText('顧客へ送信')).toBeNull();
+    expect(screen.queryByText('新しい画面で開く御見積書')).toBeNull();
   });
 
   it('shows reproof reasons when sample feedback is reproof', async () => {
@@ -2145,7 +2145,7 @@ describe('App', () => {
     await waitFor(() => expect(screen.getByText('テンプレート外')).toBeTruthy());
     expect(screen.queryByText('対象項目')).toBeNull();
     expect(screen.queryByRole('columnheader', { name: '項目' })).toBeNull();
-    expect(screen.queryByText('输出映射')).toBeNull();
+    expect(screen.queryByText('出力マッピング')).toBeNull();
     fireEvent.change(screen.getByLabelText('テンプレート名'), { target: { value: '編集済みテンプレート' } });
     fireEvent.click(screen.getByText(/10800 \(cost_quantity\)/));
     await waitFor(() => expect(screen.getByText('テンプレート外')).toBeTruthy());
@@ -2184,7 +2184,7 @@ describe('App', () => {
     window.history.pushState({}, '', '/production/QF-2025-00568/instruction');
     render(<App />);
     await waitFor(() => expect(screen.getAllByText('下版・生産連絡').length).toBeGreaterThan(0));
-    expect(screen.queryByText('工場推进 / 输出')).toBeNull();
+    expect(screen.queryByText('工場進行 / 出力')).toBeNull();
     expect(screen.queryByRole('button', { name: /生産開始にする/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /工場へ送信/ })).toBeNull();
   });
@@ -2257,7 +2257,7 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: /開く/ }));
 
     await waitFor(() => expect(screen.getAllByText('下版・生産連絡').length).toBeGreaterThan(0));
-    expect(screen.queryByText('工場推进 / 输出')).toBeNull();
+    expect(screen.queryByText('工場進行 / 出力')).toBeNull();
     expect(screen.queryByRole('button', { name: /工場へ送信/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /生産開始にする/ })).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: /柄別内訳/ }));

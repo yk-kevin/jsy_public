@@ -202,7 +202,7 @@ export function EstimateCreatePage() {
               <Form.Item label="郵便番号" name="postalCode"><Input disabled /></Form.Item>
               <Form.Item label="顧客担当名" name="contactName"><Input disabled /></Form.Item>
               <Form.Item label="所属部門" name="contactDepartment"><Input disabled /></Form.Item>
-              <Form.Item label="职位" name="contactPosition"><Input disabled /></Form.Item>
+              <Form.Item label="役職" name="contactPosition"><Input disabled /></Form.Item>
               <Form.Item label="メール" name="email"><Input disabled /></Form.Item>
               <Form.Item label="電話番号" name="tel"><Input disabled /></Form.Item>
               <Form.Item label="住所" name="address"><Input disabled /></Form.Item>
@@ -263,7 +263,7 @@ export function EstimateCreatePage() {
               <div key={field.key}>
                 <Form.Item label="顧客担当" name={[field.name, 'contactName']} rules={[{ required: true }]}><Input /></Form.Item>
                 <Form.Item label="顧客担当所属部門" name={[field.name, 'department']}><Input /></Form.Item>
-                <Form.Item label="职位" name={[field.name, 'positionName']}><Input /></Form.Item>
+                <Form.Item label="役職" name={[field.name, 'positionName']}><Input /></Form.Item>
                 <Form.Item label="メール" name={[field.name, 'email']}><Input /></Form.Item>
                 <Form.Item label="電話" name={[field.name, 'phone']}><Input /></Form.Item>
               </div>
@@ -272,7 +272,7 @@ export function EstimateCreatePage() {
           <Form.List name="addresses">
             {(fields) => fields.map((field) => (
               <div key={field.key}>
-                <Form.Item label="住所名称" name={[field.name, 'addressName']}><Input /></Form.Item>
+                <Form.Item label="住所名" name={[field.name, 'addressName']}><Input /></Form.Item>
                 <Form.Item label="郵便番号" name={[field.name, 'postalCode']}><Input /></Form.Item>
                 <Form.Item label="住所" name={[field.name, 'address']} rules={[{ required: true }]}><Input /></Form.Item>
               </div>

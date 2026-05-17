@@ -27,7 +27,7 @@ export function PurchaseReceivingPage() {
 
   async function saveReceiving() {
     if (!caseId) return;
-    setPurchase(await platformClient.savePurchaseReceiving(caseId));
+    setPurchase(await platformClient.savePurchaseReceiving(caseId, {}));
     message.success('入荷確認を保存しました');
   }
 

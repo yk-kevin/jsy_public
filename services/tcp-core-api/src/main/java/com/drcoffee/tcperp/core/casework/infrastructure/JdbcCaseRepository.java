@@ -95,7 +95,7 @@ public class JdbcCaseRepository {
             this::mapCase,
             caseId);
     if (records.isEmpty()) {
-      throw new IllegalArgumentException("Case not found: " + caseId);
+      throw new IllegalArgumentException("案件が見つかりません: " + caseId);
     }
     return records.getFirst();
   }
@@ -107,7 +107,7 @@ public class JdbcCaseRepository {
             this::mapCase,
             caseNo);
     if (records.isEmpty()) {
-      throw new IllegalArgumentException("Case not found: " + caseNo);
+      throw new IllegalArgumentException("案件が見つかりません: " + caseNo);
     }
     return records.getFirst();
   }
@@ -119,7 +119,7 @@ public class JdbcCaseRepository {
             status.name(),
             caseId);
     if (updated == 0) {
-      throw new IllegalArgumentException("Case not found: " + caseId);
+      throw new IllegalArgumentException("案件が見つかりません: " + caseId);
     }
     return get(caseId);
   }
@@ -180,7 +180,7 @@ public class JdbcCaseRepository {
             actualQuantity,
             caseId);
     if (updated == 0) {
-      throw new IllegalArgumentException("Case not found: " + caseId);
+      throw new IllegalArgumentException("案件が見つかりません: " + caseId);
     }
     return get(caseId);
   }
@@ -203,7 +203,7 @@ public class JdbcCaseRepository {
             styleCount,
             caseId);
     if (updated == 0) {
-      throw new IllegalArgumentException("Case not found: " + caseId);
+      throw new IllegalArgumentException("案件が見つかりません: " + caseId);
     }
     return get(caseId);
   }
@@ -245,7 +245,7 @@ public class JdbcCaseRepository {
     jdbcTemplate.update(
         """
         insert into quote_instructions (case_id, requested_by, product_name, expected_quantity, remark)
-        select ?, ?, product_name, expected_quantity, concat('Copied from ', ?,
+        select ?, ?, product_name, expected_quantity, concat('コピー元案件: ', ?,
           case when remark is null or remark = '' then '' else concat(' / ', remark) end)
         from quote_instructions
         where case_id = ?

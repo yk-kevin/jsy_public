@@ -57,7 +57,7 @@ export function ProductionInstructionPage() {
 
   return (
     <MobilePage title="下版・生産連絡" breadcrumb={['QuoteFlow', '最終見積']} loading={loading} backTo="/workbench">
-      <Alert type="info" showIcon title="客户样品 OK 後、下版内容を保存して工場へ共有します。FAX は送信済み記録として扱います。" />
+      <Alert type="info" showIcon title="顧客サンプル OK 後、下版内容を保存して工場へ共有します。FAX は送信済み記録として扱います。" />
       <ActionStatusPanel
         title="生産状態"
         status={instruction?.status ?? '未着手'}
@@ -106,7 +106,7 @@ export function ProductionInstructionPage() {
         </Form>
       </Card>
 
-      <Card className="qf-card" title="生产资料">
+      <Card className="qf-card" title="生産資料">
         <Space wrap>
           <Upload showUploadList={false} beforeUpload={(file) => uploadCaseFile(file, 'spec')}>
             <Button icon={<InboxOutlined />}>仕様書アップロード</Button>

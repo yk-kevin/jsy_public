@@ -29,9 +29,9 @@ export function CustomerMasterPage() {
           <EntityCard
             key={item.customerId}
             title={item.customerName}
-            subtitle={item.customerNo}
+            subtitle={item.customerCode}
             status={item.status}
-            meta={<><span>{item.salesCustomerCode ?? '得意先コード未設定'}</span><span>{item.email ?? 'メール未設定'}</span></>}
+            meta={<><span>{item.customerShortName ?? '略称未設定'}</span><span>{item.defaultContact?.email ?? 'メール未設定'}</span></>}
           >
             <Table rowKey="contactId" size="small" columns={[
               { title: '担当者', dataIndex: 'contactName' },
@@ -53,7 +53,7 @@ export function CustomerMasterPage() {
           }}
         >
           <Form.Item label="顧客名" name="customerName" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item label="得意先コード" name="salesCustomerCode"><Input /></Form.Item>
+          <Form.Item label="顧客コード" name="customerCode"><Input /></Form.Item>
           <Form.Item label="略称" name="customerShortName"><Input /></Form.Item>
           <Form.Item label="メール" name="email"><Input /></Form.Item>
           <Form.Item label="電話" name="phone"><Input /></Form.Item>

@@ -402,7 +402,7 @@ export function DeliveryPreparationPage() {
       <Card className="qf-card" title="納品書準備">
         <Space direction="vertical" size={16} style={{ width: '100%' }}>
           <Space wrap>
-            <Tag color="blue">量産納品書 {massDocuments.length} 张</Tag>
+            <Tag color="blue">量産納品書 {massDocuments.length} 件</Tag>
             <span style={{ color: '#64748b', fontWeight: 600 }}>納品書</span>
             <Select
               style={{ minWidth: 320 }}
@@ -428,9 +428,9 @@ export function DeliveryPreparationPage() {
             <label><span>受取部門 / 担当</span><Input disabled={readonly} value={selected.recipientDepartment} onChange={(event) => updateSelected({ recipientDepartment: event.target.value })} /></label>
             <label><span>発送元会社</span><Input disabled={readonly} value={selected.senderCompany} onChange={(event) => updateSelected({ senderCompany: event.target.value })} /></label>
             <label><span>発送元住所</span><Input disabled={readonly} value={selected.senderPostalAddress} onChange={(event) => updateSelected({ senderPostalAddress: event.target.value })} /></label>
-            <label><span>発送元楼层</span><Input disabled={readonly} value={selected.senderBuilding} onChange={(event) => updateSelected({ senderBuilding: event.target.value })} /></label>
+            <label><span>発送元フロア</span><Input disabled={readonly} value={selected.senderBuilding} onChange={(event) => updateSelected({ senderBuilding: event.target.value })} /></label>
             <label><span>TEL / FAX</span><Input disabled={readonly} value={selected.senderTelFax} onChange={(event) => updateSelected({ senderTelFax: event.target.value })} /></label>
-            <label className="production-contact-wide-field"><span>正文</span><Input.TextArea disabled={readonly} rows={2} value={selected.message} onChange={(event) => updateSelected({ message: event.target.value })} /></label>
+            <label className="production-contact-wide-field"><span>本文</span><Input.TextArea disabled={readonly} rows={2} value={selected.message} onChange={(event) => updateSelected({ message: event.target.value })} /></label>
           </div>
 
           <Table

@@ -76,10 +76,10 @@ class GridFormulaEvaluatorTests {
                 cell("16200", "C1", "5", null),
                 cell("16200", "C2", null, "=C1*2")));
 
-    assertErrorContains(results, "16200", "A1", "Missing cell");
-    assertErrorContains(results, "16200", "A2", "Division by zero");
-    assertErrorContains(results, "16200", "A3", "Unsupported function");
-    assertErrorContains(results, "16200", "B2", "Circular reference");
+    assertErrorContains(results, "16200", "A1", "参照セルが見つかりません");
+    assertErrorContains(results, "16200", "A2", "0で割る計算はできません。");
+    assertErrorContains(results, "16200", "A3", "対応していない関数です");
+    assertErrorContains(results, "16200", "B2", "循環参照があります");
     assertValue(results, "16200", "C2", "10");
   }
 

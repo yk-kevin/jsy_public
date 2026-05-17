@@ -1,7 +1,7 @@
 UPDATE quote_cost_grid_template_cells c
 SET formula_text = CASE
       WHEN c.row_key = 'summary' THEN 'SUM(金額)'
-      ELSE '订购数量*単価'
+      ELSE '発注数量*単価'
     END,
     cell_role = 'formula',
     default_value = NULL

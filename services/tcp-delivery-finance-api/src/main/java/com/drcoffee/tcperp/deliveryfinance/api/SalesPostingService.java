@@ -119,7 +119,7 @@ class SalesPostingService {
         input == null ? new SalesPostingPaymentInput("CREDIT", null, null, null, null, null) : input;
     String type = normalizePaymentConfirmationType(value.paymentConfirmationType());
     if ("IMPORTED".equals(status(caseId))) {
-      throw business(HttpStatus.CONFLICT, "SALES_POSTING_IMPORTED", "Sales posting is already imported");
+      throw business(HttpStatus.CONFLICT, "SALES_POSTING_IMPORTED", "売上計上データはすでに取込済みです。");
     }
     jdbcTemplate.update(
         """
@@ -146,7 +146,7 @@ class SalesPostingService {
     ensure(caseId);
     SalesPostingDto posting = get(caseId);
     if ("UNCONFIRMED".equals(posting.paymentConfirmationType())) {
-      throw business(HttpStatus.CONFLICT, "SALES_PAYMENT_OR_CREDIT_CONFIRM_REQUIRED", "Payment or credit confirmation is required");
+      throw business(HttpStatus.CONFLICT, "SALES_PAYMENT_OR_CREDIT_CONFIRM_REQUIRED", "入金確認または掛け確認を入力してください。");
     }
     List<String> missing = missingFields(posting);
     if (!missing.isEmpty()) {
@@ -590,7 +590,7 @@ class SalesPostingService {
   private void assertEditable(long caseId) {
     String status = status(caseId);
     if ("FINALIZED".equals(status) || "EXPORTED".equals(status) || "IMPORTED".equals(status)) {
-      throw business(HttpStatus.CONFLICT, "SALES_POSTING_LOCKED", "Sales posting is locked");
+      throw business(HttpStatus.CONFLICT, "SALES_POSTING_LOCKED", "売上計上データはロックされています。");
     }
   }
 

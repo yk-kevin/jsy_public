@@ -1,11 +1,11 @@
 package com.drcoffee.tcperp.common.domain;
 
 public enum CaseQuoteStatus {
-  FIRST_QUOTE_IN_PROGRESS("首轮报价中"),
-  REQUOTE_IN_PROGRESS("再报价中"),
-  FINAL_QUOTE_IN_PROGRESS("最终报价中"),
-  QUOTE_CONFIRMED("报价已确定"),
-  QUOTE_TERMINATED("报价终止");
+  FIRST_QUOTE_IN_PROGRESS("初回見積中"),
+  REQUOTE_IN_PROGRESS("再見積中"),
+  FINAL_QUOTE_IN_PROGRESS("最終見積中"),
+  QUOTE_CONFIRMED("見積確定済み"),
+  QUOTE_TERMINATED("見積終了");
 
   private final String label;
 

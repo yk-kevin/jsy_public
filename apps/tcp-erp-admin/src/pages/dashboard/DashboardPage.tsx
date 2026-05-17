@@ -54,7 +54,7 @@ export function DashboardPage() {
         })}
       </div>
 
-      <div className="dashboard-section-title">下版/生産/仕入</div>
+      <div className="dashboard-section-title">下版・生産・仕入</div>
       <div className="kpi-grid">
         {(dashboard?.productionKpis ?? []).map((item) => (
           <KpiCard

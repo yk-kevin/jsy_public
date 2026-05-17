@@ -59,12 +59,12 @@ public class PlatformUserService {
 
   public LoginResult login(String loginId, String password) {
     if (loginId == null || password == null) {
-      throw new IllegalArgumentException("Invalid login id or password");
+      throw new IllegalArgumentException("ログインIDまたはパスワードが正しくありません。");
     }
     PlatformUser user = repository.findByLoginId(loginId.trim()).orElseThrow();
     String hash = repository.findPasswordHash(loginId.trim()).orElseThrow();
     if (!matchesPassword(password, hash)) {
-      throw new IllegalArgumentException("Invalid login id or password");
+      throw new IllegalArgumentException("ログインIDまたはパスワードが正しくありません。");
     }
     String token =
         jwtService.issue(
@@ -85,13 +85,13 @@ public class PlatformUserService {
 
   private static void validate(CreateUserCommand command) {
     if (isBlank(command.loginId())) {
-      throw new IllegalArgumentException("loginId is required");
+      throw new IllegalArgumentException("ログインIDを入力してください。");
     }
     if (isBlank(command.displayName())) {
-      throw new IllegalArgumentException("displayName is required");
+      throw new IllegalArgumentException("ユーザー名を入力してください。");
     }
     if (isBlank(command.roleCode())) {
-      throw new IllegalArgumentException("roleCode is required");
+      throw new IllegalArgumentException("ロールを選択してください。");
     }
   }
 

@@ -48,7 +48,7 @@ public class InMemoryQuoteRepository {
       QuoteStatus status) {
     if (!instructions.containsKey(request.quoteInstructionId())) {
       throw new IllegalArgumentException(
-          "Quote instruction not found: " + request.quoteInstructionId());
+          "見積指示が見つかりません: " + request.quoteInstructionId());
     }
     long id = costCalculationIds.incrementAndGet();
     CostCalculation calculation =
@@ -72,7 +72,7 @@ public class InMemoryQuoteRepository {
       CreateQuoteDocumentRequest request, String token, QuoteStatus status) {
     if (!calculations.containsKey(request.costCalculationId())) {
       throw new IllegalArgumentException(
-          "Cost calculation not found: " + request.costCalculationId());
+          "原価計算が見つかりません: " + request.costCalculationId());
     }
     long id = quoteDocumentIds.incrementAndGet();
     QuoteDocument document =
@@ -101,7 +101,7 @@ public class InMemoryQuoteRepository {
   public QuoteDocument getQuoteDocument(long quoteDocumentId) {
     QuoteDocument document = documents.get(quoteDocumentId);
     if (document == null) {
-      throw new IllegalArgumentException("Quote document not found: " + quoteDocumentId);
+      throw new IllegalArgumentException("御見積書が見つかりません: " + quoteDocumentId);
     }
     return document;
   }
@@ -137,7 +137,7 @@ public class InMemoryQuoteRepository {
   public QuoteConfirmation getConfirmation(String token) {
     QuoteConfirmation confirmation = confirmations.get(token);
     if (confirmation == null) {
-      throw new IllegalArgumentException("Quote confirmation token not found");
+      throw new IllegalArgumentException("見積確認用トークンが見つかりません。");
     }
     return confirmation;
   }

@@ -668,7 +668,7 @@ function ProofRequestTemplateView({
 function ProofRequestRevisionHistory({ revisions = [] }: { revisions?: ProofDetail['requestFormRevisions'] }) {
   return (
     <div className="proof-request-revisions">
-      <h3>修订履歴</h3>
+      <h3>修正履歴</h3>
       {revisions.length ? (
         <Collapse
           size="small"
@@ -684,7 +684,7 @@ function ProofRequestRevisionHistory({ revisions = [] }: { revisions?: ProofDeta
           }))}
         />
       ) : (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="まだ修订履歴がありません" />
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="まだ修正履歴がありません" />
       )}
     </div>
   );

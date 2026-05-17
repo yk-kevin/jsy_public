@@ -59,6 +59,6 @@ class SalesPostingController {
         return;
       }
     }
-    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Forbidden");
+    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "この操作を行う権限がありません。");
   }
 }

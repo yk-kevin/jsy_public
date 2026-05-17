@@ -122,7 +122,7 @@ class PlatformMasterController {
   void deleteDropdownOption(@PathVariable("dropdownOptionId") long dropdownOptionId) {
     DropdownOptionDto option = getDropdownOption(dropdownOptionId);
     if (dropdownOptionReferenced(option.categoryKey(), option.optionCode())) {
-      throw new ResponseStatusException(HttpStatus.CONFLICT, "Dropdown option is already referenced");
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "この選択肢は参照済みのため削除できません。");
     }
     jdbcTemplate.update("delete from platform_dropdown_options where dropdown_option_id = ?", dropdownOptionId);
   }
@@ -545,7 +545,7 @@ class PlatformMasterController {
   void deleteProduct(@PathVariable("productId") long productId) {
     ProductDto product = getProduct(productId);
     if (productReferenced(product)) {
-      throw new ResponseStatusException(HttpStatus.CONFLICT, "Product is already referenced");
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "この商品は参照済みのため削除できません。");
     }
     jdbcTemplate.update("delete from platform_products where product_id = ?", productId);
   }
@@ -647,7 +647,7 @@ class PlatformMasterController {
     PartDto current = getPart(partId);
     Long parentPartId = input.parentPartId();
     if (parentPartId != null && parentPartId == partId) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "parentPartId cannot reference itself");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "親部材に自分自身は指定できません。");
     }
     jdbcTemplate.update(
         """
@@ -682,7 +682,7 @@ class PlatformMasterController {
   void deletePart(@PathVariable("partId") long partId) {
     getPart(partId);
     if (partReferenced(partId)) {
-      throw new ResponseStatusException(HttpStatus.CONFLICT, "Part is already referenced");
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "この部材は参照済みのため削除できません。");
     }
     jdbcTemplate.update("delete from platform_part_factory_capabilities where part_id = ?", partId);
     jdbcTemplate.update("delete from platform_part_processes where part_id = ?", partId);
@@ -739,7 +739,7 @@ class PlatformMasterController {
     MaterialDto current = getMaterial(materialId);
     Long parentMaterialId = input.parentMaterialId();
     if (parentMaterialId != null && parentMaterialId == materialId) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "parentMaterialId cannot reference itself");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "親材料に自分自身は指定できません。");
     }
     jdbcTemplate.update(
         """
@@ -771,7 +771,7 @@ class PlatformMasterController {
   void deleteMaterial(@PathVariable("materialId") long materialId) {
     getMaterial(materialId);
     if (materialReferenced(materialId)) {
-      throw new ResponseStatusException(HttpStatus.CONFLICT, "Material is already referenced");
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "この材料は参照済みのため削除できません。");
     }
     jdbcTemplate.update("delete from platform_materials where material_id = ?", materialId);
   }
@@ -1176,7 +1176,7 @@ class PlatformMasterController {
       @PathVariable("partId") long partId, @RequestBody PartFactoryCapabilityInput input) {
     getPart(partId);
     if (input.factoryId() == null) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "factoryId is required");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "工場を選択してください。");
     }
     getFactory(input.factoryId());
     KeyHolder keyHolder = new GeneratedKeyHolder();
@@ -2149,7 +2149,7 @@ class PlatformMasterController {
 
   private static String requiredValue(String value, String fieldName) {
     if (value == null || value.isBlank()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, fieldName + " is required");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, fieldName + "を入力してください。");
     }
     return value.trim();
   }
@@ -2232,10 +2232,10 @@ class PlatformMasterController {
   private void validateCustomerCreateInput(CustomerInput input) {
     requiredValue(input.customerName(), "customerName");
     if (input.contacts() == null || input.contacts().isEmpty()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "contacts is required");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "顧客担当を入力してください。");
     }
     if (input.addresses() == null || input.addresses().isEmpty()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "addresses is required");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "納品先住所を入力してください。");
     }
   }
 
@@ -2253,7 +2253,7 @@ class PlatformMasterController {
                 code,
                 currentCustomerId);
     if (count != null && count > 0) {
-      throw new ResponseStatusException(HttpStatus.CONFLICT, "customerCode already exists");
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "顧客コードは既に登録されています。");
     }
     return code;
   }

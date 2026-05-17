@@ -49,13 +49,13 @@ final class GridFormulaEvaluator {
     CellInput input = cells.get(key);
     if (input == null) {
       if (strict) {
-        throw new FormulaException("Missing cell: " + key.sheetName() + "!" + key.cellRef());
+        throw new FormulaException("参照セルが見つかりません: " + key.sheetName() + "!" + key.cellRef());
       }
       return Value.number(BigDecimal.ZERO);
     }
     if (visiting.contains(key)) {
-      errors.put(key, "Circular reference");
-      throw new FormulaException("Circular reference: " + key.sheetName() + "!" + key.cellRef());
+      errors.put(key, "循環参照があります。");
+      throw new FormulaException("循環参照があります: " + key.sheetName() + "!" + key.cellRef());
     }
     visiting.add(key);
     try {
@@ -185,7 +185,7 @@ final class GridFormulaEvaluator {
       Value value = parseComparison();
       skipSpaces();
       if (!isEnd()) {
-        throw error("Unexpected token");
+        throw error("計算式に不正な記号があります。");
       }
       return value;
     }
@@ -253,7 +253,7 @@ final class GridFormulaEvaluator {
         } else if (match("/")) {
           BigDecimal divisor = asNumber(parseFactor());
           if (divisor.compareTo(BigDecimal.ZERO) == 0) {
-            throw error("Division by zero");
+            throw error("0で割る計算はできません。");
           }
           value = Value.number(asNumber(value).divide(divisor, MATH_CONTEXT));
         } else {
@@ -305,9 +305,9 @@ final class GridFormulaEvaluator {
         if (CELL_REF.matcher(token.toUpperCase(Locale.ROOT)).matches()) {
           return maybeRange(new CellReference(defaultSheet, token.toUpperCase(Locale.ROOT)));
         }
-        throw error("Unsupported token: " + token);
+        throw error("対応していない記号です: " + token);
       }
-      throw error("Unexpected token");
+      throw error("計算式に不正な記号があります。");
     }
 
     private Value maybeRange(CellReference start) {
@@ -347,13 +347,13 @@ final class GridFormulaEvaluator {
         case "ROUNDDOWN" -> Value.number(asNumber(requireArg(name, args, 0)).setScale(scaleArg(name, args), RoundingMode.DOWN));
         case "IF" -> {
           if (args.size() < 2 || args.size() > 3) {
-            throw error("IF requires 2 or 3 arguments");
+            throw error("IF 関数の引数は2個または3個にしてください。");
           }
           yield args.get(0).truthy()
               ? args.get(1)
               : args.size() == 3 ? args.get(2) : Value.number(BigDecimal.ZERO);
         }
-        default -> throw error("Unsupported function: " + rawName);
+        default -> throw error("対応していない関数です: " + rawName);
       };
     }
 
@@ -371,7 +371,7 @@ final class GridFormulaEvaluator {
 
     private Value requireArg(String function, List<Value> args, int position) {
       if (args.size() <= position) {
-        throw error(function + " missing argument");
+        throw error(function + " の引数が不足しています。");
       }
       return args.get(position);
     }
@@ -385,7 +385,7 @@ final class GridFormulaEvaluator {
 
     private List<Value> rangeValues(CellReference start, CellReference end) {
       if (!start.sheetName().equals(end.sheetName())) {
-        throw error("Range must stay in one sheet");
+        throw error("範囲指定は同一シート内にしてください。");
       }
       CellCoordinate from = coordinate(start.cellRef());
       CellCoordinate to = coordinate(end.cellRef());
@@ -406,7 +406,7 @@ final class GridFormulaEvaluator {
       skipSpaces();
       String ref = readToken().toUpperCase(Locale.ROOT);
       if (!CELL_REF.matcher(ref).matches()) {
-        throw error("Invalid cell reference: " + ref);
+        throw error("セル参照が正しくありません: " + ref);
       }
       return new CellReference(sheetName, ref);
     }
@@ -430,7 +430,7 @@ final class GridFormulaEvaluator {
         }
       }
       if (start == index) {
-        throw error("Expected token");
+        throw error("計算式の記号が不足しています。");
       }
       return source.substring(start, index);
     }
@@ -442,7 +442,7 @@ final class GridFormulaEvaluator {
         index++;
       }
       if (isEnd()) {
-        throw error("Unclosed string");
+        throw error("文字列が閉じられていません。");
       }
       String value = source.substring(start, index);
       index++;
@@ -452,7 +452,7 @@ final class GridFormulaEvaluator {
     private void expect(String token) {
       skipSpaces();
       if (!match(token)) {
-        throw error("Expected " + token);
+        throw error("必要な記号がありません: " + token);
       }
     }
 
@@ -509,7 +509,7 @@ final class GridFormulaEvaluator {
   private static CellCoordinate coordinate(String ref) {
     Matcher matcher = Pattern.compile("^([A-Z]+)([0-9]+)$").matcher(ref);
     if (!matcher.matches()) {
-      throw new FormulaException("Invalid cell reference: " + ref);
+      throw new FormulaException("セル参照が正しくありません: " + ref);
     }
     String letters = matcher.group(1);
     int column = 0;

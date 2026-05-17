@@ -253,7 +253,7 @@ class TcpQuoteApiApplicationTests {
                 .contentType("application/json")
                 .content(quoteDocumentBody))
         .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.message", is("Low margin quote requires supervisor approval")));
+        .andExpect(jsonPath("$.message", is("低粗利の見積には上長承認が必要です。")));
 
     mockMvc
         .perform(
@@ -369,7 +369,7 @@ class TcpQuoteApiApplicationTests {
             """
             { "cells": [{ "sheetName": "7500", "cellRef": "AF13", "formulaText": "=UNKNOWN(1)" }] }
             """);
-    assertCellErrorContains(unsupportedFunction, "7500", "AF13", "Unsupported function");
+    assertCellErrorContains(unsupportedFunction, "7500", "AF13", "対応していない関数です");
 
     JsonNode divisionByZero =
         patchCells(
@@ -377,7 +377,7 @@ class TcpQuoteApiApplicationTests {
             """
             { "cells": [{ "sheetName": "7500", "cellRef": "AF13", "formulaText": "=1/0" }] }
             """);
-    assertCellErrorContains(divisionByZero, "7500", "AF13", "Division by zero");
+    assertCellErrorContains(divisionByZero, "7500", "AF13", "0で割る計算はできません。");
 
     JsonNode restored =
         patchCells(
@@ -496,7 +496,7 @@ class TcpQuoteApiApplicationTests {
                     """))
         .andExpect(status().isBadRequest())
         .andExpect(
-            result -> assertEquals("History quote round is read only", result.getResponse().getErrorMessage()));
+            result -> assertEquals("過去の見積ラウンドは参照専用です。", result.getResponse().getErrorMessage()));
 
     JsonNode currentDraft =
         readJson(
@@ -663,7 +663,7 @@ class TcpQuoteApiApplicationTests {
                 .content("{\"templateName\":\"Readonly template\"}"))
         .andExpect(status().isBadRequest())
         .andExpect(
-            result -> assertEquals("History quote round is read only", result.getResponse().getErrorMessage()));
+            result -> assertEquals("過去の見積ラウンドは参照専用です。", result.getResponse().getErrorMessage()));
 
     mockMvc
         .perform(
@@ -679,7 +679,7 @@ class TcpQuoteApiApplicationTests {
                 .header("Authorization", bearerToken()))
         .andExpect(status().isBadRequest())
         .andExpect(
-            result -> assertEquals("Only draft templates can be published", result.getResponse().getErrorMessage()));
+            result -> assertEquals("公開できるのは草稿テンプレートのみです。", result.getResponse().getErrorMessage()));
 
     assertTrue(templateListContains(salesBearerToken(), draftTemplateId));
     assertTrue(templateListContains(otherSalesToken, draftTemplateId));

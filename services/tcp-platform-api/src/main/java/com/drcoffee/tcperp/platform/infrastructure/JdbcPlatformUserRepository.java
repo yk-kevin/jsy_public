@@ -119,7 +119,7 @@ public class JdbcPlatformUserRepository {
         jdbcTemplate.queryForObject(
             "select count(*) from platform_roles where role_code = ?", Integer.class, roleCode);
     if (count == null || count == 0) {
-      throw new IllegalArgumentException("Unknown role: " + roleCode);
+      throw new IllegalArgumentException("指定されたロールが見つかりません: " + roleCode);
     }
   }
 

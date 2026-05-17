@@ -253,7 +253,7 @@ export function DropdownOptionMasterPage() {
               <Space>
                 <Button onClick={() => openDrawer(record)}>編集</Button>
                 <Popconfirm
-                  title="この選択肢を削除しますか？"
+                  title="この選択肢を削除しますか?"
                   okText="削除"
                   cancelText="キャンセル"
                   onConfirm={async () => {

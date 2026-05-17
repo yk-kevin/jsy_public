@@ -12,7 +12,7 @@ type UserForm = CreatePlatformUserInput;
 const roleNameToCode: Record<string, string> = {
   管理者: 'ADMIN',
   営業: 'SALES',
-  営業主管: 'SALES_MANAGER',
+  営業責任者: 'SALES_MANAGER',
   制版担当: 'PREPRESS',
   工場担当: 'FACTORY'
 };
@@ -190,13 +190,13 @@ export function UserPermissionPage() {
             <Form.Item label="役割" name="roleCode" rules={[{ required: true }]}><Select options={roleOptions} /></Form.Item>
             <Form.Item label="売上担当者コード" name="salesStaffCode"><Input placeholder="例: T001 / S001" /></Form.Item>
             <Form.Item label="営業グループ" name="salesGroup"><Select allowClear options={salesGroupOptions} /></Form.Item>
-            <Form.Item label="直属主管ユーザーID" name="managerUserId"><Input /></Form.Item>
+            <Form.Item label="直属上長ユーザーID" name="managerUserId"><Input /></Form.Item>
             <Form.Item label="メール" name="email"><Input /></Form.Item>
             <Form.Item label="初期パスワード" name="password"><Input.Password /></Form.Item>
             <Form.Item label="状態" name="status"><Select options={statusOptions} /></Form.Item>
           </div>
           <Form.Item label="権限チェック">
-            <Tag color="blue">一期役割: 管理者 / 営業 / 営業主管 / 制版 / 工場</Tag>
+            <Tag color="blue">一期役割: 管理者 / 営業 / 営業責任者 / 制版 / 工場</Tag>
           </Form.Item>
           <Form.Item label="権限設定">
             <Transfer dataSource={permissions} targetKeys={['0', '1', '2', '3', '4']} render={(item) => item.title} />

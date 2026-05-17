@@ -16,7 +16,7 @@ powershell -ExecutionPolicy Bypass -File ".codex\skills\deploy-server-runbook\sc
 - Upload/extract path for each deployment: `/opt/apps/tcp-erp-monorepo/repo`.
 - Runtime directory: `/home/deploy/tcp-erp-real-runtime-v2`.
 - Docker Compose project: `tcp-erp-real`.
-- Admin frontend host port: `3010`.
+- Admin frontend host port: `3000`.
 - Mobile frontend host port: `3008`.
 - Backend host ports:
   - `tcp-core-api`: `3003`
@@ -68,9 +68,9 @@ docker compose --env-file .env -f compose.yml -p tcp-erp-real up -d --force-recr
    - `docker compose --env-file .env -f compose.yml -p tcp-erp-real ps`
    - every TCP ERP container image tag equals the current deployment tag
    - backend health checks pass on `3003`, `3004`, `3005`, `3006`, `3007`
-   - frontend pages serve on `3010` and `3008`
+   - frontend pages serve on `3000` and `3008`
    - `tcp-quote-api`/backend logs show Flyway validated the expected number of migrations and schema is up to date
-   - `3010` `index.html` references the bundle produced by this deployment
+   - host-root admin access serves the bundle produced by this deployment
    - app-to-database connectivity works against `160.16.56.58:3306`
 12. Remove `/opt/apps/tcp-erp-monorepo/repo` regardless of success or failure.
 

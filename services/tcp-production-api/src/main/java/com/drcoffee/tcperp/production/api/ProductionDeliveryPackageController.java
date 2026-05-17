@@ -344,7 +344,7 @@ class ProductionDeliveryPackageController {
           if (Boolean.TRUE.equals(item.overQuantityConfirmed())) {
             requireRole(user, "ADMIN", "SALES_MANAGER");
             if (!hasText(item.overQuantityReason())) {
-              throw business(HttpStatus.BAD_REQUEST, "OVER_QUANTITY_REASON_REQUIRED", "Over quantity reason is required");
+              throw business(HttpStatus.BAD_REQUEST, "OVER_QUANTITY_REASON_REQUIRED", "過納理由を入力してください。");
             }
           }
         }
@@ -769,7 +769,7 @@ class ProductionDeliveryPackageController {
            postal_code, address, phone, delivery_start_date, delivery_end_date,
            desired_delivery_date, remark)
         values (?, 'MASS_PRODUCTION', ?, ?, ?, ?, ?, ?, current_date, current_date,
-                current_date, '客户 Master 自动带入')
+                current_date, '顧客マスタから自動反映')
         """,
         identity.packageId(),
         hasText(address.deliveryDestinationShortName()) ? address.deliveryDestinationShortName() : address.customerName(),
@@ -1004,7 +1004,7 @@ class ProductionDeliveryPackageController {
     int sortOrder = current == null ? 0 : current.sortOrder();
     return new ProofSkuChainAggregate(
         sortOrder,
-        defaultString(itemName, "样式"),
+        defaultString(itemName, "スタイル"),
         customerFileId,
         latestFeedbackItemId(chainItemIds),
         sampleAttemptCount(chainItemIds),
@@ -1246,7 +1246,7 @@ class ProductionDeliveryPackageController {
     if (addedAfterProof) {
       requireRole(user, "ADMIN", "SALES_MANAGER");
       if (!hasText(item.addedReason())) {
-        throw business(HttpStatus.BAD_REQUEST, "ADDED_SKU_REASON_REQUIRED", "Added SKU reason is required");
+        throw business(HttpStatus.BAD_REQUEST, "ADDED_SKU_REASON_REQUIRED", "追加SKU理由を入力してください。");
       }
     }
     Integer calculatedTotal = calculatedManufacturingTotal(item);
@@ -1257,7 +1257,7 @@ class ProductionDeliveryPackageController {
         throw business(
             HttpStatus.BAD_REQUEST,
             "MANUFACTURING_TOTAL_OVERRIDE_REASON_REQUIRED",
-            "Manufacturing total override reason is required");
+            "製造合計数を手修正する理由を入力してください。");
       }
       manufacturingTotal = item.manufacturingTotalQuantity();
     }
@@ -1701,7 +1701,7 @@ class ProductionDeliveryPackageController {
             (rs, rowNum) -> rs.getLong("production_delivery_package_id"),
             caseId);
     if (ids.isEmpty()) {
-      throw business(HttpStatus.NOT_FOUND, "PRODUCTION_PACKAGE_NOT_FOUND", "Production delivery package not found");
+      throw business(HttpStatus.NOT_FOUND, "PRODUCTION_PACKAGE_NOT_FOUND", "量産資料パッケージが見つかりません。");
     }
     return ids.get(0);
   }
@@ -1735,10 +1735,10 @@ class ProductionDeliveryPackageController {
           case "OVERSEAS_FACTORY" -> OVERSEAS_DESTINATIONS.contains(destinationType);
           case "OUTSOURCED_FACTORY" -> OUTSOURCED_DESTINATIONS.contains(destinationType);
           case "IN_HOUSE_FACTORY" -> IN_HOUSE_DESTINATIONS.contains(destinationType);
-          default -> throw business(HttpStatus.BAD_REQUEST, "INVALID_PRODUCTION_ROUTE", "Invalid production route");
+          default -> throw business(HttpStatus.BAD_REQUEST, "INVALID_PRODUCTION_ROUTE", "生産ルートが正しくありません。");
         };
     if (!allowed) {
-      throw business(HttpStatus.BAD_REQUEST, "INVALID_SHIPMENT_DESTINATION", "Invalid shipment destination");
+      throw business(HttpStatus.BAD_REQUEST, "INVALID_SHIPMENT_DESTINATION", "発送先区分が正しくありません。");
     }
   }
 
@@ -2030,7 +2030,7 @@ class ProductionDeliveryPackageController {
         return;
       }
     }
-    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Forbidden");
+    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "この操作を行う権限がありません。");
   }
 
   record PackageIdentity(

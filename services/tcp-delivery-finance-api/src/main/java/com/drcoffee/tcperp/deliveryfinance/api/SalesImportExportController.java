@@ -178,7 +178,7 @@ class SalesImportExportController {
                     (biz_type, biz_id, case_id, file_type, file_name, file_url,
                      file_size, mime_type, storage_provider, storage_key, uploaded_by, remark)
                   values ('sales_import', ?, ?, 'sales_excel', ?, ?, ?, 'text/tab-separated-values',
-                          'generated', ?, ?, '後端生成売上取込ファイル')
+                          'generated', ?, ?, 'サーバー生成売上取込ファイル')
                   """,
                   Statement.RETURN_GENERATED_KEYS);
           statement.setString(1, context.salesImportId() == null ? String.valueOf(caseId) : String.valueOf(context.salesImportId()));
@@ -215,7 +215,7 @@ class SalesImportExportController {
           statement.setObject(9, user == null ? null : user.userId());
           statement.setString(10, context.aladdinImportStatus());
           statement.setString(11, context.aladdinVoucherNo());
-          statement.setString(12, "後端生成");
+          statement.setString(12, "サーバー生成");
           return statement;
         },
         historyKey);

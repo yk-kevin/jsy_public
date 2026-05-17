@@ -180,7 +180,7 @@ export const correctionRequest: CorrectionRequest = {
       { key: '校正目的', value: '展示会前顧客確認', inputType: 'manual', ownerRole: 'sales' },
       { key: '希望校正種別', value: '実物サンプル', inputType: 'select', options: ['PDF 校正', '色校正', '実物サンプル'], ownerRole: 'sales' },
       { key: '顧客重点確認点', value: '白版、台座 fit、顧客サンプル色合わせ', inputType: 'manual', ownerRole: 'sales' },
-      { key: '制版注意', value: '白版内側縮小 0.15mm，style B 背景差替', inputType: 'manual', ownerRole: 'prepress' },
+      { key: '制版注意', value: '白版内側縮小 0.15mm。style B 背景差替', inputType: 'manual', ownerRole: 'prepress' },
       { key: 'サンプル交付方式', value: '営業持ち帰り後に顧客へ発送', inputType: 'select', options: ['営業持ち帰り後に顧客へ発送', '工場直送顧客', '本社確認後に発送'], ownerRole: 'sales' }
     ]
   },
@@ -289,7 +289,7 @@ export const sampleResults: SampleResults = {
 export const downplateConfirmation: DownplateConfirmation = {
   status: 'confirmed',
   confirmedAt: '2026-05-04 10:20',
-  source: '顧客邮件',
+  source: '顧客メール',
   note: '得意先担当より全スタイル下版 OK の返信あり。',
   attachment: file('downplate-mail', 'downplate_confirmation_mail.eml', '下版確認添付ファイル', '営業アップロード', '山田 太郎')
 };

@@ -1,14 +1,18 @@
-# Plan: TCP ERP Phase 1 Product Compass
+# Archived Plan: TCP ERP Phase 1 Product Compass
 
 ## Plan Lifecycle
 
 | 项目 | 内容 |
 | --- | --- |
-| Status | PLANNED |
+| Status | DONE |
 | Spec Link | ./spec.md |
 | Start Trigger | 用户要求所有 specs 和 plans 统一放到同一个罗盘目录体系，并按 AGENTS.md 的 SpecPlanGate 管理。 |
-| End Condition | 产品级 spec 只作为一期边界与活跃罗盘索引；具体业务迭代均在各自 `docs/compass/<iteration-key>/` 下维护 spec + plan。 |
-| Last Updated | 2026-05-02 |
+| End Condition | 客户 demo 已完成；demo 前 compass 资料归档；后续推进切换到 root `product.md` / `plan.md` / version ExecPlan。 |
+| Last Updated | 2026-05-16 |
+
+## Archive Notice
+
+本 plan 记录 demo 前 compass 体系的产品级整理方式。2026-05-16 之后，当前仓库 master plan 使用根目录 [plan.md](../../../plan.md)，version ExecPlan 使用 `plan.v<version>-<slug>.md`。
 
 ## Prompt Intake
 
@@ -17,6 +21,7 @@
 | 2026-05-02 | 后续迭代必须使用 spec + plan。 | `AGENTS.md` / `docs/compass/README.md` | 已写入 |
 | 2026-05-02 | spec 不能只像 plan 草稿，要先讲业务闭环和页面骨架。 | `docs/compass/templates/spec.md` / 业务 spec | 已写入 |
 | 2026-05-02 | specs 和 plans 都放在同一个地方处理，并查看 AGENTS.md 定义。 | `AGENTS.md` / `docs/compass/README.md` / 本目录 | 已写入 |
+| 2026-05-16 | 项目已 demo 给客户；后续参考 AegisFlow 使用 product.md、master plan 和每个 version 的 ExecPlan；当前暂存资料目标均可认为完成。 | `product.md` / `plan.md` / `PLANS.md` / `docs/compass/README.md` / `AGENTS.md` | 已写入 |
 
 ## Scope In
 

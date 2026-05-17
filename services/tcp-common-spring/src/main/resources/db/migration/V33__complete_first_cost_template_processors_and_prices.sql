@@ -89,7 +89,7 @@ WHERE f.status = 'ACTIVE'
 
 INSERT INTO platform_part_material_processors
   (option_id, processor_id, is_default, sort_order, status, remark)
-SELECT o.option_id, f.factory_id, TRUE, 10, 'ACTIVE', '部件材料默认加工方'
+SELECT o.option_id, f.factory_id, TRUE, 10, 'ACTIVE', '部材・材料マスタの既定加工先'
 FROM platform_part_material_options o
 JOIN platform_factories f
   ON f.factory_name = o.default_processor_name
@@ -114,7 +114,7 @@ INSERT INTO platform_supplier_prices
   (supplier_id, part_material_option_id, part_id, material_id, size_option_id, print_spec_id,
    unit, currency, unit_price, valid_from, status, remark)
 SELECT f.factory_id, o.option_id, o.part_id, o.material_id, o.default_size_option_id, o.default_print_spec_id,
-       COALESCE(o.default_unit, 'pcs'), 'JPY', o.default_unit_price, CURRENT_DATE, 'ACTIVE', '部件材料默认単価'
+       COALESCE(o.default_unit, 'pcs'), 'JPY', o.default_unit_price, CURRENT_DATE, 'ACTIVE', '部材・材料マスタの既定単価'
 FROM platform_part_material_options o
 JOIN platform_factories f
   ON f.factory_name = o.default_processor_name

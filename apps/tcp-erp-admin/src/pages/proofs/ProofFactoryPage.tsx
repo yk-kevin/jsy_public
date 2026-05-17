@@ -200,7 +200,7 @@ export function ProofFactoryPage() {
     try {
       const updated = await platformClient.completeProofFactoryProduction(id);
       setProof(updated);
-      message.success('本轮生産・発送しました，済み转入営業サンプル受領与配布');
+      message.success('今回分の生産・発送を完了しました。営業側のサンプル受領・配布へ進みます。');
     } catch (caught) {
       message.error(caught instanceof Error ? caught.message : '生産・発送完了処理に失敗しました');
     }
@@ -283,7 +283,7 @@ export function ProofFactoryPage() {
     <div className="page">
       <PageHeader
         title="工場生産・発送"
-        breadcrumb={['校正管理', id ?? '—', '工場制作・発送']}
+        breadcrumb={['校正管理', id ?? '—', '工場製作・発送']}
         actions={
           <Space wrap>
             <Button disabled={!id} onClick={() => id && navigate(`/proofs/${id}`)}>
@@ -325,7 +325,7 @@ export function ProofFactoryPage() {
               icon={proofRequestSheetOpen ? <UpOutlined /> : <DownOutlined />}
               onClick={() => setProofRequestSheetOpen((open) => !open)}
             >
-              {proofRequestSheetOpen ? '收起' : '展开'}
+              {proofRequestSheetOpen ? '折りたたむ' : '展開'}
             </Button>
           </Space>
         }
@@ -341,7 +341,7 @@ export function ProofFactoryPage() {
             icon={designMaterialsOpen ? <UpOutlined /> : <DownOutlined />}
             onClick={() => setDesignMaterialsOpen((open) => !open)}
           >
-            {designMaterialsOpen ? '收起' : '展开'}
+            {designMaterialsOpen ? '折りたたむ' : '展開'}
           </Button>
         }
       >
@@ -356,7 +356,7 @@ export function ProofFactoryPage() {
       </Card>
       <Card
         className="qf-card"
-        title="スタイル别生産結果"
+        title="スタイル別生産結果"
         extra={<Button type="primary" icon={<SaveOutlined />} disabled={!canEditFactory} onClick={() => void saveProductionResults()}>保存生産数</Button>}
       >
         <Form form={productionForm} layout="vertical" disabled={!canEditFactory}>
@@ -397,16 +397,16 @@ export function ProofFactoryPage() {
                   <div className="proof-production-row" key={field.key}>
                     <Form.Item name={[field.name, 'suppliedMaterialId']} hidden><Input /></Form.Item>
                     <Form.Item name={[field.name, 'sortOrder']} hidden initialValue={(index + 1) * 10}><InputNumber /></Form.Item>
-                    <Form.Item label="部材名字" name={[field.name, 'materialName']} rules={[{ required: true, message: '部材名字を入力してください' }]}>
+                    <Form.Item label="部材名" name={[field.name, 'materialName']} rules={[{ required: true, message: '部材名を入力してください' }]}>
                       <Input placeholder="例: 台紙、取説、OPP" />
                     </Form.Item>
                     <Form.Item label="発注対象" name={[field.name, 'orderTarget']}>
                       <Input placeholder="例: 資料、城北商会" />
                     </Form.Item>
-                    <Form.Item label="消耗数量" name={[field.name, 'quantity']}>
+                    <Form.Item label="使用数量" name={[field.name, 'quantity']}>
                       <InputNumber min={0} style={{ width: '100%' }} />
                     </Form.Item>
-                    <Form.Item label="详细" name={[field.name, 'detailText']}>
+                    <Form.Item label="詳細" name={[field.name, 'detailText']}>
                       <Input.TextArea rows={2} placeholder="仕様、希望仕入内容、注意点" />
                     </Form.Item>
                     <Form.Item label="確認" name={[field.name, 'checked']} valuePropName="checked">
@@ -426,7 +426,7 @@ export function ProofFactoryPage() {
       <Card className="qf-card" title="発送登録">
         <Form form={shipmentForm} layout="vertical" disabled={!canEditFactory} onFinish={() => void createShipment()}>
           <div className="proof-shipment-form">
-            <Form.Item label="送付先谁" name="destinationType" initialValue="SALES">
+            <Form.Item label="送付先種別" name="destinationType" initialValue="SALES">
               <Select
                 options={[{ value: 'SALES', label: '営業' }, { value: 'CUSTOMER', label: '顧客' }]}
                 onChange={(value: ShipmentDestinationType) => {

@@ -73,7 +73,7 @@ export function ProductMasterPage() {
               <Space>
                 <Button onClick={() => openEdit(record)}>編集</Button>
                 <Popconfirm
-                  title="商品を削除しますか？"
+                  title="商品を削除しますか?"
                   okText="削除"
                   cancelText="キャンセル"
                   onConfirm={async () => {

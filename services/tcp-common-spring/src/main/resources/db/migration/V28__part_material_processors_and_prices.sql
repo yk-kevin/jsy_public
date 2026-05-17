@@ -34,7 +34,7 @@ WHERE o.default_processor_name IS NOT NULL
 
 INSERT INTO platform_part_material_processors
   (option_id, processor_id, is_default, sort_order, status, remark)
-SELECT o.option_id, f.factory_id, TRUE, 10, 'ACTIVE', '从部件材料默认加工方迁移'
+SELECT o.option_id, f.factory_id, TRUE, 10, 'ACTIVE', '部材・材料マスタの既定加工先から移行'
 FROM platform_part_material_options o
 JOIN platform_factories f ON f.factory_name = o.default_processor_name
 WHERE o.default_processor_name IS NOT NULL
@@ -48,7 +48,7 @@ WHERE o.default_processor_name IS NOT NULL
 INSERT INTO platform_supplier_prices
   (supplier_id, part_material_option_id, part_id, material_id, size_option_id, print_spec_id, unit, currency, unit_price, valid_from, status, remark)
 SELECT f.factory_id, o.option_id, o.part_id, o.material_id, o.default_size_option_id, o.default_print_spec_id, COALESCE(o.default_unit, 'pcs'), 'JPY',
-       COALESCE(o.default_unit_price, 0), CURRENT_DATE, 'ACTIVE', '从部件材料默认单价迁移'
+       COALESCE(o.default_unit_price, 0), CURRENT_DATE, 'ACTIVE', '部材既定単価から移行'
 FROM platform_part_material_options o
 JOIN platform_factories f ON f.factory_name = o.default_processor_name
 WHERE o.default_processor_name IS NOT NULL
@@ -79,7 +79,7 @@ WHERE p.part_material_option_id IS NULL
 
 INSERT INTO platform_part_material_processors
   (option_id, processor_id, is_default, sort_order, status, remark)
-SELECT DISTINCT p.part_material_option_id, p.supplier_id, FALSE, 20, 'ACTIVE', '从供应商单价迁移'
+SELECT DISTINCT p.part_material_option_id, p.supplier_id, FALSE, 20, 'ACTIVE', '仕入先単価から移行'
 FROM platform_supplier_prices p
 WHERE p.part_material_option_id IS NOT NULL
   AND NOT EXISTS (

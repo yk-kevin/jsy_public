@@ -128,7 +128,7 @@ class ProductionWorkflowController {
             proofNo,
             proofNo);
     if (rows.isEmpty()) {
-      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Proof request not found");
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "校正依頼が見つかりません。");
     }
     ProofVisibility proof = rows.getFirst();
     if ("PREPRESS".equals(role) && PLATEMAKING_IN_PROGRESS.equals(proof.status())) {
@@ -139,7 +139,7 @@ class ProductionWorkflowController {
         && !PROOF_REQUEST_CREATED.equals(proof.status())) {
       return;
     }
-    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Proof request is not visible for current role");
+    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "現在のロールではこの校正依頼を表示できません。");
   }
 
   @GetMapping("/proofs/{proofNo}")
@@ -362,11 +362,11 @@ class ProductionWorkflowController {
             proofNo,
             proofNo);
     if (hasNextProofRound(current.proofRequestId())) {
-      throw business(HttpStatus.CONFLICT, "REPROOF_ALREADY_EXISTS", "Reproof already exists");
+      throw business(HttpStatus.CONFLICT, "REPROOF_ALREADY_EXISTS", "再校正依頼はすでに作成済みです。");
     }
     requireProofOperation(current.proofRequestId(), Set.of(REPROOF_REQUIRED));
     if (!hasRemakeSample(current.proofRequestId())) {
-      throw business(HttpStatus.CONFLICT, "NO_REMAKE_SAMPLE_ITEMS", "No remake sample items");
+      throw business(HttpStatus.CONFLICT, "NO_REMAKE_SAMPLE_ITEMS", "再校正対象の校正品がありません。");
     }
     Integer nextRound =
         jdbcTemplate.queryForObject(
@@ -512,7 +512,7 @@ class ProductionWorkflowController {
         where proof_request_id = ?
         """,
         proofRequestId);
-    updateProofStatus(proofRequestId, PROOF_REQUEST_CREATED, "営業へ差戻し・打样请求准备中");
+    updateProofStatus(proofRequestId, PROOF_REQUEST_CREATED, "営業へ差し戻し・校正依頼準備中");
     return proof(String.valueOf(proofRequestId));
   }
 
@@ -526,10 +526,10 @@ class ProductionWorkflowController {
     Long productionFactoryId =
         input == null || Boolean.TRUE.equals(input.factoriesSame()) ? sampleFactoryId : input.productionFactoryId();
     if (sampleFactoryId == null) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sample factory is required");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "サンプル工場を入力してください。");
     }
     if (productionFactoryId == null) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Production factory is required");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "量産工場を入力してください。");
     }
     boolean factoriesSame = input == null || Boolean.TRUE.equals(input.factoriesSame());
     String sampleFactoryType = blankToNull(input == null ? null : input.sampleFactoryType());
@@ -574,7 +574,7 @@ class ProductionWorkflowController {
             Long.class,
             proofReceivingId);
     if (formalProductionPackageExists(proofRequestId)) {
-      throw business(HttpStatus.FORBIDDEN, "PROOF_FORMAL_PRODUCTION_LOCKED", "Proof data is locked by formal production");
+      throw business(HttpStatus.FORBIDDEN, "PROOF_FORMAL_PRODUCTION_LOCKED", "正式生産用データが確定済みのため、校正依頼書は編集できません。");
     }
     jdbcTemplate.update(
         """
@@ -591,7 +591,7 @@ class ProductionWorkflowController {
         user == null ? null : user.userId());
     if ("ok".equals(input.decision())) {
       updateProofOnlyStatus(proofRequestId, PROOF_APPROVED);
-      updateCaseStatus(caseId, WAITING_PLATE_RELEASE, "样品OK・待下版");
+      updateCaseStatus(caseId, WAITING_PLATE_RELEASE, "サンプルOK・下版待ち");
       ensureProductionDeliveryPackage(caseId, proofRequestId, user);
       jdbcTemplate.update(
           "update production_proof_receivings set status = 'OK', updated_at = current_timestamp where proof_receiving_id = ?",
@@ -720,7 +720,7 @@ class ProductionWorkflowController {
     requireProofOperation(proof.proofRequestId(), Set.of(PROOF_SAMPLE_IN_PROGRESS));
     SampleItemIdentity item = sampleItemIdentity(input.sampleItemId());
     if (item.proofRequestId() != proof.proofRequestId()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sample item does not belong to proof");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "指定されたスタイルはこの校正依頼に紐づいていません。");
     }
     String destinationType = defaultString(input.destinationType(), "SALES");
     validateShipmentDestinationType(destinationType);
@@ -757,12 +757,12 @@ class ProductionWorkflowController {
           continue;
         }
         if (item.sampleItemId() == null) {
-          throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "sampleItemId is required");
+          throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "校正品IDを入力してください。");
         }
         int quantity = requirePositive(item.quantity());
         SampleItemIdentity sampleItem = sampleItemIdentity(item.sampleItemId());
         if (sampleItem.proofRequestId() != proof.proofRequestId()) {
-          throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sample item does not belong to proof");
+          throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "指定されたスタイルはこの校正依頼に紐づいていません。");
         }
         insertSampleShipment(
             proof,
@@ -779,7 +779,7 @@ class ProductionWorkflowController {
       }
     }
     if (created == 0) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "At least one shipment quantity must be positive");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "発送数量を1件以上入力してください。");
     }
     return proof(proofNo);
   }
@@ -795,15 +795,15 @@ class ProductionWorkflowController {
       throw business(
           HttpStatus.CONFLICT,
           "FACTORY_COMPLETION_NOT_READY",
-          "Factory production or shipment is incomplete");
+          "工場での校正品制作または発送が未完了です。");
     }
-    updateProofStatus(proof.proofRequestId(), PROOF_SAMPLE_RECEIVING, "工場生产・发货完了");
+    updateProofStatus(proof.proofRequestId(), PROOF_SAMPLE_RECEIVING, "工場生産・発送完了");
     return proof(proofNo);
   }
 
   private void validateShipmentDestinationType(String destinationType) {
     if (!"CUSTOMER".equals(destinationType) && !"SALES".equals(destinationType)) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "destinationType must be CUSTOMER or SALES");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "発送先区分を正しく選択してください。");
     }
   }
 
@@ -1001,16 +1001,16 @@ class ProductionWorkflowController {
     requireProofOperation(proof.proofRequestId(), Set.of(PROOF_SAMPLE_RECEIVING));
     SampleItemIdentity item = sampleItemIdentity(input.sampleItemId());
     if (item.proofRequestId() != proof.proofRequestId()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sample item does not belong to proof");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "指定されたスタイルはこの校正依頼に紐づいていません。");
     }
     String movementType = input.movementType();
     if (movementType == null || movementType.isBlank() || !STOCK_MOVEMENT_TYPES.contains(movementType)) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "movementType is not supported");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "この在庫移動区分は利用できません。");
     }
     int quantity = requirePositive(input.quantity());
     if (!SALES_EFFECTIVE_RECEIVE.equals(movementType)
         && quantity > salesAvailableQuantity(proof.proofRequestId(), input.sampleItemId())) {
-      throw business(HttpStatus.CONFLICT, "SAMPLE_STOCK_NOT_ENOUGH", "Sample stock is not enough");
+      throw business(HttpStatus.CONFLICT, "SAMPLE_STOCK_NOT_ENOUGH", "校正品の在庫が不足しています。");
     }
     insertSampleStockMovement(
         proof.proofRequestId(),
@@ -1039,17 +1039,17 @@ class ProductionWorkflowController {
     requireProofOperation(proof.proofRequestId(), Set.of(PROOF_SAMPLE_RECEIVING));
     String movementType = input.movementType();
     if (movementType == null || movementType.isBlank() || !STOCK_MOVEMENT_TYPES.contains(movementType)) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "movementType is not supported");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "この在庫移動区分は利用できません。");
     }
     int quantity = requirePositive(input.quantity());
     List<Long> sampleIds = sampleItemIds(proof.proofRequestId());
     if (sampleIds.isEmpty()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No sample items to distribute");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "配布できる校正品がありません。");
     }
     if (!SALES_EFFECTIVE_RECEIVE.equals(movementType)) {
       for (Long sampleId : sampleIds) {
         if (quantity > salesAvailableQuantity(proof.proofRequestId(), sampleId)) {
-          throw business(HttpStatus.CONFLICT, "SAMPLE_STOCK_NOT_ENOUGH", "Sample stock is not enough");
+          throw business(HttpStatus.CONFLICT, "SAMPLE_STOCK_NOT_ENOUGH", "校正品の在庫が不足しています。");
         }
       }
     }
@@ -1082,11 +1082,11 @@ class ProductionWorkflowController {
       for (SaveSampleFeedbackItemInput item : input.items()) {
         SampleItemIdentity sampleItem = sampleItemIdentity(item.sampleItemId());
         if (sampleItem.proofRequestId() != proof.proofRequestId()) {
-          throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sample item does not belong to proof");
+          throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "指定されたスタイルはこの校正依頼に紐づいていません。");
         }
         String decision = defaultString(item.decision(), "OK");
         if ("REMAKE".equals(decision) && (item.reason() == null || item.reason().isBlank())) {
-          throw business(HttpStatus.BAD_REQUEST, "REMAKE_REASON_REQUIRED", "Remake reason is required");
+          throw business(HttpStatus.BAD_REQUEST, "REMAKE_REASON_REQUIRED", "再校正理由を入力してください。");
         }
         jdbcTemplate.update(
             """
@@ -1110,10 +1110,10 @@ class ProductionWorkflowController {
       }
     }
     if (hasRemakeSample(proof.proofRequestId())) {
-      updateProofStatus(proof.proofRequestId(), REPROOF_REQUIRED, "样式反馈: 再校正あり");
+      updateProofStatus(proof.proofRequestId(), REPROOF_REQUIRED, "スタイルフィードバック: 再校正あり");
     } else if (allSamplesHaveOkFeedback(proof.proofRequestId())) {
       updateProofOnlyStatus(proof.proofRequestId(), PROOF_APPROVED);
-      updateCaseStatus(proof.caseId(), WAITING_PLATE_RELEASE, "样式反馈: 全样式OK");
+      updateCaseStatus(proof.caseId(), WAITING_PLATE_RELEASE, "スタイルフィードバック: 全スタイルOK");
       ensureProductionDeliveryPackage(proof.caseId(), proof.proofRequestId(), user);
     }
     return proof(proofNo);
@@ -1349,7 +1349,7 @@ class ProductionWorkflowController {
             """,
             (rs, rowNum) -> rs.getLong("template_id"));
     if (ids.isEmpty()) {
-      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No proof request template");
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "校正依頼書テンプレートが見つかりません。");
     }
     return ids.getFirst();
   }
@@ -1529,14 +1529,14 @@ class ProductionWorkflowController {
         user == null ? null : user.userId(),
         user == null ? null : user.displayName(),
         user == null ? null : user.roleCode(),
-        user == null || "PREPRESS".equals(user.roleCode()) ? "制版修改请求书" : "营业保存请求书");
+        user == null || "PREPRESS".equals(user.roleCode()) ? "制版が校正依頼書を修正" : "営業が校正依頼書を保存");
   }
 
   private String toJson(Object value) {
     try {
       return OBJECT_MAPPER.writeValueAsString(value);
     } catch (JsonProcessingException exception) {
-      throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to serialize proof request revision", exception);
+      throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "校正依頼書の履歴保存に失敗しました。", exception);
     }
   }
 
@@ -1568,25 +1568,25 @@ class ProductionWorkflowController {
     ProofEditState state =
         proofEditState(proofRequestId);
     if (formalProductionPackageExists(proofRequestId)) {
-      throw business(HttpStatus.FORBIDDEN, "PROOF_FORMAL_PRODUCTION_LOCKED", "Proof data is locked by formal production");
+      throw business(HttpStatus.FORBIDDEN, "PROOF_FORMAL_PRODUCTION_LOCKED", "正式生産用データが確定済みのため、校正依頼書は編集できません。");
     }
     if (state == null || state.roundNo() < state.latestRound() || isClosedProofStatus(state.status())) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This proof round is readonly");
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "この校正ラウンドは参照専用です。");
     }
     String role = user == null ? "" : user.roleCode();
     if ("PREPRESS".equals(role)) {
       if (!isPrepressEditableStatus(state.status())) {
-        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Proof request has not been sent to prepress");
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "この校正依頼はまだ制版へ送信されていません。");
       }
       return;
     }
     if ("ADMIN".equals(role) || "SALES".equals(role) || "SALES_MANAGER".equals(role)) {
       if (!isSalesEditableStatus(state.status()) && !"ADMIN".equals(role)) {
-        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Sales can edit only before sending to prepress");
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "営業側で編集できるのは制版送信前までです。");
       }
       return;
     }
-    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No permission to edit proof request form");
+    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "校正依頼書を編集する権限がありません。");
   }
 
   private boolean isClosedProofStatus(String status) {
@@ -1620,22 +1620,22 @@ class ProductionWorkflowController {
   private void requireProofOperation(long proofRequestId, Set<String> allowedStatuses) {
     ProofEditState state = proofEditState(proofRequestId);
     if (formalProductionPackageExists(proofRequestId)) {
-      throw business(HttpStatus.FORBIDDEN, "PROOF_FORMAL_PRODUCTION_LOCKED", "Proof data is locked by formal production");
+      throw business(HttpStatus.FORBIDDEN, "PROOF_FORMAL_PRODUCTION_LOCKED", "正式生産用データが確定済みのため、校正依頼書は編集できません。");
     }
     if (state == null || state.roundNo() < state.latestRound()) {
-      throw business(HttpStatus.FORBIDDEN, "PROOF_ROUND_READONLY", "This proof round is readonly");
+      throw business(HttpStatus.FORBIDDEN, "PROOF_ROUND_READONLY", "この校正ラウンドは参照専用です。");
     }
     if (isClosedProofStatus(state.status()) && !allowedStatuses.contains(state.status())) {
-      throw business(HttpStatus.FORBIDDEN, "PROOF_ROUND_READONLY", "This proof round is readonly");
+      throw business(HttpStatus.FORBIDDEN, "PROOF_ROUND_READONLY", "この校正ラウンドは参照専用です。");
     }
     if (!allowedStatuses.contains(state.status())) {
-      throw business(HttpStatus.CONFLICT, "INVALID_PROOF_STATUS", "Invalid proof status");
+      throw business(HttpStatus.CONFLICT, "INVALID_PROOF_STATUS", "校正ステータスが正しくありません。");
     }
   }
 
   private int requirePositive(Integer quantity) {
     if (quantity == null || quantity <= 0) {
-      throw business(HttpStatus.BAD_REQUEST, "INVALID_QUANTITY", "Quantity must be positive");
+      throw business(HttpStatus.BAD_REQUEST, "INVALID_QUANTITY", "数量は1以上で入力してください。");
     }
     return quantity;
   }
@@ -1645,7 +1645,7 @@ class ProductionWorkflowController {
       return 0;
     }
     if (quantity < 0) {
-      throw business(HttpStatus.BAD_REQUEST, "INVALID_QUANTITY", "Quantity must not be negative");
+      throw business(HttpStatus.BAD_REQUEST, "INVALID_QUANTITY", "数量は0以上で入力してください。");
     }
     return quantity;
   }
@@ -2031,7 +2031,7 @@ class ProductionWorkflowController {
            mime_type, storage_provider, storage_key, uploaded_by, remark)
         select 'proof-sample-item', ?, ?, file_type, file_name, file_url, file_size,
                mime_type, storage_provider, storage_key, uploaded_by,
-               concat('copied from previous sample item: ', coalesce(remark, ''))
+               concat('前回校正品からコピー: ', coalesce(remark, ''))
         from business_files
         where biz_type = 'proof-sample-item'
           and biz_id = ?
@@ -2042,20 +2042,33 @@ class ProductionWorkflowController {
   }
 
   private ProofIdentity proofIdentity(String proofNo) {
+    Long proofRequestId = parseLongOrNull(proofNo);
     return jdbcTemplate.queryForObject(
         """
         select proof_request_id, case_id
         from production_proof_requests
-        where management_no = ? or cast(proof_request_id as char) = ?
+        where management_no = ? or (? is not null and proof_request_id = ?)
         """,
         (rs, rowNum) -> new ProofIdentity(rs.getLong("proof_request_id"), rs.getLong("case_id")),
         proofNo,
-        proofNo);
+        proofRequestId,
+        proofRequestId);
+  }
+
+  private static Long parseLongOrNull(String value) {
+    if (value == null || value.isBlank()) {
+      return null;
+    }
+    try {
+      return Long.parseLong(value.trim());
+    } catch (NumberFormatException ignored) {
+      return null;
+    }
   }
 
   private SampleItemIdentity sampleItemIdentity(Long sampleItemId) {
     if (sampleItemId == null) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "sampleItemId is required");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "校正品IDを入力してください。");
     }
     return jdbcTemplate.queryForObject(
         """
@@ -2122,7 +2135,7 @@ class ProductionWorkflowController {
         || hasRole(user, "ADMIN", "SALES_MANAGER")) {
       return;
     }
-    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Forbidden");
+    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "この操作を行う権限がありません。");
   }
 
   private void requireProofTemplateEditable(ProofRequestTemplateSummaryDto template, CurrentUser user) {
@@ -2131,14 +2144,14 @@ class ProductionWorkflowController {
         || hasRole(user, "ADMIN", "SALES_MANAGER")) {
       return;
     }
-    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Forbidden");
+    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "この操作を行う権限がありません。");
   }
 
   private void requireRole(CurrentUser user, String... roles) {
     if (hasRole(user, roles)) {
       return;
     }
-    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Forbidden");
+    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "この操作を行う権限がありません。");
   }
 
   private boolean hasRole(CurrentUser user, String... roles) {
@@ -2371,7 +2384,7 @@ class ProductionWorkflowController {
 
   private String lockedSampleItemName(Long sampleItemId, String inputItemName) {
     if (sampleItemId == null) {
-      return defaultString(inputItemName, "样式");
+      return defaultString(inputItemName, "スタイル");
     }
     Long sourceSampleItemId =
         firstLong(
@@ -2382,17 +2395,17 @@ class ProductionWorkflowController {
             """,
             sampleItemId);
     if (sourceSampleItemId == null) {
-      return defaultString(inputItemName, "样式");
+      return defaultString(inputItemName, "スタイル");
     }
     String rootName = rootSampleItemName(sourceSampleItemId);
     if (rootName == null) {
-      return defaultString(inputItemName, "样式");
+      return defaultString(inputItemName, "スタイル");
     }
     if (inputItemName != null && !inputItemName.isBlank() && !rootName.equals(inputItemName)) {
       throw business(
           HttpStatus.BAD_REQUEST,
           "REPROOF_SAMPLE_NAME_LOCKED",
-          "再版式样名称不可修改，请使用原始式样名：" + rootName);
+          "再版対象のスタイル名は変更できません。元のスタイル名を使用してください: " + rootName);
     }
     return rootName;
   }
@@ -2811,11 +2824,11 @@ class ProductionWorkflowController {
       String amount) {
     List<String> details = new ArrayList<>();
     addCostDetail(details, "材料", material);
-    addCostDetail(details, "尺寸", size);
+    addCostDetail(details, "サイズ", size);
     addCostDetail(details, "印刷色", print);
     addCostDetail(details, "加工", process);
-    addCostDetail(details, "部件交期", delivery);
-    addCostDetail(details, "订购数量", orderQuantity);
+    addCostDetail(details, "部材納期", delivery);
+    addCostDetail(details, "発注数量", orderQuantity);
     addCostDetail(details, "単価", unitPrice);
     addCostDetail(details, "金額", amount);
     return details.isEmpty() ? null : String.join(" / ", details);
@@ -2885,7 +2898,7 @@ class ProductionWorkflowController {
            mime_type, storage_provider, storage_key, uploaded_by, remark)
         select biz_type, ?, ?, file_type, file_name, file_url, file_size,
                mime_type, storage_provider, storage_key, uploaded_by,
-               concat('copied from previous round: ', coalesce(remark, ''))
+               concat('前回ラウンドからコピー: ', coalesce(remark, ''))
         from business_files
         where biz_type = 'proof'
           and biz_id = cast(? as char)
@@ -2972,7 +2985,7 @@ class ProductionWorkflowController {
       label.insert(0, (char) ('A' + (cursor % 26)));
       cursor = cursor / 26;
     }
-    return "样式" + label;
+    return "スタイル" + label;
   }
 
   private static String blankToNull(String value) {

@@ -64,7 +64,7 @@ export function PartMaterialMasterPage() {
               <Space>
                 <Button onClick={() => navigate(`/masters/parts-materials/${record.partId}`)}>詳細編集</Button>
                 <Popconfirm
-                  title="この部材を削除しますか？"
+                  title="この部材を削除しますか?"
                   okText="削除"
                   cancelText="キャンセル"
                   onConfirm={async () => {
@@ -447,7 +447,7 @@ function AttributeTable<T extends object>({ buttonText, onAdd, rowKey, data, col
 
 function DeleteButton({ onConfirm }: { onConfirm: () => Promise<void> }) {
   return (
-    <Popconfirm title="この明細を削除しますか？" okText="削除" cancelText="キャンセル" onConfirm={onConfirm}>
+    <Popconfirm title="この明細を削除しますか?" okText="削除" cancelText="キャンセル" onConfirm={onConfirm}>
       <Button danger size="small">削除</Button>
     </Popconfirm>
   );

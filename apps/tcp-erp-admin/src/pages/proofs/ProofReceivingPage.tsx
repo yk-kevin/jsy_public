@@ -11,7 +11,7 @@ import { platformClient } from '../../services/platformClient';
 
 const movementLabels: Record<string, string> = {
   SALES_EFFECTIVE_RECEIVE: '営業受領有効サンプル',
-  CUSTOMER_SEND: '寄给顧客',
+  CUSTOMER_SEND: '顧客送付',
   SALES_KEEP: '営業保管サンプル',
   INTERNAL_DISTRIBUTION: '内部配布'
 };

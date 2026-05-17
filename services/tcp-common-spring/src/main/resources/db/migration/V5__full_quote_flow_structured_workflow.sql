@@ -419,7 +419,7 @@ WHERE NOT EXISTS (SELECT 1 FROM production_proof_handoffs WHERE proof_handoff_id
 
 INSERT INTO production_proof_receivings
   (proof_receiving_id, proof_request_id, case_id, received_date, receiver_name, received_quantity, appearance_result, tracking_no, delivery_company, shipped_date, arrived_date, status, remark)
-SELECT 128, 128, 568, DATE '2025-06-03', '山田 太郎', 7, '問題なし', 'YK-20250602-128', 'ヤマト運輸', DATE '2025-06-02', DATE '2025-06-03', '顧客反馈待ち', '外観確認済み'
+SELECT 128, 128, 568, DATE '2025-06-03', '山田 太郎', 7, '問題なし', 'YK-20250602-128', 'ヤマト運輸', DATE '2025-06-02', DATE '2025-06-03', '顧客回答待ち', '外観確認済み'
 WHERE NOT EXISTS (SELECT 1 FROM production_proof_receivings WHERE proof_receiving_id = 128);
 
 INSERT INTO production_proof_sorting_destinations (proof_receiving_id, destination_name, quantity, delivery_method, status)

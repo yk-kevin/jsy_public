@@ -35,7 +35,7 @@ const statusColor: Record<string, string> = {
   受領済み: 'green',
   未受領: 'orange',
   制版依頼済み: 'blue',
-  工場制作中: 'cyan',
+  工場製作中: 'cyan',
   制版中: 'blue',
   制版処理中: 'blue',
   PLATEMAKING_IN_PROGRESS: 'blue',

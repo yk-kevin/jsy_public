@@ -49,7 +49,7 @@ public class JwtService {
               + encode(objectMapper.writeValueAsBytes(payload));
       return unsigned + "." + sign(unsigned);
     } catch (Exception caught) {
-      throw new IllegalStateException("Failed to issue JWT", caught);
+      throw new IllegalStateException("ログイン情報の発行に失敗しました。", caught);
     }
   }
 
@@ -57,17 +57,17 @@ public class JwtService {
     try {
       String[] parts = token.split("\\.");
       if (parts.length != 3) {
-        throw new IllegalArgumentException("Malformed token");
+        throw new IllegalArgumentException("ログイン情報の形式が正しくありません。");
       }
       String unsigned = parts[0] + "." + parts[1];
       if (!constantTimeEquals(sign(unsigned), parts[2])) {
-        throw new IllegalArgumentException("Invalid token signature");
+        throw new IllegalArgumentException("ログイン情報が無効です。");
       }
       Map<String, Object> payload =
           objectMapper.readValue(URL_DECODER.decode(parts[1]), new TypeReference<>() {});
       long exp = number(payload.get("exp")).longValue();
       if (Instant.now().getEpochSecond() > exp) {
-        throw new IllegalArgumentException("Expired token");
+        throw new IllegalArgumentException("ログイン情報の有効期限が切れています。");
       }
       return new CurrentUser(
           number(payload.get("userId")).longValue(),
@@ -80,7 +80,7 @@ public class JwtService {
     } catch (RuntimeException caught) {
       throw caught;
     } catch (Exception caught) {
-      throw new IllegalArgumentException("Invalid token", caught);
+      throw new IllegalArgumentException("ログイン情報が無効です。", caught);
     }
   }
 

@@ -131,7 +131,7 @@ export function ProofRequestTemplateMasterPage() {
         dataSource={rows}
         columns={[
           { title: 'テンプレート名', dataIndex: 'templateName' },
-          { title: '公开范围', dataIndex: 'visibility', render: (value: string) => <Tag color={value === 'PUBLIC' ? 'blue' : 'default'}>{value}</Tag> },
+          { title: '公開範囲', dataIndex: 'visibility', render: (value: string) => <Tag color={value === 'PUBLIC' ? 'blue' : 'default'}>{value}</Tag> },
           { title: '状態', dataIndex: 'status', render: (value: string) => <Tag color={value === 'ACTIVE' ? 'green' : 'default'}>{value}</Tag> },
           { title: '更新日時', dataIndex: 'updatedAt' },
           {
@@ -240,7 +240,7 @@ export function ProofRequestTemplateDetailPage() {
             <Form.Item label="テンプレート名" name="templateName" rules={[{ required: true }]}>
               <Input />
             </Form.Item>
-            <Form.Item label="公开范围" name="visibility" rules={[{ required: true }]}>
+            <Form.Item label="公開範囲" name="visibility" rules={[{ required: true }]}>
               <Select options={visibilityOptions} />
             </Form.Item>
             <Form.Item label="状態" name="status" rules={[{ required: true }]}>

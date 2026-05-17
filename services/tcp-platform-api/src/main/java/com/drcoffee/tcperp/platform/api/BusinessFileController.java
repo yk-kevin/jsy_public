@@ -133,7 +133,7 @@ class BusinessFileController {
                     rs.getString("storage_key")),
             fileId);
     if (stored == null || stored.storageKey() == null || !"minio".equals(stored.storageProvider())) {
-      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "File content is not available");
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "ファイル本体を取得できません。");
     }
     InputStream stream =
         minioClient.getObject(GetObjectArgs.builder().bucket(bucket).object(stored.storageKey()).build());

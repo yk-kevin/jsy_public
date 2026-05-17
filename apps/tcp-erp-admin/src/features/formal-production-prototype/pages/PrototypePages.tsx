@@ -94,7 +94,7 @@ const pageMeta: Record<CasePageKey, PageMeta> = {
     breadcrumb: ['QuoteFlow', 'Prototype', '見積案件詳細'],
     currentStage: '量産資料パッケージ',
     nextAction: '資料パッケージ不足項目を確認し、工場共有前のブロックを解消する',
-    role: '営業 / 営業主管',
+    role: '営業 / 営業責任者',
     primaryAction: { label: '量産資料へ進む', prototypeOnly: true },
     secondaryActions: [
       { label: '御見積履歴を見る', prototypeOnly: true },
@@ -106,7 +106,7 @@ const pageMeta: Record<CasePageKey, PageMeta> = {
     breadcrumb: ['QuoteFlow', 'Prototype', '見積履歴'],
     currentStage: '概算見積 完了',
     nextAction: '最終選択された御見積版と数量候補を確認する',
-    role: '営業 / 営業主管',
+    role: '営業 / 営業責任者',
     primaryAction: { label: '最終選択を変更', prototypeOnly: true, disabledReason: '量産資料パッケージで参照中' },
     secondaryActions: [{ label: '御見積書ダウンロード', prototypeOnly: true }]
   },
@@ -144,14 +144,14 @@ const pageMeta: Record<CasePageKey, PageMeta> = {
     nextAction: '量産資料パッケージを作成・確認する',
     role: '営業',
     primaryAction: { label: '量産資料へ進む', prototypeOnly: true },
-    secondaryActions: [{ label: '下版確認を撤销', prototypeOnly: true, disabledReason: '資料包作成後のため確認が必要' }]
+    secondaryActions: [{ label: '下版確認をキャンセル', prototypeOnly: true, disabledReason: '資料パッケージ作成後のため確認が必要' }]
   },
   productionPackage: {
     title: '量産資料パッケージ Prototype',
     breadcrumb: ['QuoteFlow', 'Prototype', '量産資料'],
     currentStage: '生産資料 82%',
     nextAction: '不足項目を解消し、工場共有の前提をそろえる',
-    role: '営業 / 営業主管',
+    role: '営業 / 営業責任者',
     primaryAction: { label: '工場へ共有', prototypeOnly: true, disabledReason: '必須 2 項目が未完了' },
     secondaryActions: [
       { label: '試作仕様書生成', prototypeOnly: true },
@@ -211,7 +211,7 @@ const pageMeta: Record<CasePageKey, PageMeta> = {
     breadcrumb: ['QuoteFlow', 'Prototype', '売上データ取込'],
     currentStage: '売上出力 blocked',
     nextAction: '最終見積生成後に旧システム取込テンプレートを確認する',
-    role: '財務 / 営業主管',
+    role: '財務 / 営業責任者',
     primaryAction: { label: '売上出力生成', prototypeOnly: true, disabledReason: '最終見積未生成' },
     secondaryActions: [{ label: '最新ファイルダウンロード', prototypeOnly: true, disabledReason: '出力履歴がありません' }]
   }
@@ -313,8 +313,8 @@ function PrototypeCasePage({ page }: { page: CasePageKey }) {
                 <RiskNotices risks={caseData?.risks ?? risksFromPage(page, data)} />
                 <Card title="画面遷移">
                   <Space direction="vertical">
-                    <Link to={caseUrl(caseId)}>案件驾驶舱</Link>
-                    <Link to={caseUrl(caseId, '/production-package')}>量産資料包</Link>
+                    <Link to={caseUrl(caseId)}>案件ダッシュボード</Link>
+                    <Link to={caseUrl(caseId, '/production-package')}>量産資料パッケージ</Link>
                     <Link to={caseUrl(caseId, '/sales-export')}>売上データ出力</Link>
                   </Space>
                 </Card>
@@ -384,7 +384,7 @@ function renderPage(page: CasePageKey, data: unknown, caseId: string) {
 function CaseFlowContent({ data, caseId }: { data: CaseFlow; caseId: string }) {
   return (
     <Space direction="vertical" style={{ width: '100%' }} size={16}>
-      <Card title="流程驾驶舱">
+      <Card title="フローダッシュボード">
         <Row gutter={[16, 16]}>
           <Col xs={24} md={8}><StatisticCard label="現行段階" value={data.currentStage} /></Col>
           <Col xs={24} md={8}><StatisticCard label="生産ルート" value={data.productionPath} /></Col>
@@ -1003,7 +1003,7 @@ function FactoryPackageContent({ data }: { data: FactoryProductionPackage }) {
 function FactoryShipmentContent({ data }: { data: FactoryProductionPackage }) {
   return (
     <Space direction="vertical" style={{ width: '100%' }} size={16}>
-      <Alert type="warning" showIcon message="生産状態推进" description="正式 API 未接続。状態推进ボタン均为 prototype only，されません書き込み実データデータ。" />
+      <Alert type="warning" showIcon message="生産ステータス更新" description="正式 API は未接続です。ステータス更新ボタンは prototype only のため、実データへは書き込みません。" />
       <KeyValueTable data={{ 工場: data.factory, 現在の状態: 'shared_to_factory', 次工程: 'factory_confirmed → in_production → shipped', 出荷備考: '出荷備考未入力' }} />
       <Card title="出荷前確認資料"><FileListPanel files={data.files} /></Card>
     </Space>
@@ -1061,7 +1061,7 @@ export function CustomerDeliveryRequirementsPrototypePage() {
   return (
     <div className="page notranslate" translate="no">
       <PageHeader title="顧客納品注意マスタ Prototype" breadcrumb={['QuoteFlow', 'Prototype', '顧客納品注意マスタ']} actions={<PrototypeStateSelector value={viewState} onChange={setViewState} />} />
-      <StatusSummary title="顧客納品注意マスタ Prototype" currentStage="Master prototype" nextAction="顧客単位の固定要件を確認し、量産資料へ反映する" owner="管理者 / 営業主管" />
+      <StatusSummary title="顧客納品注意マスタ Prototype" currentStage="Master prototype" nextAction="顧客単位の固定要件を確認し、量産資料へ反映する" owner="管理者 / 営業責任者" />
       <PrototypeOnlyAlert />
       <StateBoundary state={state}>
         {data ? <CustomerRequirementContent data={data} /> : null}

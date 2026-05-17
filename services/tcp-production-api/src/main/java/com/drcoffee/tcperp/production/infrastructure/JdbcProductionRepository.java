@@ -74,7 +74,7 @@ public class JdbcProductionRepository {
             this::mapArtworkData,
             artworkDataId);
     if (records.isEmpty()) {
-      throw new IllegalArgumentException("Artwork data not found: " + artworkDataId);
+      throw new IllegalArgumentException("入稿データが見つかりません: " + artworkDataId);
     }
     return records.getFirst();
   }
@@ -156,7 +156,7 @@ public class JdbcProductionRepository {
             this::mapProofRequest,
             proofRequestId);
     if (records.isEmpty()) {
-      throw new IllegalArgumentException("Proof request not found: " + proofRequestId);
+      throw new IllegalArgumentException("校正依頼が見つかりません。: " + proofRequestId);
     }
     return records.getFirst();
   }
@@ -220,7 +220,7 @@ public class JdbcProductionRepository {
             this::mapProofAsset,
             proofAssetId);
     if (records.isEmpty()) {
-      throw new IllegalArgumentException("Proof asset not found: " + proofAssetId);
+      throw new IllegalArgumentException("校正資料が見つかりません: " + proofAssetId);
     }
     return records.getFirst();
   }
@@ -275,7 +275,7 @@ public class JdbcProductionRepository {
             this::mapProofConfirmation,
             token);
     if (records.isEmpty()) {
-      throw new IllegalArgumentException("Proof confirmation token not found");
+      throw new IllegalArgumentException("校正確認用トークンが見つかりません。");
     }
     return records.getFirst();
   }

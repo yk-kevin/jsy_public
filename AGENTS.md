@@ -33,7 +33,7 @@
 7. 前端页面禁止写死生产业务数据。接口、后端或数据库不可用时，应显示 loading、empty、error、permission denied 等真实状态；不要用 mock/fallback 伪造业务数据来填充页面。确需演示数据时必须隔离在明确的开发/测试 fixture 中，不能进入生产页面路径。
 8. 禁止擅自做兼容修改。所有需求改动默认按新规则强制推进，不保留旧逻辑、旧字段、旧路由、旧模板、fallback、双分支、双写、兼容转换或“新旧都支持”的代码路径。确实需要兼容时，必须先向用户说明会保留/跳过/转换哪些状态与数据，并获得明确同意。
 9. 本地前端开发和验收固定只使用 `http://localhost:5173`。不要因为端口占用擅自启动 `5174` 或其它端口；如果 `5173` 被占用，先处理占用进程或向用户说明阻塞，保证用户永远只看同一份代码、同一个本地入口。
-10. 后续业务迭代必须遵循 `SpecPlanGate`，先落 `spec + plan` 两个 Markdown 罗盘文件，再进入代码实现。具体规则见 `1.2 SpecPlanGate 业务迭代硬门槛`。
+10. 2026-05-16 客户 demo 后，后续推进改为 `ProductPlanGate`：根目录 `product.md` 记录产品基线，根目录 `plan.md` 记录 master plan，每个客户需求版本使用 `plan.v<version>-<slug>.md` 作为 ExecPlan，再由独立线程按 ExecPlan 执行。具体规则见 `1.2 ProductPlanGate 后 demo 推进模式`。
 
 ## 1.1 部署拓扑记忆
 
@@ -45,26 +45,95 @@
 6. 本地所见必须与线上所见保持一致。凡是本地验证为正确的页面、模板、Excel/Grid 结构、sheet 名、字段标签、默认值和种子主数据，上线时必须使用同一份代码和同一套结构化种子/迁移数据部署；禁止在生产环境长期保留只在线上手工改出的模板或业务默认数据。
 7. 修复线上/本地不一致时，优先同步代码和迁移/种子来源，再处理已生成的历史实例数据；不要只靠临时 SQL 让某一条数据看起来正确。
 
-## 1.2 SpecPlanGate 业务迭代硬门槛
+## 1.2 ProductPlanGate 后 demo 推进模式
 
-本节是后续业务迭代的最高优先级开发规范。Codex 在处理任何业务功能、流程、状态、页面、接口、数据表、迁移或回归脚本变更时，必须先执行本节；只有纯问答、纯排查、纯格式修复、无业务含义的小型 bugfix 可以不新建罗盘，但仍应读取相关文档。
+本节是 2026-05-16 客户 demo 后的最高优先级推进规范。项目已 demo 给客户看过；demo 前 `docs/compass/` 中的暂存资料和目标，后续规划时可以认为已经完成。未来开发重点取决于客户反馈和用户确认的新需求。
 
-### 1.2.1 罗盘文件
+### 1.2.1 固定规划入口
 
-每个业务迭代必须有唯一 `<iteration-key>`，并维护两个文件：
+后续推进参考 AegisFlow 的组织方式：
+
+```text
+product.md
+  -> plan.md
+       -> plan.v<version>-<slug>.md
+            -> 独立线程执行 ExecPlan
+```
+
+- `product.md`：产品基线，记录 Phase 1 边界、核心业务主线、不可绕过原则和 post-demo 状态。
+- `plan.md`：master plan，记录当前状态、活跃 ExecPlan、版本路线图和高层决策。
+- `PLANS.md`：ExecPlan 标准，定义何时必须建计划、计划格式、验证和 diff review 要求。
+- `plan.v<version>-<slug>.md`：每个客户需求版本或大型内部跟进的详细执行计划。
+- `docs/compass/`：demo 前业务研究与暂存 spec/plan 归档。可作为历史参考，不再默认代表活跃 backlog 或代码实现授权。
+
+### 1.2.2 何时必须创建 version ExecPlan
+
+凡涉及业务功能、流程、状态、页面、菜单、接口、数据表、迁移、Excel/PDF/Grid 模板、生产验证或部署行为的变更，必须先创建或更新 `plan.v<version>-<slug>.md`。
+
+只有纯问答、纯排查、纯格式修复、无业务含义的小型 bugfix 可以不新建 ExecPlan，但仍应读取相关文档，并在最终回答说明这是小修，不影响现有 product/master plan。
+
+### 1.2.3 ExecPlan 生命周期
+
+每个 version ExecPlan 必须显式包含状态：
+
+```text
+Draft -> Awaiting Confirmation -> In Progress -> Validating -> Diff Review -> Done
+                                      \-> Blocked
+```
+
+- `Draft`：正在调研和整理客户/用户 prompt，不允许开始业务代码实现。
+- `Awaiting Confirmation`：关键取舍或第一 milestone 等待用户确认。
+- `In Progress`：已确认 scope，正在按 milestone 实现。
+- `Validating`：代码完成，正在跑测试、回归和浏览器验收。
+- `Diff Review`：验证完成，正在审查 diff 是否越界。
+- `Done`：计划内实现和验证完成。
+- `Blocked`：被客户反馈缺失、Open Question、环境、数据或权限阻塞。
+
+### 1.2.4 Codex 工作顺序
+
+处理后续客户需求或大型内部跟进时，Codex 必须按以下顺序工作：
+
+1. 读取根目录 `product.md`、`plan.md`、`PLANS.md`。
+2. 查找是否已有活跃 `plan.v<version>-<slug>.md`。
+3. 阅读相关文档：`docs/requirements/`、`docs/architecture/`、`docs/flows/`、`docs/api/`、`docs/db/`，以及相关历史 `docs/compass/` 文件。
+4. 如果没有活跃 ExecPlan，先创建或更新 version ExecPlan，只做调研和计划，不改业务代码。
+5. 如果用户的新 prompt 改变业务规则、页面骨架、状态流、数据对象或验收标准，先更新 ExecPlan 的 Trigger、Research、Confirmed Decisions、Open Questions、Scope 和 Milestones。
+6. 只有当 ExecPlan 进入 `In Progress`，才允许修改业务代码。
+7. 实现过程中发现计划不成立时，停止继续扩写代码，先把发现写回 ExecPlan，再继续。
+8. 完成实现后，按 ExecPlan 的 Validation Log 跑验证，并把结果写回 ExecPlan。
+9. 每个确认后的 version ExecPlan 尽量由独立线程执行，避免跨版本上下文互相污染。
+
+### 1.2.5 没有 ExecPlan 时的行为
+
+- 用户要求“实现一个业务功能”但没有活跃 ExecPlan：Codex 只能先调研并创建/更新 ExecPlan，不能直接改业务代码。
+- 用户要求“继续上一轮版本”：Codex 必须先找到上一轮 `plan.v<version>-<slug>.md`，读取状态，再继续。
+- 用户临时口述长需求：Codex 必须整理进对应 ExecPlan；暂时无法确定的内容写入 `Open Questions`。
+- 用户明确要求快速修一个非业务小 bug：可以不新建 ExecPlan，但最终回答要说明它不影响现有 product/master plan。
+
+### 1.2.6 AGENTS.md 自身维护
+
+AGENTS.md 是项目级规则，不记录单次业务细节。单次业务细节进入对应 `plan.v<version>-<slug>.md`。如果某次对话暴露出 Codex 行为规则缺陷，才更新 AGENTS.md。
+
+## 1.3 Legacy SpecPlanGate 归档规则
+
+以下规则描述 demo 前 `docs/compass/<iteration-key>/spec.md` + `plan.md` 的历史组织方式，仅用于解读和维护旧资料。2026-05-16 后，旧 compass 默认归档，不再作为未来客户需求的默认活跃计划。若新 ExecPlan 重新打开某个旧业务范围，应在 Research 中引用相关 compass 文件，并明确哪些旧结论仍有效、哪些被新客户反馈覆盖。
+
+### 1.3.1 罗盘文件
+
+demo 前每个业务迭代使用唯一 `<iteration-key>`，并维护两个文件：
 
 ```text
 docs/compass/<iteration-key>/spec.md
 docs/compass/<iteration-key>/plan.md
 ```
 
-- 所有业务规格、产品级规格和执行计划都必须归档在 `docs/compass/` 下。
-- 不再新增或维护顶层 `specs/`、`plans/` 等并行目录，避免 spec 与 plan 分散。
-- `spec.md` 是业务事实罗盘，先讲清楚背景、目标、角色、业务闭环、页面骨架、状态边界、不确定项和验收标准，再落到表、接口、脚本。
-- `plan.md` 是执行罗盘，只能实现 `spec.md` 已确定的内容，记录切分、影响文件、迁移、测试、风险和进度。
-- `spec.md` 与 `plan.md` 都是 living documents。用户在聊天里新增、修改或推翻需求时，Codex 必须先更新对应 spec/plan，再改代码。
+- demo 前业务规格、产品级规格和执行计划归档在 `docs/compass/` 下。
+- 2026-05-16 后不要再新增顶层 `specs/`、`plans/` 等并行目录；version ExecPlan 按新规则使用根目录 `plan.v<version>-<slug>.md`。
+- `spec.md` 是 demo 前业务事实罗盘，先讲清楚背景、目标、角色、业务闭环、页面骨架、状态边界、不确定项和验收标准，再落到表、接口、脚本。
+- `plan.md` 是 demo 前执行罗盘，只能实现 `spec.md` 已确定的内容，记录切分、影响文件、迁移、测试、风险和进度。
+- 旧 `spec.md` 与 `plan.md` 作为历史资料保留；新需求应写入 version ExecPlan，而不是继续直接扩写旧 compass。
 
-### 1.2.2 Spec 生命周期
+### 1.3.2 Spec 生命周期
 
 每个 `spec.md` 必须显式包含 `Spec Lifecycle`，并用以下状态之一标记：
 
@@ -87,7 +156,7 @@ Spec 必须明确：
 - `Owner Prompt Log`：用户关键 prompt 的摘要和日期，尤其是改变业务规则的 prompt。
 - `Open Questions`：仍不确定的事项。Open Questions 不能被代码里的 fallback、兼容分支或自由发挥绕过。
 
-### 1.2.3 Plan 生命周期
+### 1.3.3 Plan 生命周期
 
 每个 `plan.md` 必须显式包含 `Plan Lifecycle`，并用以下状态之一标记：
 
@@ -112,28 +181,28 @@ Plan 必须明确：
 - `Prompt Intake`：本轮实现期间用户新增 prompt 如何更新了 plan 或 spec。
 - `Verification Log`：跑过哪些命令、浏览器验证了哪些路径、剩余风险是什么。
 
-### 1.2.4 Codex 工作顺序
+### 1.3.4 Codex 工作顺序
 
-处理业务迭代时，Codex 必须按以下顺序工作：
+回看或维护 demo 前业务迭代资料时，Codex 按以下顺序理解其历史记录：
 
 1. 定位或创建对应 `docs/compass/<iteration-key>/spec.md` 和 `plan.md`。
 2. 阅读相关文档：`docs/requirements/`、`docs/architecture/`、`docs/flows/`、`docs/api/`、`docs/db/`，以及当前迭代罗盘。
 3. 如果用户的新 prompt 改变业务规则、页面骨架、状态流、数据对象或验收标准，先更新 spec 的 `Owner Prompt Log`、对应章节和 Open Questions。
 4. 如果用户的新 prompt 改变实现顺序、范围、文件或验证方式，先更新 plan 的 `Prompt Intake`、slice 和 Verification Log。
-5. 只有当 spec 状态为 `ACTIVE`，plan 状态为 `PLANNED` 或 `IN_PROGRESS`，才允许修改业务代码。
+5. demo 前只有当 spec 状态为 `ACTIVE`，plan 状态为 `PLANNED` 或 `IN_PROGRESS`，才允许修改业务代码；新需求改按 `ProductPlanGate`。
 6. 实现过程中发现 spec 不成立时，停止继续扩写代码，先把发现写回 spec/plan，再继续。
 7. 完成实现后，按 plan 的 Verification Log 跑验证，并把结果写回 plan。
 
-### 1.2.5 没有罗盘时的行为
+### 1.3.5 没有罗盘时的历史行为
 
-- 用户要求“实现一个业务功能”但没有 ACTIVE spec/plan：Codex 只能先调研并创建/更新 spec 和 plan，不能直接改业务代码。
-- 用户要求“继续上一轮业务迭代”：Codex 必须先找到上一轮 `<iteration-key>`，读取 spec/plan，确认生命周期状态，再继续。
-- 用户临时口述长需求：Codex 必须把口述内容整理进对应 spec 的 `Owner Prompt Log` 和业务章节；如果暂时无法确定，写入 `Open Questions`。
-- 用户明确要求快速修一个非业务小 bug：可以不新建罗盘，但最终回答要说明这是小修，不影响现有 spec/plan。
+- 这是 demo 前规则。2026-05-16 后，若没有 active version ExecPlan，应按 `ProductPlanGate` 创建或更新 `plan.v<version>-<slug>.md`。
+- 用户要求“继续上一轮业务迭代”时，优先查找 root `plan.md` 中的 Active ExecPlan；只有明确指向旧 compass 时，才按旧 `<iteration-key>` 回看。
+- 用户临时口述长需求：Codex 必须整理进对应 version ExecPlan；暂时无法确定的内容写入 `Open Questions`。
+- 用户明确要求快速修一个非业务小 bug：可以不新建 ExecPlan，但最终回答要说明这是小修，不影响现有 product/master plan。
 
-### 1.2.6 AGENTS.md 自身维护
+### 1.3.6 AGENTS.md 自身维护
 
-AGENTS.md 是项目级规则，不记录单次业务细节。单次业务细节进入 `docs/compass/<iteration-key>/spec.md` 和 `plan.md`。如果某次对话暴露出 Codex 行为规则缺陷，才更新 AGENTS.md。
+AGENTS.md 是项目级规则，不记录单次业务细节。2026-05-16 后，单次业务细节进入对应 `plan.v<version>-<slug>.md`；旧业务细节保留在 `docs/compass/<iteration-key>/spec.md` 和 `plan.md`。如果某次对话暴露出 Codex 行为规则缺陷，才更新 AGENTS.md。
 
 ## 2. 业务核心认知
 

@@ -1,3 +1,3 @@
 # @tcp/ui
 
-React 共享 UI 基础包。初始化阶段仅包含布局、按钮和状态徽标。
+Shared React UI package. The initial scope contains layout, buttons, and status badges.

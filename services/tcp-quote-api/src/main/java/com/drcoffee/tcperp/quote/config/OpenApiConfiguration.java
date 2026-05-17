@@ -10,6 +10,6 @@ class OpenApiConfiguration {
   @Bean
   OpenAPI quoteOpenApi() {
     return new OpenAPI()
-        .info(new Info().title("TCP Quote API").version("v1").description("見積、原価、报价确认"));
+        .info(new Info().title("TCP Quote API").version("v1").description("見積、原価、見積確認"));
   }
 }

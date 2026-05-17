@@ -16,7 +16,7 @@ const { Dragger } = Upload;
 const finalQuoteFeedbackOptions = [
   { label: '確認', value: 'confirmed', description: '顧客発注書の受領へ進む' },
   { label: '数量/金額調整', value: 'adjust', description: '最終数量・単価・総額を調整して再送信' },
-  { label: '拒否/保留', value: 'hold', description: '案件を保留または关闭理由を登记' }
+  { label: '拒否/保留', value: 'hold', description: '案件を保留し、理由を登録' }
 ];
 
 export function FinalEstimateOrderPage() {
@@ -108,7 +108,7 @@ export function FinalEstimateOrderPage() {
       </Card>
 
       <ActionStatusPanel
-        title="案件完结ステータス"
+        title="案件完結ステータス"
         status={caseCompletion?.caseStatus === '完了' ? '完了' : customerOrder?.receivedStatus === '受領済み' ? '進行中' : finalEstimate?.status ?? '未着手'}
         nextAction={caseCompletion?.caseStatus === '完了' ? '案件完了' : customerOrder?.receivedStatus === '受領済み' ? '売上データ取込' : '顧客発注書受領'}
         owner="—"
@@ -134,14 +134,14 @@ export function FinalEstimateOrderPage() {
         </Space>
       </Card>
 
-      <DecisionPanel title="営業登録：最終反馈" value={finalFeedback} options={finalQuoteFeedbackOptions} onChange={setFinalFeedback}>
+      <DecisionPanel title="営業登録：最終フィードバック" value={finalFeedback} options={finalQuoteFeedbackOptions} onChange={setFinalFeedback}>
         <Space orientation="vertical" className="full-width">
           <Input.TextArea rows={3} placeholder="顧客コメント" />
           <Button
             type="primary"
             onClick={() => finalEstimate && caseId && platformClient.registerFinalFeedback({ finalEstimateId: finalEstimate.finalEstimateId, caseId, decision: finalFeedback }).then(setFinalEstimate).then(() => load()).then(() => message.success('顧客確認を登録しました'))}
           >
-            最終反馈を登録
+            最終フィードバックを登録
           </Button>
         </Space>
       </DecisionPanel>
@@ -166,7 +166,7 @@ export function FinalEstimateOrderPage() {
         ]} />
       </Card>
 
-      <Card className="qf-card" title="案件完结条件">
+      <Card className="qf-card" title="案件完結条件">
         {caseCompletion?.checks?.map((item) => (
           <Alert key={item.name} style={{ marginBottom: 10 }} type={item.passed ? 'success' : 'warning'} showIcon title={`${item.name}: ${item.status}`} description={item.detail} />
         ))}

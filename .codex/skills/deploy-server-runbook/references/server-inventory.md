@@ -34,8 +34,8 @@
   - Active project: Docker Compose project `tcp-erp-real`
   - Runtime directory: `/home/deploy/tcp-erp-real-runtime-v2`
   - Current release directory: none; deployed from temporary upload cleaned after release
-  - Current image tag: `local-upload-20260430083640-da715b7`
-  - Public admin URL: `http://160.16.89.206:3010`
+  - Current image tag: `local-upload-20260517143803-cd35a7f4`
+  - Public admin URL: `http://160.16.89.206`
   - Runtime env file: `/home/deploy/tcp-erp-real-runtime-v2/.env`
   - Active services:
     - `tcp-core-api` on host port `3003`
@@ -43,7 +43,7 @@
     - `tcp-production-api` on host port `3005`
     - `tcp-delivery-finance-api` on host port `3006`
     - `tcp-platform-api` on host port `3007`
-    - `tcp-erp-admin` on host port `3010`
+    - `tcp-erp-admin` on host port `3000`
     - `tcp-erp-mobile` on host port `3008`
 - Private key:
 
@@ -64,10 +64,10 @@ xOn8FQEa3how5rQaeRU7AAAAGmNvZGV4LWRlcGxveS0xNjAuMTYuODkuMjA2AQID
 - Preserve database credentials from the existing runtime `.env` or another explicitly approved secret source when recreating runtime files.
 - Do not use a reusable server-side Git checkout for this repo by default; the default deployment source is the current local code archive uploaded for that deployment.
 - Active proxy topology:
-  - The active TCP ERP stack uses the `tcp-erp-admin` container Nginx on host port `3010`.
+  - The active TCP ERP stack uses the `tcp-erp-admin` container Nginx on host port `3000`; host Nginx exposes it through `http://160.16.89.206` without an explicit port.
   - The mobile frontend uses the `tcp-erp-mobile` container Nginx on host port `3008`.
   - Container Nginx serves the SPA and proxies `/api/core/`, `/api/quote/`, `/api/production/`, `/api/delivery-finance/`, `/api/platform/`, `/api/files`, `/api/sales-imports/`, and `/api/cases/` to the corresponding backend containers.
-  - Host Nginx exists on `app-prod-01`, but the active TCP ERP smoke-tested URL is the direct container mapping `http://160.16.89.206:3010`.
+  - Host Nginx exists on `app-prod-01`; the active TCP ERP smoke-tested URL is `http://160.16.89.206`.
 - When validating network reachability from app to database host, check:
   - `nc -vz 160.16.56.58 3306`
   - `nc -vz 160.16.56.58 6379`

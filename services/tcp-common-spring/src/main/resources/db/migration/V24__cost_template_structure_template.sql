@@ -42,14 +42,14 @@ WHERE s.template_version_id = 1 AND s.sheet_role = 'cost_quantity'
 
 UPDATE quote_cost_grid_template_columns
 SET label = CASE column_key
-      WHEN 'B' THEN '部件'
+      WHEN 'B' THEN '部材'
       WHEN 'D' THEN '材料'
-      WHEN 'G' THEN '尺寸'
+      WHEN 'G' THEN '寸法'
       WHEN 'J' THEN '印刷色'
       WHEN 'Q' THEN '加工'
       WHEN 'R' THEN '加工方'
-      WHEN 'Y' THEN '部件交期'
-      WHEN 'AC' THEN '订购数量'
+      WHEN 'Y' THEN '部材納期'
+      WHEN 'AC' THEN '発注数量'
       WHEN 'AF' THEN '単価'
       WHEN 'AH' THEN '金額'
       WHEN 'AJ' THEN '備考'

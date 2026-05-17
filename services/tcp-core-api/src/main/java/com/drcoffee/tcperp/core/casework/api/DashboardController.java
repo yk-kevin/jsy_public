@@ -72,11 +72,11 @@ class DashboardController {
 
   private List<KpiDto> productionKpis(List<CaseRecord> cases) {
     return List.of(
-        productionKpi("下版/生产联络", "productionContact", cases),
-        productionKpi("生产中", "productionInProgress", cases),
+        productionKpi("下版・生産連絡", "productionContact", cases),
+        productionKpi("生産中", "productionInProgress", cases),
         productionKpi("生産完了", "productionCompleted", cases),
-        productionKpi("最终报价", "finalQuote", cases),
-        productionKpi("入账", "posted", cases));
+        productionKpi("最終見積", "finalQuote", cases),
+        productionKpi("計上済み", "posted", cases));
   }
 
   private KpiDto productionKpi(String title, String statusGroup, List<CaseRecord> cases) {
@@ -157,9 +157,9 @@ class DashboardController {
 
   private List<FlowStepDto> flowSteps() {
     return List.of(
-        new FlowStepDto("概算", "営業が顧客反馈を登记", "完了"),
+        new FlowStepDto("概算", "営業が顧客フィードバックを登録", "完了"),
         new FlowStepDto("校正", "制版・工場共有から受入まで", "進行中"),
-        new FlowStepDto("生产", "下版・生産連絡・入荷", "進行中"),
+        new FlowStepDto("生産", "下版・生産連絡・入荷", "進行中"),
         new FlowStepDto("売上", "発注書受領と売上取込", "未完了"));
   }
 
@@ -251,13 +251,13 @@ class DashboardController {
 
   private String flowStatusLabel(CaseRecord item) {
     return switch (stepIndex(item)) {
-      case 0 -> "报价中";
-      case 1 -> "打样中";
-      case 2 -> "下版/生产联络";
-      case 3 -> "生产中";
+      case 0 -> "見積中";
+      case 1 -> "校正中";
+      case 2 -> "下版・生産連絡";
+      case 3 -> "生産中";
       case 4 -> "生産完了";
-      case 5 -> "最终报价";
-      case 6 -> "入账";
+      case 5 -> "最終見積";
+      case 6 -> "計上済み";
       default -> item.statusLabel();
     };
   }

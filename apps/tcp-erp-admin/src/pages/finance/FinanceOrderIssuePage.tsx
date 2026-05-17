@@ -228,7 +228,7 @@ export function FinanceOrderIssuePage() {
             <Form.Item label="入金方式" name="paymentMethod">
               <Select disabled={posting?.postingStatus === 'IMPORTED'} options={[{ value: 'BANK_TRANSFER', label: '銀行振込' }, { value: 'CASH', label: '現金' }, { value: 'OTHER', label: 'その他' }]} />
             </Form.Item>
-            <Form.Item label="凭证 / 管理号" name="paymentReferenceNo"><Input disabled={posting?.postingStatus === 'IMPORTED'} /></Form.Item>
+            <Form.Item label="入金参照番号" name="paymentReferenceNo"><Input disabled={posting?.postingStatus === 'IMPORTED'} /></Form.Item>
           </div>
           <Form.Item label="備考" name="paymentRemark"><Input.TextArea rows={3} disabled={posting?.postingStatus === 'IMPORTED'} /></Form.Item>
           <Button icon={<CheckCircleOutlined />} type="primary" onClick={() => void confirmPayment()} loading={saving} disabled={!caseId || posting?.postingStatus === 'IMPORTED'}>
@@ -251,7 +251,7 @@ export function FinanceOrderIssuePage() {
           </div>
           <div className="three-column">
             <Form.Item label="得意先略称" name="customerNameShort"><Input disabled /></Form.Item>
-            <Form.Item label="交貨先" name="deliveryNameShort"><Input disabled /></Form.Item>
+            <Form.Item label="納品先" name="deliveryNameShort"><Input disabled /></Form.Item>
             <Form.Item label="納品先コード" name="deliveryCode"><Input disabled={locked} /></Form.Item>
           </div>
           <div className="three-column">

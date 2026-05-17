@@ -29,7 +29,7 @@ public class GlobalExceptionHandler {
         .body(
             ApiError.of(
                 "VALIDATION_FAILED",
-                "Request validation failed",
+                "入力内容を確認してください。",
                 details,
                 request.getRequestURI()));
   }

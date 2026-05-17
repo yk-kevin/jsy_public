@@ -175,7 +175,7 @@ function stickerCopiesHtml(input: {
   cartonCount: string;
 }) {
   const rows = [
-    ['标题', input.title],
+    ['タイトル', input.title],
     ['商品名', input.productName],
     ['種別', input.styleName],
     ['JAN', input.janCode],
@@ -1147,7 +1147,6 @@ export function ProductionInstructionPage() {
     const summary = version?.changeSummary ?? '';
     return (
       summary.includes('下版・生産連絡') ||
-      summary.includes('下版/生産連絡') ||
       summary.includes('納品数量')
     );
   }
@@ -1331,13 +1330,13 @@ export function ProductionInstructionPage() {
             <Form.Item label="ケース番号">
               <Input value={packageData.caseNo} disabled />
             </Form.Item>
-            <Form.Item label="顧客注文書番号" name="customerOrderNo" rules={[{ required: true, message: '入力してください顧客注文書番号' }]}>
+            <Form.Item label="顧客注文書番号" name="customerOrderNo" rules={[{ required: true, message: '顧客注文書番号を入力してください' }]}>
               <Input placeholder="顧客発注書 / 発注書番号" />
             </Form.Item>
             <Form.Item label="営業">
               <Input value={salesOwner} disabled />
             </Form.Item>
-            <Form.Item label="制造" name="manufacturingOwner">
+            <Form.Item label="製造担当" name="manufacturingOwner">
               <Select allowClear options={manufacturingOwnerOptions} placeholder="工場 / 製造担当" />
             </Form.Item>
             <Form.Item label="記入日" name="contactFilledDate">
@@ -1449,12 +1448,12 @@ export function ProductionInstructionPage() {
         <Space wrap>
           <Button type="primary" htmlType="submit" disabled={readonly}>保存梱包仕様</Button>
           <Upload showUploadList={false} disabled={readonly} beforeUpload={(file) => uploadProductionFile(file, 'packing_diagram')}>
-            <Button icon={<InboxOutlined />} disabled={readonly}>アップロード / 替换包装示意图</Button>
+            <Button icon={<InboxOutlined />} disabled={readonly}>包装図をアップロード / 差し替え</Button>
           </Upload>
         </Space>
       </Form>
       <div style={{ marginTop: 16 }}>
-        <FilePreviewGallery files={packingDiagramFiles} emptyText="包装示意图はまだアップロードされていません" />
+        <FilePreviewGallery files={packingDiagramFiles} emptyText="包装図はまだアップロードされていません" />
       </div>
     </Card>
   );
@@ -1585,7 +1584,7 @@ export function ProductionInstructionPage() {
         {addressRows.filter((address) => address.addressType === 'MASS_PRODUCTION').length === 0 ? <Empty description="量産納品住所はまだありません" /> : (
           <Space direction="vertical" size={16} style={{ width: '100%' }}>
             {addressRows.map((address, index) => ({ address, index })).filter((item) => item.address.addressType === 'MASS_PRODUCTION').map(({ address, index }) => {
-              const title = '量産部分：顧客的納品住所';
+              const title = '量産部分：顧客納品住所';
               const productionFiles = address.addressId > 0 ? addressNoteFiles[address.addressId] ?? [] : [];
               const filesForAddress = dedupeBusinessFiles([
                 ...customerAddressFilesForProductionAddress(address, customerAddresses),
@@ -1603,7 +1602,7 @@ export function ProductionInstructionPage() {
                       />
                     </label>
                     <label>
-                      <span>納品开始日</span>
+                      <span>納品開始日</span>
                       <Input
                         type="date"
                         disabled={readonly}
@@ -1837,7 +1836,7 @@ export function ProductionInstructionPage() {
                   key={row.skuItemId}
                   className="qf-card"
                   size="small"
-                  title={draft.styleName || row.patternName || row.productName || row.skuCode || '未命名スタイル'}
+                  title={draft.styleName || row.patternName || row.productName || row.skuCode || '未設定スタイル'}
                   extra={(
                     <Space>
                       <Button size="small" icon={<PrinterOutlined />} onClick={() => printSticker(row)}>印刷</Button>
@@ -1848,7 +1847,7 @@ export function ProductionInstructionPage() {
                   <Space direction="vertical" size={12} style={{ width: '100%' }}>
                     <div className="production-contact-form-grid">
                       <label>
-                        <span>标题</span>
+                        <span>タイトル</span>
                         <Input value={draft.title} onChange={(event) => updateStickerDraft(row, { title: event.target.value })} />
                       </label>
                       <label>
@@ -1870,7 +1869,7 @@ export function ProductionInstructionPage() {
                     </div>
                     <div className="sticker-preview-sheet">
                       <div className="sticker-preview-label">
-                        <div className="sticker-preview-cell sticker-preview-head">标题</div>
+                        <div className="sticker-preview-cell sticker-preview-head">タイトル</div>
                         <div className="sticker-preview-cell">{draft.title}</div>
                         <div className="sticker-preview-cell sticker-preview-head">商品名</div>
                         <div className="sticker-preview-cell">{draft.productName}</div>
@@ -1931,7 +1930,7 @@ export function ProductionInstructionPage() {
               <Input value={draft.senderPostalAddress} onChange={(event) => updateDeliveryNoteDraft({ senderPostalAddress: event.target.value })} />
             </label>
             <label>
-              <span>発送元楼层</span>
+              <span>発送元フロア</span>
               <Input value={draft.senderBuilding} onChange={(event) => updateDeliveryNoteDraft({ senderBuilding: event.target.value })} />
             </label>
             <label>
@@ -1939,7 +1938,7 @@ export function ProductionInstructionPage() {
               <Input value={draft.senderTelFax} onChange={(event) => updateDeliveryNoteDraft({ senderTelFax: event.target.value })} />
             </label>
             <label className="production-contact-wide-field">
-              <span>正文</span>
+              <span>本文</span>
               <Input.TextArea rows={2} value={draft.message} onChange={(event) => updateDeliveryNoteDraft({ message: event.target.value })} />
             </label>
           </div>

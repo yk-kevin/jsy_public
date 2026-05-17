@@ -16,6 +16,6 @@ public class ApiExceptionHandler {
 
   @ExceptionHandler(MethodArgumentNotValidException.class)
   ResponseEntity<Map<String, String>> validation(MethodArgumentNotValidException caught) {
-    return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("message", "Validation failed"));
+    return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("message", "入力内容を確認してください。"));
   }
 }

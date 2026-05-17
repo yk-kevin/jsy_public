@@ -69,7 +69,7 @@ public class QuoteService {
     CostCalculation calculation = repository.getCostCalculation(request.costCalculationId());
     if (calculation.grossMarginRate().compareTo(LOW_MARGIN_THRESHOLD) < 0
         && !Boolean.TRUE.equals(request.approvedLowMargin())) {
-      throw new IllegalArgumentException("Low margin quote requires supervisor approval");
+      throw new IllegalArgumentException("低粗利の見積には上長承認が必要です。");
     }
     String token = UUID.randomUUID().toString().replace("-", "");
     QuoteDocument document =

@@ -149,7 +149,7 @@ public class CaseService {
     List<CaseStatus> targets = ALLOWED_TRANSITIONS.getOrDefault(current.status(), List.of());
     if (!targets.contains(request.targetStatus())) {
       throw new IllegalArgumentException(
-          "Cannot transition case "
+          "案件ステータスを遷移できません。caseId="
               + caseId
               + " from "
               + current.status()
@@ -177,7 +177,7 @@ public class CaseService {
     if (current.status() != CaseStatus.INQUIRY_DRAFT
         && current.status() != CaseStatus.WAITING_SPEC_INPUT
         && current.status() != CaseStatus.WAITING_ESTIMATE) {
-      throw new IllegalArgumentException("Only draft or early estimate cases can be updated");
+      throw new IllegalArgumentException("下書きまたは概算前の案件のみ更新できます。");
     }
     CaseRecord updated = repository.update(caseId, request, user);
     repository.appendHistory(
@@ -187,7 +187,7 @@ public class CaseService {
             user == null ? request.salesUserId() : user.userId(),
             current.status(),
             updated.status(),
-            "case updated",
+            "案件情報を更新",
             "case",
             String.valueOf(caseId),
             request.remark(),
@@ -205,17 +205,17 @@ public class CaseService {
             user == null ? updated.salesUserId() : user.userId(),
             current.status(),
             updated.status(),
-            "actual quantity updated",
+            "実データ数量を更新",
             "case",
             String.valueOf(caseId),
-            actualQuantity == null ? "真实数量 cleared" : "真实数量: " + actualQuantity,
+            actualQuantity == null ? "実データ数量をクリア" : "実データ数量: " + actualQuantity,
             Instant.now()));
     return updated;
   }
 
   public CaseRecord syncProductionCostInputs(long caseId, Integer deliveryQuantity, Integer styleCount, CurrentUser user) {
     if (deliveryQuantity == null || deliveryQuantity <= 0) {
-      throw new IllegalArgumentException("Delivery quantity is required");
+      throw new IllegalArgumentException("納品数量を入力してください。");
     }
     CaseRecord current = repository.get(caseId);
     CaseRecord updated = repository.syncProductionCostInputs(caseId, deliveryQuantity, styleCount);
@@ -226,7 +226,7 @@ public class CaseService {
             user == null ? updated.salesUserId() : user.userId(),
             current.status(),
             updated.status(),
-            "production cost inputs synced",
+            "生産用数量を原価計算へ同期",
             "case",
             String.valueOf(caseId),
             styleCount == null
@@ -245,10 +245,10 @@ public class CaseService {
             user == null ? copied.salesUserId() : user.userId(),
             null,
             copied.status(),
-            "case copied",
+            "案件コピー",
             "case",
             String.valueOf(caseId),
-            "Copied from " + caseId,
+            "コピー元案件: " + caseId,
             Instant.now()));
     return copied;
   }

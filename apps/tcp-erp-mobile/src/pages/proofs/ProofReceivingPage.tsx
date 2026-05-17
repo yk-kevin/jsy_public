@@ -74,7 +74,7 @@ export function ProofReceivingPage() {
         ]} />
       </Card>
 
-      <Card className="qf-card" title="校正品受入登记">
+      <Card className="qf-card" title="校正品受入登録">
         <Form layout="vertical">
           <Form.Item label="校正品受入日"><DatePicker style={{ width: '100%' }} /></Form.Item>
           <Form.Item label="受入数量"><InputNumber min={0} style={{ width: '100%' }} defaultValue={receiving?.receivedQuantity} /></Form.Item>

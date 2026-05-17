@@ -1,3 +1,3 @@
 # @tcp/shared
 
-前后端共享的领域常量、状态枚举和轻量类型定义。
+Shared domain constants, status enums, and lightweight type definitions.

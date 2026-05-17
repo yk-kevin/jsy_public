@@ -151,7 +151,7 @@ class QuoteWorkflowController {
       CurrentUser user) {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     if (quoteVersionCaseId(quoteVersionId) != caseId) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quote version belongs to another case");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "見積バージョンが対象案件に紐づいていません。");
     }
     QuoteVersionDto version = versionById(quoteVersionId);
     List<QuoteDocumentDto> documents =
@@ -172,7 +172,7 @@ class QuoteWorkflowController {
                   ? versionById(input.sourceVersionId())
                   : currentVersion(caseId);
           if (quoteVersionCaseId(source.quoteVersionId()) != caseId) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Source quote version belongs to another case");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "コピー元の見積バージョンが対象案件に紐づいていません。");
           }
           int nextNo = versions(caseId).size() + 1;
           String versionNo =
@@ -221,7 +221,7 @@ class QuoteWorkflowController {
       @PathVariable("caseId") long caseId, @PathVariable("quoteVersionId") long quoteVersionId, CurrentUser user) {
     requireRole(user, "ADMIN", "SALES_MANAGER");
     if (quoteVersionCaseId(quoteVersionId) != caseId) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quote version belongs to another case");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "見積バージョンが対象案件に紐づいていません。");
     }
     jdbcTemplate.update(
         """
@@ -240,7 +240,7 @@ class QuoteWorkflowController {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     List<Integer> quantities = normalizeQuantities(input == null ? null : input.quantities());
     if (quantities.isEmpty()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quantity candidates are required");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "数量候補を入力してください。");
     }
     QuoteVersionDto current = currentVersion(caseId);
     jdbcTemplate.update(
@@ -268,7 +268,7 @@ class QuoteWorkflowController {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     Long workbookId = gridWorkbookIdByVersion(caseId, versionId);
     if (workbookId == null) {
-      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Grid workbook not found");
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "原価計算ブックが見つかりません。");
     }
     return gridWorkbook(workbookId);
   }
@@ -283,7 +283,7 @@ class QuoteWorkflowController {
     return transactionTemplate.execute(
         status -> {
           if (gridWorkbookIdByVersion(caseId, versionId) != null) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Grid workbook already exists for this quote version");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "この見積版には既に原価計算ブックがあります。");
           }
           Long sourceWorkbookId = input == null || input.templateVersionId() == null
               ? inheritedGridWorkbookId(caseId, versionId)
@@ -313,7 +313,7 @@ class QuoteWorkflowController {
       @PathVariable("workbookId") long workbookId, @RequestBody UpdateGridCellsInput input, CurrentUser user) {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     if (gridWorkbook(workbookId).readonly()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "History quote round is read only");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "過去の見積ラウンドは参照専用です。");
     }
     if (input != null && input.cells() != null) {
       for (GridCellUpdateInput cell : input.cells()) {
@@ -332,7 +332,7 @@ class QuoteWorkflowController {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     GridWorkbookHeader workbook = gridWorkbookHeader(workbookId);
     if (workbook.readonly()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "History quote round is read only");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "過去の見積ラウンドは参照専用です。");
     }
     long templateVersionId = input == null || input.templateVersionId() == null ? workbook.templateVersionId() : input.templateVersionId();
     requireGridTemplateReadable(gridTemplateById(templateVersionId), user);
@@ -368,11 +368,11 @@ class QuoteWorkflowController {
         status -> {
           GridWorkbookHeader workbook = gridWorkbookHeader(workbookId);
           if (workbook.readonly()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "History quote round is read only");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "過去の見積ラウンドは参照専用です。");
           }
           Long sourceWorkbookId = inheritedGridWorkbookId(workbook.caseId(), workbook.quoteVersionId());
           if (sourceWorkbookId == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Inherited grid workbook not found");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "引き継ぎ元の原価計算ブックが見つかりません。");
           }
           GridWorkbookHeader sourceWorkbook = gridWorkbookHeader(sourceWorkbookId);
           if (sourceWorkbook.templateVersionId() == workbook.templateVersionId()) {
@@ -390,7 +390,7 @@ class QuoteWorkflowController {
       @PathVariable("workbookId") long workbookId, @RequestBody GridWorkbookRowMutationInput input, CurrentUser user) {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     if (gridWorkbook(workbookId).readonly()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "History quote round is read only");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "過去の見積ラウンドは参照専用です。");
     }
     addStyleDetailWorkbookRow(workbookId, input);
     recalculateGridWorkbook(workbookId);
@@ -402,7 +402,7 @@ class QuoteWorkflowController {
       @PathVariable("workbookId") long workbookId, @RequestBody GridWorkbookRowMutationInput input, CurrentUser user) {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     if (gridWorkbook(workbookId).readonly()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "History quote round is read only");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "過去の見積ラウンドは参照専用です。");
     }
     deleteStyleDetailWorkbookRow(workbookId, input);
     recalculateGridWorkbook(workbookId);
@@ -415,16 +415,16 @@ class QuoteWorkflowController {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     GridWorkbookHeader workbook = gridWorkbookHeader(workbookId);
     if (workbook.readonly()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "History quote round is read only");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "過去の見積ラウンドは参照専用です。");
     }
     int quantity = input == null || input.quantity() == null ? 0 : input.quantity();
     if (quantity <= 0) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quantity must be positive");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "数量は1以上で入力してください。");
     }
     return transactionTemplate.execute(
         status -> {
           if (gridQuantitySheetId(workbookId, quantity) != null) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Quantity sheet already exists");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "この数量シートは既に存在します。");
           }
           jdbcTemplate.update(
               """
@@ -455,17 +455,17 @@ class QuoteWorkflowController {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     GridWorkbookHeader workbook = gridWorkbookHeader(workbookId);
     if (workbook.readonly()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "History quote round is read only");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "過去の見積ラウンドは参照専用です。");
     }
     return transactionTemplate.execute(
         status -> {
           List<Integer> quantities = gridWorkbookQuantities(workbook.caseId(), workbook.quoteVersionId());
           if (quantities.size() <= 1) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "At least one quantity candidate is required");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "数量候補を1件以上入力してください。");
           }
           Long sheetId = gridQuantitySheetId(workbookId, quantity);
           if (sheetId == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Quantity sheet not found");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "数量シートが見つかりません。");
           }
           deleteWorkbookSheet(sheetId);
           jdbcTemplate.update(
@@ -492,7 +492,7 @@ class QuoteWorkflowController {
     requireRole(user, "ADMIN", "SALES_MANAGER");
     GridTemplateDto template = gridTemplateById(templateVersionId);
     if (!"DRAFT".equals(template.status())) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only draft templates can be published");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "公開できるのは草稿テンプレートのみです。");
     }
     jdbcTemplate.update(
         """
@@ -518,7 +518,7 @@ class QuoteWorkflowController {
         gridWorkbook(workbookId).sheets().stream()
             .filter(sheet -> "cost_quantity".equals(sheet.sheetRole()) && sheetName.equals(sheet.sheetName()))
             .findFirst()
-            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Quantity sheet not found"));
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "数量シートが見つかりません。"));
     int quantity = gridQuantityFromSheet(selectedSheet);
     BigDecimal totalAmount = yenAmount(gridDetailAmountTotal(selectedSheet));
     BigDecimal unitPrice =
@@ -566,7 +566,7 @@ class QuoteWorkflowController {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     Long workbookId = costWorkbookIdByCase(caseId);
     if (workbookId == null) {
-      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Cost workbook not found");
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "原価計算ブックが見つかりません。");
     }
     return costWorkbook(workbookId, user);
   }
@@ -649,7 +649,7 @@ class QuoteWorkflowController {
             (rs, rowNum) -> rs.getLong("cost_sheet_id"),
             workbookId);
     if (sheetIds.isEmpty()) {
-      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Cost workbook not found");
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "原価計算ブックが見つかりません。");
     }
     for (Long sheetId : sheetIds) {
       recalculateSheet(sheetId);
@@ -860,7 +860,7 @@ class QuoteWorkflowController {
       CurrentUser user) {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     if (quoteVersionCaseId(quoteVersionId) != caseId) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quote version belongs to another case");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "見積バージョンが対象案件に紐づいていません。");
     }
     List<QuoteDocumentDraftDto> drafts = quoteDraftsByCase(caseId, quoteVersionId);
     if (!drafts.isEmpty()) {
@@ -1007,7 +1007,7 @@ class QuoteWorkflowController {
            production_route, shipping_scheduled_date, status, remark)
         select c.case_id, coalesce(c.actual_quantity, c.expected_quantity, 0),
                0, 0, 0, 0,
-               '正式生产', c.expected_delivery_date, '最終見積待ち',
+               '正式生産', c.expected_delivery_date, '最終見積待ち',
                '仕入取込完了後に最終見積ワークベンチを作成'
         from core_cases c
         where c.case_id = ?
@@ -1043,7 +1043,7 @@ class QuoteWorkflowController {
                   ? input.quoteVersionId()
                   : currentVersion(caseId).quoteVersionId();
           if (quoteVersionCaseId(quoteVersionId) != caseId) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quote version belongs to another case");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "見積バージョンが対象案件に紐づいていません。");
           }
           FinalEstimateSource source = finalEstimateSource(caseId, quoteVersionId);
           upsertFinalEstimate(caseId, source, input == null ? null : input.remark());
@@ -1123,10 +1123,7 @@ class QuoteWorkflowController {
             quoteVersionId);
     return summary != null
         && (summary.contains("下版・生産連絡")
-            || summary.contains("下版/生产联络")
-            || summary.contains("下版/生産連絡")
-            || summary.contains("納品数量")
-            || summary.contains("交货数量"));
+            || summary.contains("納品数量"));
   }
 
   private boolean hasCurrentProductionPackage(long caseId) {
@@ -1181,7 +1178,7 @@ class QuoteWorkflowController {
           insert into quote_final_estimates
             (case_id, final_quantity, unit_price, subtotal_amount, tax_amount, total_amount,
              production_route, shipping_scheduled_date, status, remark)
-          select case_id, ?, ?, ?, ?, ?, '正式生产', expected_delivery_date, '注文書発行済み', ?
+          select case_id, ?, ?, ?, ?, ?, '正式生産', expected_delivery_date, '注文書発行済み', ?
           from core_cases
           where case_id = ?
           """,
@@ -1190,7 +1187,7 @@ class QuoteWorkflowController {
           source.subtotalAmount(),
           source.taxAmount(),
           source.totalAmount(),
-          defaultString(remark, "下版/生产联络から作成した最終見積・注文書発行"),
+          defaultString(remark, "下版・生産連絡から作成した最終見積・注文書発行"),
           caseId);
       return;
     }
@@ -1202,7 +1199,7 @@ class QuoteWorkflowController {
             subtotal_amount = ?,
             tax_amount = ?,
             total_amount = ?,
-            production_route = coalesce(production_route, '正式生产'),
+            production_route = coalesce(production_route, '正式生産'),
             status = '注文書発行済み',
             remark = ?,
             updated_at = current_timestamp
@@ -1213,7 +1210,7 @@ class QuoteWorkflowController {
         source.subtotalAmount(),
         source.taxAmount(),
         source.totalAmount(),
-        defaultString(remark, "下版/生产联络から作成した最終見積・注文書発行"),
+        defaultString(remark, "下版・生産連絡から作成した最終見積・注文書発行"),
         ids.getFirst());
   }
 
@@ -1313,7 +1310,7 @@ class QuoteWorkflowController {
           statement.setObject(7, brief.styleCount());
           statement.setObject(8, brief.expectedDeliveryDate() == null ? null : parseDate(brief.expectedDeliveryDate()));
           statement.setString(9, plannedQuantity == null ? null : plannedQuantity + " 個");
-          statement.setString(10, firstText(comment, "客户样品确认后自动创建"));
+          statement.setString(10, firstText(comment, "顧客サンプル確認後に自動作成"));
           return statement;
         },
         proofKey);
@@ -1418,7 +1415,7 @@ class QuoteWorkflowController {
         jdbcTemplate.queryForObject(
             "select case_id from quote_versions where quote_version_id = ?", Long.class, quoteVersionId);
     if (caseId == null) {
-      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Quote version not found");
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "見積版が見つかりません。");
     }
     return caseId;
   }
@@ -1535,7 +1532,7 @@ class QuoteWorkflowController {
       }
     }
     if (result.isEmpty()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "At least one quantity candidate is required");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "数量候補を1件以上入力してください。");
     }
     return new ArrayList<>(result);
   }
@@ -1847,7 +1844,7 @@ class QuoteWorkflowController {
             this::quoteDraft,
             quoteDraftId);
     if (drafts.isEmpty()) {
-      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Quote draft not found");
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "御見積書の下書きが見つかりません。");
     }
     return drafts.getFirst();
   }
@@ -2205,13 +2202,13 @@ class QuoteWorkflowController {
 
   private String gridAmountColumnKey(GridSheetDto sheet) {
     return sheet.columns().stream()
-        .filter(column -> "金額".equals(column.label()) || "金额".equals(column.label()))
+        .filter(column -> "金額".equals(column.label()))
         .map(GridColumnDto::columnKey)
         .findFirst()
         .orElseGet(
             () ->
                 sheet.columns().stream()
-                    .filter(column -> column.label() != null && (column.label().contains("金額") || column.label().contains("金额")))
+                    .filter(column -> column.label() != null && column.label().contains("金額"))
                     .map(GridColumnDto::columnKey)
                     .findFirst()
                     .orElseGet(
@@ -2226,7 +2223,7 @@ class QuoteWorkflowController {
   private int gridQuantityFromSheet(GridSheetDto sheet) {
     Integer quantity = parsePositiveInteger(sheet.sheetName());
     if (quantity == null || quantity <= 0) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quantity sheet name must be a positive number");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "数量シート名は1以上の数値にしてください。");
     }
     return quantity;
   }
@@ -2319,7 +2316,7 @@ class QuoteWorkflowController {
     long quoteVersionId =
         draft != null && draft.quoteVersionId() != null ? draft.quoteVersionId() : currentVersion(caseId).quoteVersionId();
     if (quoteVersionCaseId(quoteVersionId) != caseId) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quote draft version belongs to another case");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "見積下書きバージョンが対象案件に紐づいていません。");
     }
     QuoteRecipientDto recipient = draft == null || draft.recipient() == null ? new QuoteRecipientDto(null, null, null) : draft.recipient();
     List<Long> existing =
@@ -2506,7 +2503,7 @@ class QuoteWorkflowController {
     }
     List<Integer> quantities = costWorkbookQuantities(caseId);
     if (quantities.isEmpty()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quantity candidates are required before applying a cost template");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "原価計算テンプレートを反映する前に数量候補を入力してください。");
     }
     long resolvedTemplateId = templateId == null ? defaultCostTemplateId() : templateId;
     KeyHolder keyHolder = new GeneratedKeyHolder();
@@ -2889,7 +2886,7 @@ class QuoteWorkflowController {
     if (publicPublished || owner || hasRole(user, "ADMIN", "SALES_MANAGER")) {
       return;
     }
-    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Grid template is private");
+    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "この原価計算テンプレートは非公開です。");
   }
 
   private void requireGridTemplateEditable(GridTemplateDto template, CurrentUser user) {
@@ -2898,7 +2895,7 @@ class QuoteWorkflowController {
     if (owner || hasRole(user, "ADMIN", "SALES_MANAGER")) {
       return;
     }
-    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Grid template is private");
+    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "この原価計算テンプレートは非公開です。");
   }
 
   private GridTemplateDetailDto gridTemplateDetail(GridTemplateDto template) {
@@ -3172,7 +3169,7 @@ class QuoteWorkflowController {
     Long templateSheetId = resolveTemplateSheetId(templateVersionId, sheet);
     if (templateSheetId == null) {
       if (!hasFullStructureUpdate) {
-        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Template sheet updates require rows, columns, and cells");
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "テンプレートシート更新には行・列・セルが必要です。");
       }
       templateSheetId = createGridTemplateSheet(templateVersionId, sheet);
     }
@@ -3214,7 +3211,7 @@ class QuoteWorkflowController {
 
   private long createGridTemplateSheet(long templateVersionId, GridTemplateSheetUpdateInput sheet) {
     if (sheet.sheetName() == null || sheet.sheetName().isBlank() || sheet.sheetRole() == null || sheet.sheetRole().isBlank()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Template sheet name and role are required");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "テンプレートシート名と役割を入力してください。");
     }
     Integer nextSortOrder =
         jdbcTemplate.queryForObject(
@@ -3649,7 +3646,7 @@ class QuoteWorkflowController {
       long caseId, long quoteVersionId, long templateVersionId, boolean readonly, CurrentUser user) {
     List<Integer> quantities = gridWorkbookQuantities(caseId, quoteVersionId);
     if (quantities.isEmpty()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quantity candidates are required before applying a grid template");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "グリッドテンプレートを反映する前に数量候補を入力してください。");
     }
     KeyHolder keyHolder = new GeneratedKeyHolder();
     jdbcTemplate.update(
@@ -3731,7 +3728,7 @@ class QuoteWorkflowController {
             """,
             templateVersionId);
     if (sheets.isEmpty()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selected template has no quantity sheet");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "選択したテンプレートに数量シートがありません。");
     }
     return sheets.getFirst();
   }
@@ -3951,9 +3948,9 @@ class QuoteWorkflowController {
       if (!"cost_quantity".equals(sheet.sheetRole())) {
         continue;
       }
-      String partColumn = gridColumnKey(sheet.columns(), "partName", "部件", "部材", "B");
-      String orderQuantityColumn = gridColumnKey(sheet.columns(), "orderQtyFormula", "订购数量", "発注数量", "AC");
-      String deliveryColumn = gridColumnKey(sheet.columns(), null, "部件交期", "交期", "Y");
+      String partColumn = gridColumnKey(sheet.columns(), "partName", "部材", "部材", "B");
+      String orderQuantityColumn = gridColumnKey(sheet.columns(), "orderQtyFormula", "発注数量", "発注数量", "AC");
+      String deliveryColumn = gridColumnKey(sheet.columns(), null, "部材納期", "交期", "Y");
       if (partColumn == null || (orderQuantityColumn == null && deliveryColumn == null)) {
         continue;
       }
@@ -3999,9 +3996,9 @@ class QuoteWorkflowController {
       if (sheetValues == null || sheetValues.isEmpty()) {
         continue;
       }
-      String partColumn = gridColumnKey(sheet.columns(), "partName", "部件", "部材", "B");
-      String orderQuantityColumn = gridColumnKey(sheet.columns(), "orderQtyFormula", "订购数量", "発注数量", "AC");
-      String deliveryColumn = gridColumnKey(sheet.columns(), null, "部件交期", "交期", "Y");
+      String partColumn = gridColumnKey(sheet.columns(), "partName", "部材", "部材", "B");
+      String orderQuantityColumn = gridColumnKey(sheet.columns(), "orderQtyFormula", "発注数量", "発注数量", "AC");
+      String deliveryColumn = gridColumnKey(sheet.columns(), null, "部材納期", "交期", "Y");
       if (partColumn == null) {
         continue;
       }
@@ -4213,7 +4210,7 @@ class QuoteWorkflowController {
   private void deleteStyleDetailWorkbookRow(long workbookId, GridWorkbookRowMutationInput input) {
     long workbookSheetId = styleDetailWorkbookSheetId(workbookId, input);
     if (input.rowKey() == null || input.rowKey().isBlank()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Row key is required");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "行キーを入力してください。");
     }
     jdbcTemplate.update(
         "delete from quote_cost_grid_workbook_cells where workbook_sheet_id = ? and row_key = ?",
@@ -4227,7 +4224,7 @@ class QuoteWorkflowController {
 
   private long styleDetailWorkbookSheetId(long workbookId, GridWorkbookRowMutationInput input) {
     if (input == null || input.sheetName() == null || input.sheetName().isBlank()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Sheet name is required");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "シート名を入力してください。");
     }
     List<Map<String, Object>> rows =
         jdbcTemplate.queryForList(
@@ -4239,11 +4236,11 @@ class QuoteWorkflowController {
             workbookId,
             input.sheetName());
     if (rows.isEmpty()) {
-      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Grid sheet not found");
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "原価計算シートが見つかりません。");
     }
     Map<String, Object> row = rows.get(0);
     if (!"style_detail_template".equals(String.valueOf(row.get("sheet_role")))) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only style detail sheets support row mutations");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "行を追加・削除できるのは柄別内訳シートのみです。");
     }
     return ((Number) row.get("workbook_sheet_id")).longValue();
   }
@@ -4385,7 +4382,7 @@ class QuoteWorkflowController {
   private long copyGridWorkbookToTemplate(long workbookId, SaveGridTemplateInput input, CurrentUser user) {
     GridWorkbookHeader workbook = gridWorkbookHeader(workbookId);
     if (workbook.readonly()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "History quote round is read only");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "過去の見積ラウンドは参照専用です。");
     }
     String name =
         defaultString(input == null ? null : input.templateName(), "原価計算テンプレート " + workbookId);
@@ -4513,7 +4510,7 @@ class QuoteWorkflowController {
             (rs, rowNum) -> rs.getString("sheet_name"),
             workbookId);
     if (names.isEmpty()) {
-      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Quantity sheet not found");
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "数量シートが見つかりません。");
     }
     return names.getFirst();
   }
@@ -4538,7 +4535,7 @@ class QuoteWorkflowController {
             (rs, rowNum) -> rs.getLong("cost_sheet_id"),
             workbookId);
     if (ids.isEmpty()) {
-      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Cost sheet not found");
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "原価シートが見つかりません。");
     }
     return ids.getFirst();
   }
@@ -4558,7 +4555,7 @@ class QuoteWorkflowController {
       case "orderQuantity" -> "order_quantity";
       case "unitCost" -> "unit_cost";
       case "note" -> "note";
-      default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported cost row field");
+      default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "この原価行項目は更新できません。");
     };
   }
 
@@ -4857,7 +4854,7 @@ class QuoteWorkflowController {
     if (hasRole(user, roles)) {
       return;
     }
-    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Forbidden");
+    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "この操作を行う権限がありません。");
   }
 
   private boolean hasRole(CurrentUser user, String... roles) {

@@ -90,11 +90,11 @@ class DeliveryFinanceWorkflowController {
       CurrentUser user) {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     if (input.purchaseOrderFileId() == null && !Boolean.TRUE.equals(input.purchaseOrderUploaded())) {
-      throw business(HttpStatus.BAD_REQUEST, "PURCHASE_ORDER_FILE_REQUIRED", "Purchase order file is required");
+      throw business(HttpStatus.BAD_REQUEST, "PURCHASE_ORDER_FILE_REQUIRED", "発注書ファイルを入力してください。");
     }
     if (!Boolean.TRUE.equals(input.quantityMatched()) || !Boolean.TRUE.equals(input.amountMatched())) {
       if (input.differenceNote() == null || input.differenceNote().isBlank()) {
-        throw business(HttpStatus.BAD_REQUEST, "PURCHASE_ORDER_DIFFERENCE_NOTE_REQUIRED", "Difference note is required");
+        throw business(HttpStatus.BAD_REQUEST, "PURCHASE_ORDER_DIFFERENCE_NOTE_REQUIRED", "差額理由を入力してください。");
       }
     }
     if (exists("select count(*) from delivery_purchase_order_confirmations where case_id = ?", caseId)) {
@@ -150,7 +150,7 @@ class DeliveryFinanceWorkflowController {
       throw business(
           HttpStatus.CONFLICT,
           "PURCHASE_ORDER_FINAL_CONFIRM_REQUIRED",
-          "Purchase order final confirmation is required");
+          "仕入発注書の最終確認を入力してください。");
     }
     jdbcTemplate.update(
         """
@@ -193,7 +193,7 @@ class DeliveryFinanceWorkflowController {
       @PathVariable("caseId") long caseId, @RequestBody CustomerOrderInput input, CurrentUser user) {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     if (input.fileId() == null) {
-      throw business(HttpStatus.BAD_REQUEST, "CUSTOMER_ORDER_FILE_REQUIRED", "Customer order file is required");
+      throw business(HttpStatus.BAD_REQUEST, "CUSTOMER_ORDER_FILE_REQUIRED", "顧客発注書ファイルを入力してください。");
     }
     jdbcTemplate.update(
         """
@@ -242,7 +242,7 @@ class DeliveryFinanceWorkflowController {
     if (!exists(
         "select count(*) from business_files where case_id = ? and biz_type = 'sales_import' and file_type = 'sales_excel'",
         caseId)) {
-      throw business(HttpStatus.CONFLICT, "SALES_IMPORT_EXPORT_REQUIRED", "Sales import export file is required");
+      throw business(HttpStatus.CONFLICT, "SALES_IMPORT_EXPORT_REQUIRED", "売上取込ファイルを作成してから実行してください。");
     }
     jdbcTemplate.update(
         """
@@ -459,7 +459,7 @@ class DeliveryFinanceWorkflowController {
         return;
       }
     }
-    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Forbidden");
+    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "この操作を行う権限がありません。");
   }
 
   private void updateProductionInstructionStatus(long caseId, String toStatus, String action, CurrentUser user) {

@@ -49,8 +49,8 @@
         "active_compose_project": "tcp-erp-real",
         "active_runtime_dir": "/home/deploy/tcp-erp-real-runtime-v2",
         "current_release_dir": null,
-        "current_image_tag": "local-upload-20260430083640-da715b7",
-        "public_admin_url": "http://160.16.89.206:3010",
+        "current_image_tag": "local-upload-20260517143803-cd35a7f4",
+        "public_admin_url": "http://160.16.89.206",
         "public_mobile_url": "http://160.16.89.206:3008",
         "expected_services": [
           "tcp-core-api",
@@ -65,7 +65,7 @@
       },
       "reverse_proxy": {
         "type": "container-nginx",
-        "public_port": 3010,
+        "public_port": 3000,
         "mobile_public_port": 3008,
         "upstreams": [
           {

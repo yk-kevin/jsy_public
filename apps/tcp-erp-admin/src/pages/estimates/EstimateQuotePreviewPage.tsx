@@ -71,7 +71,7 @@ function parseQuantityList(value: string) {
   return Array.from(
     new Set(
       value
-        .split(/[,\s/、，]+/)
+        .split(/[,\s/、]+/)
         .map((item) => Number(item.replaceAll(',', '')))
         .filter((quantity) => Number.isFinite(quantity) && quantity > 0)
       )
@@ -82,7 +82,6 @@ function isProductionSyncedQuoteVersion(version?: QuoteVersion) {
   const summary = version?.changeSummary ?? '';
   return (
     summary.includes('下版・生産連絡') ||
-    summary.includes('下版/生産連絡') ||
     summary.includes('納品数量')
   );
 }
@@ -378,7 +377,7 @@ export function EstimateQuotePreviewPage() {
       return;
     }
     Modal.confirm({
-      title: '現在の手修正が上書きされます。続行しますか？',
+      title: '現在の手修正が上書きされます。続行しますか?',
       okText: '続行',
       cancelText: 'キャンセル',
       onOk: () => {
@@ -597,7 +596,7 @@ export function EstimateQuoteDocumentPage() {
         }
         await platformClient.issueFinalQuoteOrder(draft.caseId, {
           quoteVersionId: draft.quoteVersionId,
-          remark: '最終見積確認；売上計上・入金確認へ進む'
+          remark: '最終見積確認。売上計上・入金確認へ進む'
         });
         navigate(`/finance/${encodeURIComponent(id)}/sales-posting`);
       },

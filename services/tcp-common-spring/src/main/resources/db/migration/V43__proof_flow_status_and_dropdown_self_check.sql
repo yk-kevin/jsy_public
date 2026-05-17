@@ -4,7 +4,7 @@ SET status = CASE status
   WHEN '未依頼' THEN 'PROOF_REQUEST_CREATED'
   WHEN '制版依頼済み' THEN 'PLATEMAKING_IN_PROGRESS'
   WHEN '制版中' THEN 'PLATEMAKING_IN_PROGRESS'
-  WHEN '制版处理中' THEN 'PLATEMAKING_IN_PROGRESS'
+  WHEN '制版処理中' THEN 'PLATEMAKING_IN_PROGRESS'
   WHEN '工場共有済み' THEN 'PROOF_SAMPLE_IN_PROGRESS'
   WHEN '工場制作中' THEN 'PROOF_SAMPLE_IN_PROGRESS'
   WHEN '校正品完成' THEN 'PROOF_SAMPLE_SHIPPED'
@@ -15,7 +15,7 @@ SET status = CASE status
   ELSE status
 END
 WHERE status IN (
-  '営業作成中', '未依頼', '制版依頼済み', '制版中', '制版处理中',
+  '営業作成中', '未依頼', '制版依頼済み', '制版中', '制版処理中',
   '工場共有済み', '工場制作中', '校正品完成', '営業受入済み',
   '顧客確認中', '再校正', '完了'
 );
@@ -26,7 +26,7 @@ SET status = CASE status
   WHEN '未依頼' THEN 'PROOF_REQUEST_CREATED'
   WHEN '制版依頼済み' THEN 'PLATEMAKING_IN_PROGRESS'
   WHEN '制版中' THEN 'PLATEMAKING_IN_PROGRESS'
-  WHEN '制版处理中' THEN 'PLATEMAKING_IN_PROGRESS'
+  WHEN '制版処理中' THEN 'PLATEMAKING_IN_PROGRESS'
   WHEN '工場共有済み' THEN 'PROOF_SAMPLE_IN_PROGRESS'
   WHEN '工場制作中' THEN 'PROOF_SAMPLE_IN_PROGRESS'
   WHEN '校正品完成' THEN 'PROOF_SAMPLE_SHIPPED'
@@ -37,7 +37,7 @@ SET status = CASE status
   ELSE status
 END
 WHERE status IN (
-  '営業作成中', '未依頼', '制版依頼済み', '制版中', '制版处理中',
+  '営業作成中', '未依頼', '制版依頼済み', '制版中', '制版処理中',
   '工場共有済み', '工場制作中', '校正品完成', '営業受入済み',
   '顧客確認中', '再校正', '完了'
 );
@@ -45,14 +45,14 @@ WHERE status IN (
 INSERT INTO platform_dropdown_options
   (category_key, main_menu_label, sub_menu_label, page_label, field_label, option_code, option_label, sort_order, status, remark)
 VALUES
-  ('proof.status', '校正依頼', '校正依頼一覧', '校正依頼一覧', 'ステータス', 'PROOF_REQUEST_CREATED', '打样请求草稿', 10, 'ACTIVE', '営業が校正依頼書と样式資料を作成中'),
-  ('proof.status', '校正依頼', '校正依頼一覧', '校正依頼一覧', 'ステータス', 'PLATEMAKING_IN_PROGRESS', '制版处理中', 20, 'ACTIVE', '営業から制版へ送信済み'),
+  ('proof.status', '校正依頼', '校正依頼一覧', '校正依頼一覧', 'ステータス', 'PROOF_REQUEST_CREATED', '校正依頼作成中', 10, 'ACTIVE', '営業が校正依頼書と仕様資料を作成中'),
+  ('proof.status', '校正依頼', '校正依頼一覧', '校正依頼一覧', 'ステータス', 'PLATEMAKING_IN_PROGRESS', '制版処理中', 20, 'ACTIVE', '営業から制版へ送信済み'),
   ('proof.status', '校正依頼', '校正依頼一覧', '校正依頼一覧', 'ステータス', 'PROOF_SAMPLE_IN_PROGRESS', '校正品制作中', 30, 'ACTIVE', '制版から工場へ共有済み'),
-  ('proof.status', '校正依頼', '校正依頼一覧', '校正依頼一覧', 'ステータス', 'PROOF_SAMPLE_SHIPPED', '校正品已発送', 40, 'ACTIVE', '工場から样品発送済み'),
-  ('proof.status', '校正依頼', '校正依頼一覧', '校正品受入・仕分け', 'ステータス', 'PROOF_SAMPLE_RECEIVING', '校正品受入・客户反馈待登记', 50, 'ACTIVE', '営業が受入・分发・客户反馈を登记中'),
-  ('proof.status', '校正依頼', '校正依頼一覧', '校正品受入・仕分け', 'ステータス', 'CUSTOMER_PROOF_CONFIRMING', '客户校正确认中', 60, 'ACTIVE', '客户确认样品中'),
-  ('proof.status', '校正依頼', '校正依頼一覧', '校正依頼書', 'ステータス', 'REPROOF_REQUIRED', '再校正', 70, 'ACTIVE', '样式反馈后需要再校正'),
-  ('proof.status', '校正依頼', '校正依頼一覧', '校正品受入・仕分け', 'ステータス', 'PROOF_APPROVED', '校了', 80, 'ACTIVE', '样品确认 OK'),
+  ('proof.status', '校正依頼', '校正依頼一覧', '校正依頼一覧', 'ステータス', 'PROOF_SAMPLE_SHIPPED', '校正品発送済み', 40, 'ACTIVE', '工場から校正品発送済み'),
+  ('proof.status', '校正依頼', '校正依頼一覧', '校正品受入・仕分け', 'ステータス', 'PROOF_SAMPLE_RECEIVING', '校正品受入・顧客回答登録待ち', 50, 'ACTIVE', '営業が受入・仕分け・顧客回答を登録中'),
+  ('proof.status', '校正依頼', '校正依頼一覧', '校正品受入・仕分け', 'ステータス', 'CUSTOMER_PROOF_CONFIRMING', '顧客校正確認中', 60, 'ACTIVE', '顧客が校正品を確認中'),
+  ('proof.status', '校正依頼', '校正依頼一覧', '校正依頼書', 'ステータス', 'REPROOF_REQUIRED', '再校正', 70, 'ACTIVE', '仕様回答後に再校正が必要'),
+  ('proof.status', '校正依頼', '校正依頼一覧', '校正品受入・仕分け', 'ステータス', 'PROOF_APPROVED', '校了', 80, 'ACTIVE', '校正品確認OK'),
   ('proof.status', '校正依頼', '校正依頼一覧', '校正品受入・仕分け', 'ステータス', 'WAITING_PLATE_RELEASE', '待下版', 90, 'ACTIVE', '校了后待下版')
 ON DUPLICATE KEY UPDATE
   main_menu_label = VALUES(main_menu_label),

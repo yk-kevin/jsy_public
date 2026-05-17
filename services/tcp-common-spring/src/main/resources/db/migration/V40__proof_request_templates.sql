@@ -49,12 +49,12 @@ CREATE TABLE IF NOT EXISTS production_proof_request_values (
 INSERT INTO platform_dropdown_options
   (category_key, main_menu_label, sub_menu_label, page_label, field_label, option_code, option_label, sort_order, status, remark)
 VALUES
-  ('proof.template_field_type', '主数据管理', '校正依頼模板', '校正依頼模板', '字段类型', 'input', '输入框', 10, 'ACTIVE', '校正依頼書テンプレート字段类型'),
-  ('proof.template_field_type', '主数据管理', '校正依頼模板', '校正依頼模板', '字段类型', 'textarea', '多行输入', 20, 'ACTIVE', '校正依頼書テンプレート字段类型'),
-  ('proof.template_field_type', '主数据管理', '校正依頼模板', '校正依頼模板', '字段类型', 'select', '下拉框', 30, 'ACTIVE', '校正依頼書テンプレート字段类型'),
-  ('proof.template_field_type', '主数据管理', '校正依頼模板', '校正依頼模板', '字段类型', 'date', '日期', 40, 'ACTIVE', '校正依頼書テンプレート字段类型'),
-  ('proof.template_field_type', '主数据管理', '校正依頼模板', '校正依頼模板', '字段类型', 'number', '数字', 50, 'ACTIVE', '校正依頼書テンプレート字段类型'),
-  ('proof.template_field_type', '主数据管理', '校正依頼模板', '校正依頼模板', '字段类型', 'file', '文件上传', 60, 'ACTIVE', '校正依頼書テンプレート字段类型')
+  ('proof.template_field_type', 'マスタ管理', '校正依頼テンプレート', '校正依頼テンプレート', '項目タイプ', 'input', '入力欄', 10, 'ACTIVE', '校正依頼書テンプレート項目タイプ'),
+  ('proof.template_field_type', 'マスタ管理', '校正依頼テンプレート', '校正依頼テンプレート', '項目タイプ', 'textarea', '複数行入力', 20, 'ACTIVE', '校正依頼書テンプレート項目タイプ'),
+  ('proof.template_field_type', 'マスタ管理', '校正依頼テンプレート', '校正依頼テンプレート', '項目タイプ', 'select', '選択リスト', 30, 'ACTIVE', '校正依頼書テンプレート項目タイプ'),
+  ('proof.template_field_type', 'マスタ管理', '校正依頼テンプレート', '校正依頼テンプレート', '項目タイプ', 'date', '日付', 40, 'ACTIVE', '校正依頼書テンプレート項目タイプ'),
+  ('proof.template_field_type', 'マスタ管理', '校正依頼テンプレート', '校正依頼テンプレート', '項目タイプ', 'number', '数値', 50, 'ACTIVE', '校正依頼書テンプレート項目タイプ'),
+  ('proof.template_field_type', 'マスタ管理', '校正依頼テンプレート', '校正依頼テンプレート', '項目タイプ', 'file', 'ファイル添付', 60, 'ACTIVE', '校正依頼書テンプレート項目タイプ')
 ON DUPLICATE KEY UPDATE
   option_label = VALUES(option_label),
   sort_order = VALUES(sort_order),
@@ -141,7 +141,7 @@ VALUES
   (1, 'standStopper', 'スタンドの留め', 'select', 'proof.yes_no', FALSE, NULL, NULL, 230),
   (1, 'proofSpecNotes', '校正仕様指示 / 注意事項', 'textarea', NULL, FALSE, NULL, NULL, 240),
   (1, 'shippingAddressNotes', '発送先 / 直送先住所', 'textarea', NULL, FALSE, NULL, NULL, 250),
-  (1, 'sampleDesign', '样品设计稿', 'file', NULL, FALSE, NULL, NULL, 260),
+  (1, 'sampleDesign', '校正品デザイン案', 'file', NULL, FALSE, NULL, NULL, 260),
   (1, 'remark', '備考', 'textarea', NULL, FALSE, NULL, NULL, 270)
 ON DUPLICATE KEY UPDATE
   field_label = VALUES(field_label),

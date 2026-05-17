@@ -1280,7 +1280,7 @@ function TemplateEditor({ detail, saving, onSave }: { detail: GridTemplateDetail
                 </label>
               </div>
               <div className="packaging-template-options">
-                <span>納品書選项</span>
+                <span>納品書選択肢</span>
                 {(deliveryDocumentOptions ?? []).map((option) => (
                   <Tag key={String(option.value)}>{option.label}</Tag>
                 ))}
@@ -1289,7 +1289,7 @@ function TemplateEditor({ detail, saving, onSave }: { detail: GridTemplateDetail
                 <UploadOutlined />
                 <div>
                   <strong>{fieldRows.find((field) => field.rowKey === 'packaging_attachments')?.title ?? '添付資料'}</strong>
-                  <span>案件内アップロード包装图、截图、PDF、PNG 等添付ファイル。</span>
+                  <span>案件内でアップロードした包装図、スクリーンショット、PDF、PNG などの添付ファイル。</span>
                 </div>
               </div>
             </section>
@@ -1323,7 +1323,7 @@ function TemplateEditor({ detail, saving, onSave }: { detail: GridTemplateDetail
                 </div>
                 <div>
                   <span>案件内表示</span>
-                  <strong>标题 + アップロード框</strong>
+                  <strong>タイトル + アップロード枠</strong>
                 </div>
               </div>
             </section>
@@ -1331,7 +1331,7 @@ function TemplateEditor({ detail, saving, onSave }: { detail: GridTemplateDetail
               <h3>セット内容 / 図柄</h3>
               <div className="set-content-template-upload">
                 <UploadOutlined />
-                <span>案件内在この框里アップロードファイル</span>
+                <span>この案件でファイルをアップロードします</span>
               </div>
             </section>
           </div>
@@ -1388,7 +1388,7 @@ function TemplateEditor({ detail, saving, onSave }: { detail: GridTemplateDetail
           <section className="module-config-fields">
             <div className="module-section-title">
               <span>標準項目</span>
-              <strong>{caseModule.role === 'style_detail_template' ? '案件内行単位で管理明細，ここではプレビューグリッド' : '案件内資料カードで管理，ここではプレビューグリッド'}</strong>
+              <strong>{caseModule.role === 'style_detail_template' ? '案件内の行単位明細を管理します。ここではプレビューグリッドを表示します。' : '案件内の資料カードを管理します。ここではプレビューグリッドを表示します。'}</strong>
             </div>
             <div className="module-field-grid">
               {fieldRows.map((field) => (

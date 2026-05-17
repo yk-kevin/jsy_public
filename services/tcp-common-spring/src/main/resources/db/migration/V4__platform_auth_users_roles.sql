@@ -28,31 +28,31 @@ ALTER TABLE platform_users
   ADD CONSTRAINT uk_platform_users_login_id UNIQUE (login_id);
 
 INSERT INTO platform_roles (role_code, role_name, description, effective_role_code)
-SELECT 'ADMIN', '管理者', '第一阶段拥有全部功能', 'ADMIN'
+SELECT 'ADMIN', '管理者', '第1段階では全機能を利用可能', 'ADMIN'
 WHERE NOT EXISTS (SELECT 1 FROM platform_roles WHERE role_code = 'ADMIN');
 
 INSERT INTO platform_roles (role_code, role_name, description, effective_role_code)
-SELECT 'SALES', '営業', '営業担当。第一阶段按管理者权限处理', 'ADMIN'
+SELECT 'SALES', '営業', '営業担当。第1段階では管理者権限で運用', 'ADMIN'
 WHERE NOT EXISTS (SELECT 1 FROM platform_roles WHERE role_code = 'SALES');
 
 INSERT INTO platform_roles (role_code, role_name, description, effective_role_code)
-SELECT 'SALES_MANAGER', '営業主管', '営業主管。第一阶段按管理者权限处理', 'ADMIN'
+SELECT 'SALES_MANAGER', '営業責任者', '営業責任者。第1段階では管理者権限で運用', 'ADMIN'
 WHERE NOT EXISTS (SELECT 1 FROM platform_roles WHERE role_code = 'SALES_MANAGER');
 
 INSERT INTO platform_roles (role_code, role_name, description, effective_role_code)
-SELECT 'PREPRESS', '制版担当', '制版担当。第一阶段按管理者权限处理', 'ADMIN'
+SELECT 'PREPRESS', '制版担当', '制版担当。第1段階では管理者権限で運用', 'ADMIN'
 WHERE NOT EXISTS (SELECT 1 FROM platform_roles WHERE role_code = 'PREPRESS');
 
 INSERT INTO platform_roles (role_code, role_name, description, effective_role_code)
-SELECT 'FACTORY', '工場担当', '工場担当。第一阶段按管理者权限处理', 'ADMIN'
+SELECT 'FACTORY', '工場担当', '工場担当。第1段階では管理者権限で運用', 'ADMIN'
 WHERE NOT EXISTS (SELECT 1 FROM platform_roles WHERE role_code = 'FACTORY');
 
 INSERT INTO platform_roles (role_code, role_name, description, effective_role_code)
-SELECT 'WAREHOUSE', '倉庫担当', '倉庫担当。第一阶段按管理者权限处理', 'ADMIN'
+SELECT 'WAREHOUSE', '倉庫担当', '倉庫担当。第1段階では管理者権限で運用', 'ADMIN'
 WHERE NOT EXISTS (SELECT 1 FROM platform_roles WHERE role_code = 'WAREHOUSE');
 
 INSERT INTO platform_roles (role_code, role_name, description, effective_role_code)
-SELECT 'FINANCE', '財務担当', '財務担当。第一阶段按管理者权限处理', 'ADMIN'
+SELECT 'FINANCE', '財務担当', '財務担当。第1段階では管理者権限で運用', 'ADMIN'
 WHERE NOT EXISTS (SELECT 1 FROM platform_roles WHERE role_code = 'FINANCE');
 
 INSERT INTO platform_users

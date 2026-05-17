@@ -91,14 +91,14 @@ export function ProofDetailPage() {
         {caseFiles.filter((file) => file.fileType === 'customer_original').length ? (
           caseFiles.filter((file) => file.fileType === 'customer_original').map((file) => <p key={file.id}><FileOutlined /> <a href={file.fileUrl} target="_blank" rel="noreferrer">{file.fileName}</a></p>)
         ) : (
-          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="営業上传の原始資料はありません" />
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="営業がアップロードした顧客原稿資料はありません" />
         )}
         <Space wrap>
           {[
-            ['客户原始資料', 'customer_original'],
+            ['顧客原稿資料', 'customer_original'],
             ['PDF校正データ', 'proof_pdf'],
-            ['制版设计資料', 'prepress_design'],
-            ['生产用文件', 'production_file']
+            ['制版デザイン資料', 'prepress_design'],
+            ['生産用ファイル', 'production_file']
           ].map(([label, fileType]) => (
             <Upload key={fileType} showUploadList={false} beforeUpload={(file) => uploadProofFile(file, fileType)}>
               <Button icon={<UploadOutlined />}>{label}</Button>
@@ -124,14 +124,14 @@ export function ProofDetailPage() {
           items={[
             { title: '営業作成', description: '完了' },
             { title: '制版確認', description: handoff?.prepressStatus ?? '確認待ち' },
-            { title: '文件補充', description: 'PDF校正データ / 制版文件 / 生产用文件' },
+            { title: 'ファイル補充', description: 'PDF校正データ / 制版ファイル / 生産用ファイル' },
             { title: '工場共有', description: handoff?.factoryShareStatus ?? '未共有' },
             { title: '工場制作', description: handoff?.factoryShareStatus === '工場共有済み' ? '着手待ち' : '未着手' }
           ]}
         />
       </Card>
 
-      {handoff?.factoryShareStatus === '工場共有済み' ? <Alert type="success" showIcon title={`工場共有済み: ${handoff.sharedAt ?? ''} / 担当 ${handoff.assigneeName ?? ''}`} /> : <Alert type="info" showIcon title="工場共有前: 制版確認と生产用文件の補充が必要です" />}
+      {handoff?.factoryShareStatus === '工場共有済み' ? <Alert type="success" showIcon title={`工場共有済み: ${handoff.sharedAt ?? ''} / 担当 ${handoff.assigneeName ?? ''}`} /> : <Alert type="info" showIcon title="工場共有前: 制版確認と生産用ファイルの補充が必要です" />}
 
       <Table rowKey="id" size="small" columns={[
         { title: '種別', dataIndex: 'fileType' },

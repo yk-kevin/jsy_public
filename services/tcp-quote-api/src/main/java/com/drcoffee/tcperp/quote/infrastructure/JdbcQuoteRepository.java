@@ -77,7 +77,7 @@ public class JdbcQuoteRepository {
             this::mapInstruction,
             quoteInstructionId);
     if (records.isEmpty()) {
-      throw new IllegalArgumentException("Quote instruction not found: " + quoteInstructionId);
+      throw new IllegalArgumentException("見積指示が見つかりません: " + quoteInstructionId);
     }
     return records.getFirst();
   }
@@ -128,7 +128,7 @@ public class JdbcQuoteRepository {
             this::mapCalculation,
             costCalculationId);
     if (records.isEmpty()) {
-      throw new IllegalArgumentException("Cost calculation not found: " + costCalculationId);
+      throw new IllegalArgumentException("原価計算が見つかりません: " + costCalculationId);
     }
     return records.getFirst();
   }
@@ -192,7 +192,7 @@ public class JdbcQuoteRepository {
             this::mapDocument,
             quoteDocumentId);
     if (records.isEmpty()) {
-      throw new IllegalArgumentException("Quote document not found: " + quoteDocumentId);
+      throw new IllegalArgumentException("御見積書が見つかりません: " + quoteDocumentId);
     }
     return records.getFirst();
   }
@@ -254,7 +254,7 @@ public class JdbcQuoteRepository {
             this::mapConfirmation,
             token);
     if (records.isEmpty()) {
-      throw new IllegalArgumentException("Quote confirmation token not found");
+      throw new IllegalArgumentException("見積確認用トークンが見つかりません。");
     }
     return records.getFirst();
   }

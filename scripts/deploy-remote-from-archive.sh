@@ -118,7 +118,7 @@ verify_services() {
   done
 
   log "verify frontend pages"
-  for port in 3008 3010; do
+  for port in 3008 3000; do
     ok=0
     for _ in $(seq 1 30); do
       if curl -fsS "http://127.0.0.1:${port}/" >/dev/null; then
@@ -158,7 +158,7 @@ main() {
   confirm_source_removed
 
   log "deployment complete"
-  log "admin: http://160.16.89.206:3010/"
+  log "admin: http://160.16.89.206/"
   log "mobile: http://160.16.89.206:3008/"
 }
 

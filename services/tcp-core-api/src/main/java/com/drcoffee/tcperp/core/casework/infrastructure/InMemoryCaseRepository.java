@@ -81,7 +81,7 @@ public class InMemoryCaseRepository {
   public CaseRecord get(long caseId) {
     CaseRecord record = cases.get(caseId);
     if (record == null) {
-      throw new IllegalArgumentException("Case not found: " + caseId);
+      throw new IllegalArgumentException("案件が見つかりません: " + caseId);
     }
     return record;
   }

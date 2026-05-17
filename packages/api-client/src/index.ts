@@ -2867,7 +2867,7 @@ export class TcpApiClient {
   }
 
   private async readError(response: Response): Promise<{ message: string; hasBody: boolean }> {
-    const fallback = `TCP API request failed: ${response.status}`;
+    const fallback = `TCP API の呼び出しに失敗しました。（HTTP ${response.status}）`;
     let raw = '';
     try {
       raw = await response.text();

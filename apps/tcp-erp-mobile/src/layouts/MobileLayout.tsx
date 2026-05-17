@@ -144,7 +144,7 @@ export function MobileLayout() {
         </NavLink>
         <button type="button" className={menuOpen ? 'active' : undefined} onClick={() => setMenuOpen(true)}>
           <MenuOutlined />
-          <span>菜单</span>
+          <span>メニュー</span>
         </button>
       </nav>
 
