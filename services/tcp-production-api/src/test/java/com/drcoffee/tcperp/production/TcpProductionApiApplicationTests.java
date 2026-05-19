@@ -43,9 +43,28 @@ class TcpProductionApiApplicationTests {
 
   @BeforeEach
   void cleanProofRuleTestData() {
-    createTestSchema();
-    jdbcTemplate.update("delete from platform_factories where factory_id >= 990000");
-    jdbcTemplate.update("delete from platform_customers where customer_id >= 990000");
+	    createTestSchema();
+	    jdbcTemplate.update("delete from platform_factories where factory_id >= 990000");
+	    jdbcTemplate.update("delete from platform_customers where customer_id >= 990000");
+	    jdbcTemplate.update("delete from business_files where case_id >= 990000");
+	    jdbcTemplate.update(
+	        """
+	        delete from production_plate_release_print_items
+	        where package_id in (
+	          select production_delivery_package_id
+	          from production_delivery_packages
+	          where case_id >= 990000
+	        )
+	        """);
+	    jdbcTemplate.update(
+	        """
+	        delete from production_package_quote_supplied_materials
+        where package_id in (
+          select production_delivery_package_id
+          from production_delivery_packages
+          where case_id >= 990000
+        )
+        """);
     jdbcTemplate.update(
         """
         delete from production_package_supplied_materials
@@ -179,6 +198,47 @@ class TcpProductionApiApplicationTests {
     jdbcTemplate.update("delete from production_proof_handoffs where case_id >= 990000");
     jdbcTemplate.update("delete from production_proof_requests where case_id >= 990000");
     jdbcTemplate.update("delete from production_artwork_data where case_id >= 990000");
+    jdbcTemplate.update(
+        """
+        delete from quote_cost_grid_workbook_cells
+        where workbook_sheet_id in (
+          select s.workbook_sheet_id
+          from quote_cost_grid_workbook_sheets s
+          join quote_cost_grid_workbooks w on w.grid_workbook_id = s.grid_workbook_id
+          where w.case_id >= 990000
+        )
+        """);
+    jdbcTemplate.update(
+        """
+        delete from quote_cost_grid_workbook_columns
+        where workbook_sheet_id in (
+          select s.workbook_sheet_id
+          from quote_cost_grid_workbook_sheets s
+          join quote_cost_grid_workbooks w on w.grid_workbook_id = s.grid_workbook_id
+          where w.case_id >= 990000
+        )
+        """);
+    jdbcTemplate.update(
+        """
+        delete from quote_cost_grid_workbook_rows
+        where workbook_sheet_id in (
+          select s.workbook_sheet_id
+          from quote_cost_grid_workbook_sheets s
+          join quote_cost_grid_workbooks w on w.grid_workbook_id = s.grid_workbook_id
+          where w.case_id >= 990000
+        )
+        """);
+    jdbcTemplate.update(
+        """
+        delete from quote_cost_grid_workbook_sheets
+        where grid_workbook_id in (
+          select grid_workbook_id
+          from quote_cost_grid_workbooks
+          where case_id >= 990000
+        )
+        """);
+    jdbcTemplate.update("delete from quote_cost_grid_workbooks where case_id >= 990000");
+    jdbcTemplate.update("delete from quote_versions where case_id >= 990000");
     jdbcTemplate.update("delete from core_cases where case_id >= 990000");
   }
 
@@ -190,11 +250,35 @@ class TcpProductionApiApplicationTests {
           case_no varchar(64),
           customer_id bigint,
           customer_name varchar(200),
+          customer_contact_id bigint,
+          sales_user_id bigint,
+          case_type varchar(40) default 'NEW',
+          source_case_id bigint,
+          reprint_root_case_id bigint,
+          reprint_no int,
           status varchar(80),
+          quote_status varchar(80),
+          quote_round_no int,
           product_name varchar(200),
           product_category varchar(120),
+          expected_quantity int,
+          actual_quantity int,
+          expected_quantity_candidates varchar(200),
           style_count int,
+          expected_delivery_date date,
+          expected_delivery_start_date date,
+          expected_delivery_end_date date,
+          sales_group varchar(120),
+          created_at timestamp default current_timestamp,
           updated_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists platform_users (
+          user_id bigint primary key,
+          login_id varchar(120),
+          display_name varchar(120)
         )
         """);
     jdbcTemplate.execute(
@@ -246,6 +330,7 @@ class TcpProductionApiApplicationTests {
         create table if not exists core_case_status_history (
           history_id bigint auto_increment primary key,
           case_id bigint,
+          actor_user_id bigint,
           from_status varchar(80),
           to_status varchar(80),
           reason varchar(500),
@@ -253,6 +338,18 @@ class TcpProductionApiApplicationTests {
           related_document_id varchar(80),
           remark varchar(500),
           operated_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists quote_instructions (
+          quote_instruction_id bigint auto_increment primary key,
+          case_id bigint,
+          requested_by bigint,
+          product_name varchar(200),
+          expected_quantity int,
+          remark varchar(1000),
+          created_at timestamp default current_timestamp
         )
         """);
     jdbcTemplate.execute(
@@ -287,8 +384,11 @@ class TcpProductionApiApplicationTests {
           customer_address_id bigint auto_increment primary key,
           customer_id bigint,
           address_name varchar(200),
+          recipient_department varchar(200),
+          recipient_name varchar(200),
           postal_code varchar(20),
           address varchar(1000),
+          phone varchar(80),
           is_default_delivery boolean default false,
           status varchar(80)
         )
@@ -339,6 +439,22 @@ class TcpProductionApiApplicationTests {
           grid_workbook_id bigint not null,
           sheet_name varchar(120),
           sheet_role varchar(80),
+          sort_order int default 0
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists quote_cost_grid_workbook_columns (
+          workbook_column_id bigint auto_increment primary key,
+          workbook_sheet_id bigint not null,
+          column_key varchar(80),
+          column_ref varchar(16),
+          label varchar(200),
+          value_type varchar(40),
+          source_type varchar(80),
+          source_field varchar(120),
+          editable boolean default true,
+          sensitive_flag boolean default true,
           sort_order int default 0
         )
         """);
@@ -715,8 +831,9 @@ class TcpProductionApiApplicationTests {
           production_delivery_package_id bigint auto_increment primary key,
           case_id bigint not null,
           source_proof_request_id bigint,
-          package_status varchar(80) not null default 'DRAFT',
-          production_note varchar(1000),
+	          package_status varchar(80) not null default 'DRAFT',
+	          label_title varchar(300),
+	          production_note varchar(1000),
           delivery_note varchar(1000),
           delivery_address_text varchar(2000),
           release_type varchar(40) default 'NEW',
@@ -741,6 +858,7 @@ class TcpProductionApiApplicationTests {
         create table if not exists production_delivery_addresses (
           production_delivery_address_id bigint auto_increment primary key,
           package_id bigint not null,
+          customer_address_id bigint,
           address_type varchar(80),
           recipient_company varchar(200),
           recipient_department varchar(200),
@@ -772,10 +890,28 @@ class TcpProductionApiApplicationTests {
           confirmed_by bigint,
           status varchar(40) not null default 'CONFIRMED',
           created_at timestamp not null default current_timestamp,
-          updated_at timestamp not null default current_timestamp,
-          unique(package_id, document_key)
-        )
-        """);
+	          updated_at timestamp not null default current_timestamp,
+	          unique(package_id, document_key)
+	        )
+	        """);
+	    jdbcTemplate.execute(
+	        """
+	        create table if not exists production_plate_release_print_items (
+	          production_plate_release_print_item_id bigint auto_increment primary key,
+	          package_id bigint not null,
+	          item_type varchar(80) not null,
+	          item_name varchar(200) not null,
+	          customer_confirmation_status varchar(80) not null default '未確認',
+	          order_method varchar(80),
+	          order_status varchar(80) not null default '未発注',
+	          ordered_date date,
+	          remark varchar(1000),
+	          sort_order int not null default 0,
+	          created_at timestamp not null default current_timestamp,
+	          updated_at timestamp not null default current_timestamp,
+	          unique(package_id, item_type, item_name)
+	        )
+	        """);
     jdbcTemplate.execute(
         """
         create table if not exists production_delivery_plans (
@@ -869,6 +1005,20 @@ class TcpProductionApiApplicationTests {
         """);
     jdbcTemplate.execute(
         """
+        create table if not exists production_package_quote_supplied_materials (
+          production_package_quote_supplied_material_id bigint auto_increment primary key,
+          package_id bigint not null,
+          source_grid_workbook_id bigint not null,
+          source_grid_sheet_name varchar(120) not null,
+          source_row_key varchar(80) not null,
+          remark varchar(1000),
+          created_at timestamp default current_timestamp,
+          updated_at timestamp default current_timestamp,
+          unique(package_id, source_grid_workbook_id, source_grid_sheet_name, source_row_key)
+        )
+        """);
+    jdbcTemplate.execute(
+        """
         create table if not exists production_delivery_documents (
           production_delivery_document_id bigint auto_increment primary key,
           package_id bigint not null,
@@ -910,10 +1060,11 @@ class TcpProductionApiApplicationTests {
           source_sample_item_id bigint,
           source_feedback_item_id bigint,
           source_design_file_id bigint,
-          sort_order int not null default 0,
-          sku_code varchar(120),
-          jan_code varchar(120),
-          character_name varchar(200),
+	          sort_order int not null default 0,
+	          sku_code varchar(120),
+	          jan_code varchar(120),
+	          price_label_code varchar(120),
+	          character_name varchar(200),
           pattern_name varchar(200),
           product_name varchar(200),
           mass_production_quantity int,
@@ -977,6 +1128,183 @@ class TcpProductionApiApplicationTests {
     mockMvc.perform(get("/actuator/health")).andExpect(status().isOk());
     mockMvc.perform(get("/v3/api-docs")).andExpect(status().isOk());
     mockMvc.perform(get("/api/production/v1/info")).andExpect(status().isOk());
+  }
+
+  @Test
+  void createsCompleteReprintCaseFromEligibleProductionCase() throws Exception {
+    ProofSeed seed = seedProof("COMPLETED");
+    long sourcePackageId = IDS.incrementAndGet();
+    jdbcTemplate.update(
+        """
+        update core_cases
+        set quote_status = 'FINAL_QUOTE_IN_PROGRESS', quote_round_no = 2,
+            expected_quantity = 1200, actual_quantity = 1188,
+            expected_quantity_candidates = '1000,1200', style_count = 1
+        where case_id = ?
+        """,
+        seed.caseId());
+    jdbcTemplate.update(
+        """
+        insert into production_delivery_packages
+          (production_delivery_package_id, case_id, source_proof_request_id, package_status,
+           production_note, delivery_note, delivery_address_text, release_type, manufacturing_owner)
+        values (?, ?, ?, 'PRODUCTION_COMPLETED', '前回生産メモ', '前回納品メモ', '前回納品先', 'NEW', '前回工場')
+        """,
+        sourcePackageId,
+        seed.caseId(),
+        seed.proofId());
+    jdbcTemplate.update(
+        """
+        insert into production_product_specifications
+          (package_id, source_proof_request_id, product_type, pattern_count, size_spec, material, print_method)
+        values (?, ?, 'アクリル', 1, 'A4', 'PET', '4C')
+        """,
+        sourcePackageId,
+        seed.proofId());
+    jdbcTemplate.update(
+        """
+        insert into production_routes
+          (package_id, production_route_type, factory_name, shipment_destination_type, material_supply_required)
+        values (?, 'IN_HOUSE_FACTORY', '前回工場', 'SALES_OFFICE', true)
+        """,
+        sourcePackageId);
+    long skuItemId = IDS.incrementAndGet();
+    jdbcTemplate.update(
+        """
+        insert into production_sku_items
+          (production_sku_item_id, package_id, sort_order, sku_code, pattern_name, product_name,
+           mass_production_quantity, manufacturing_total_quantity, carton_label_name)
+        values (?, ?, 10, 'SKU-R', '柄A', '再版商品', 1200, 1220, '柄Aラベル')
+        """,
+        skuItemId,
+        sourcePackageId);
+    long addressId = IDS.incrementAndGet();
+    jdbcTemplate.update(
+        """
+        insert into production_delivery_addresses
+          (production_delivery_address_id, package_id, address_type, recipient_company, delivery_quantity)
+        values (?, ?, 'MASS_PRODUCTION', '前回納品先', 1200)
+        """,
+        addressId,
+        sourcePackageId);
+    long planId = IDS.incrementAndGet();
+    jdbcTemplate.update(
+        """
+        insert into production_delivery_plans
+          (production_delivery_plan_id, package_id, delivery_type, delivery_address_id, status)
+        values (?, ?, 'MASS_PRODUCTION', ?, 'PLANNED')
+        """,
+        planId,
+        sourcePackageId,
+        addressId);
+    jdbcTemplate.update(
+        """
+        insert into production_delivery_plan_items
+          (delivery_plan_id, sku_item_id, quantity, label_required)
+        values (?, ?, 1200, true)
+        """,
+        planId,
+        skuItemId);
+    jdbcTemplate.update(
+        """
+        insert into production_delivery_overview_keys (package_id, key_label, key_value, sort_order)
+        values (?, '納品基準', '前回同様', 10)
+        """,
+        sourcePackageId);
+    jdbcTemplate.update(
+        """
+        insert into production_customer_delivery_requirements
+          (package_id, requirement_type, title, description, sort_order)
+        values (?, 'LABEL', 'ラベル基準', '前回基準', 10)
+        """,
+        sourcePackageId);
+    jdbcTemplate.update(
+        """
+        insert into production_inspection_plans (package_id, inspection_required, inspection_type)
+        values (?, true, 'AQL')
+        """,
+        sourcePackageId);
+    jdbcTemplate.update(
+        """
+        insert into production_delivery_document_confirmations
+          (package_id, document_key, document_kind, delivery_address_id, document_title, status)
+        values (?, 'mass-1', 'mass', ?, '仮納品書', 'CONFIRMED')
+        """,
+        sourcePackageId,
+        addressId);
+    jdbcTemplate.update(
+        """
+        insert into delivery_customer_orders (case_id, order_no, received_status)
+        values (?, 'PO-SOURCE', '受領済')
+        """,
+        seed.caseId());
+
+    var first =
+        mockMvc
+            .perform(
+                post("/api/production/v1/production-delivery-packages/reprints/from-case/{caseId}", seed.caseId())
+                    .header("Authorization", bearerToken()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.caseNo", is("QF-TEST-" + seed.caseId() + "-R1")))
+            .andExpect(jsonPath("$.caseType", is("REPRINT")))
+            .andExpect(jsonPath("$.sourceCaseId", is((int) seed.caseId())))
+            .andExpect(jsonPath("$.sourceCaseNo", is("QF-TEST-" + seed.caseId())))
+            .andExpect(jsonPath("$.reprintNo", is(1)))
+            .andExpect(jsonPath("$.status", is("WAITING_PLATE_RELEASE")))
+            .andReturn();
+    JsonNode firstBody = objectMapper.readTree(first.getResponse().getContentAsString());
+    long firstCaseId = firstBody.get("caseId").asLong();
+    long firstPackageId = firstBody.get("packageId").asLong();
+    mockMvc
+        .perform(
+            post("/api/production/v1/production-delivery-packages/reprints/from-case/{caseId}", seed.caseId())
+                .header("Authorization", bearerToken()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.caseNo", is("QF-TEST-" + seed.caseId() + "-R2")))
+        .andExpect(jsonPath("$.reprintNo", is(2)));
+
+    org.assertj.core.api.Assertions.assertThat(
+            jdbcTemplate.queryForObject(
+                "select release_type from production_delivery_packages where production_delivery_package_id = ?",
+                String.class,
+                firstPackageId))
+        .isEqualTo("REPRINT");
+    org.assertj.core.api.Assertions.assertThat(
+            jdbcTemplate.queryForObject(
+                "select count(*) from production_sku_items where package_id = ?", Long.class, firstPackageId))
+        .isEqualTo(1L);
+    org.assertj.core.api.Assertions.assertThat(
+            jdbcTemplate.queryForObject(
+                "select count(*) from production_delivery_plan_items i join production_delivery_plans p on p.production_delivery_plan_id = i.delivery_plan_id where p.package_id = ?",
+                Long.class,
+                firstPackageId))
+        .isEqualTo(1L);
+    org.assertj.core.api.Assertions.assertThat(
+            jdbcTemplate.queryForObject(
+                "select status from production_delivery_document_confirmations where package_id = ?",
+                String.class,
+                firstPackageId))
+        .isEqualTo("PENDING");
+    org.assertj.core.api.Assertions.assertThat(
+            jdbcTemplate.queryForObject(
+                "select count(*) from delivery_customer_orders where case_id = ?", Long.class, firstCaseId))
+        .isEqualTo(0L);
+    org.assertj.core.api.Assertions.assertThat(
+            jdbcTemplate.queryForObject(
+                "select count(*) from core_case_status_history where case_id = ? and to_status = 'WAITING_PLATE_RELEASE'",
+                Long.class,
+                firstCaseId))
+        .isEqualTo(1L);
+  }
+
+  @Test
+  void rejectsReprintCreationFromNonEligibleCaseStatus() throws Exception {
+    ProofSeed seed = seedProof("WAITING_ESTIMATE");
+    mockMvc
+        .perform(
+            post("/api/production/v1/production-delivery-packages/reprints/from-case/{caseId}", seed.caseId())
+                .header("Authorization", bearerToken()))
+        .andExpect(status().isBadRequest());
   }
 
   @Test
@@ -1234,13 +1562,13 @@ class TcpProductionApiApplicationTests {
                     """
                     {
                       "items": [
-                        { "sampleItemId": %d, "decision": "REMAKE" }
+                        { "sampleItemId": %d, "decision": "NG" }
                       ]
                     }
                     """
                         .formatted(seed.sampleItemId())))
         .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.code", is("REMAKE_REASON_REQUIRED")));
+        .andExpect(jsonPath("$.code", is("PROOF_PATTERN_REASON_REQUIRED")));
   }
 
   @Test
@@ -1284,6 +1612,21 @@ class TcpProductionApiApplicationTests {
   }
 
   @Test
+  void completesFactoryWhenOnlyNoSamplePatternsExist() throws Exception {
+    ProofSeed seed = seedProof("PROOF_SAMPLE_IN_PROGRESS");
+    jdbcTemplate.update(
+        "update production_proof_sample_items set status = 'SAMPLE_NOT_REQUIRED' where sample_item_id = ?",
+        seed.sampleItemId());
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proofs/{proofNo}/factory-complete", seed.proofNo())
+                .header("Authorization", bearerToken()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.main.status", is("PROOF_SAMPLE_RECEIVING")));
+  }
+
+  @Test
   void rejectsReproofWithoutRemakeItemsAndDuplicateReproof() throws Exception {
     ProofSeed noRemake = seedProof("REPROOF_REQUIRED");
 
@@ -1294,10 +1637,10 @@ class TcpProductionApiApplicationTests {
                 .contentType("application/json")
                 .content("{\"reasonTypes\":[\"色\"]}"))
         .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.code", is("NO_REMAKE_SAMPLE_ITEMS")));
+        .andExpect(jsonPath("$.code", is("NO_REPROOF_PATTERN_ITEMS")));
 
     ProofSeed duplicate = seedProof("REPROOF_REQUIRED");
-    insertFeedback(duplicate, "REMAKE", "色");
+    insertFeedback(duplicate, "NG", "色");
     insertProofRound(duplicate.caseId(), duplicate.artworkDataId(), "PROOF_REQUEST_CREATED", 2, duplicate.proofId(), duplicate.proofNo());
 
     mockMvc
@@ -1313,8 +1656,8 @@ class TcpProductionApiApplicationTests {
   @Test
   void createsReproofWithOnlyRemakeSampleItems() throws Exception {
     ProofSeed seed = seedProof("REPROOF_REQUIRED");
-    long okSampleItemId = insertSampleItem(seed.proofId(), seed.caseId(), "OKスタイル");
-    insertFeedback(seed, "REMAKE", "色");
+    long okSampleItemId = insertSampleItem(seed.proofId(), seed.caseId(), "OKパタン");
+    insertFeedback(seed, "NG", "色");
     insertFeedback(new ProofSeed(seed.caseId(), seed.artworkDataId(), seed.proofId(), seed.proofNo(), okSampleItemId), "OK", null);
     insertSuppliedMaterial(seed);
 
@@ -1326,7 +1669,7 @@ class TcpProductionApiApplicationTests {
                 .content("{\"reasonTypes\":[\"色\"],\"copyFiles\":true}"))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.proof.sampleItems.length()", is(1)))
-        .andExpect(jsonPath("$.proof.sampleItems[0].itemName", is("スタイルA")))
+        .andExpect(jsonPath("$.proof.sampleItems[0].itemName", is("パタンA")))
         .andExpect(jsonPath("$.proof.handoff.factoryShareStatus", is("未共有")))
         .andExpect(jsonPath("$.proof.handoff.sampleFactoryType", is("自社工場")))
         .andExpect(jsonPath("$.proof.handoff.sampleFactoryId", is(101)))
@@ -1344,7 +1687,7 @@ class TcpProductionApiApplicationTests {
   }
 
   @Test
-  void productionContactAggregatesAndSavesProofSuppliedMaterials() throws Exception {
+	  void productionContactReadsAndSavesQuoteSuppliedMaterialsOnly() throws Exception {
     ProofSeed seed = seedProof("WAITING_PRODUCTION_ORDER");
     insertProductionResult(seed, 20, 0);
     insertFeedback(seed, "OK", null);
@@ -1384,6 +1727,7 @@ class TcpProductionApiApplicationTests {
         seed.caseId(),
         4,
         "B-別詳細");
+    QuoteGridSource quoteSource = insertQuoteSuppliedMaterialSource(seed.caseId());
     long customerId = IDS.incrementAndGet();
     long factoryId = IDS.incrementAndGet();
     jdbcTemplate.update(
@@ -1400,8 +1744,8 @@ class TcpProductionApiApplicationTests {
     jdbcTemplate.update(
         """
         insert into platform_customer_addresses
-          (customer_id, address_name, postal_code, address, is_default_delivery, status)
-        values (?, 'Test Customer 納品先', '101-0001', '東京都千代田区1-1-1', true, 'ACTIVE')
+          (customer_id, address_name, recipient_department, recipient_name, postal_code, address, phone, is_default_delivery, status)
+        values (?, 'Test Customer 納品先', '物流部', '山田 太郎', '101-0001', '東京都千代田区1-1-1', '03-0000-0000', true, 'ACTIVE')
         """,
         customerId);
     jdbcTemplate.update(
@@ -1438,16 +1782,6 @@ class TcpProductionApiApplicationTests {
         packageId,
         seed.caseId(),
         seed.proofId());
-    long suppliedMaterialId =
-        jdbcTemplate.queryForObject(
-            """
-            select supplied_material_id
-            from production_proof_supplied_materials
-            where proof_request_id = ?
-              and detail_text = 'A-共通詳細'
-            """,
-            Long.class,
-            seed.proofId());
 
     mockMvc
         .perform(
@@ -1481,7 +1815,7 @@ class TcpProductionApiApplicationTests {
                 "$.deliveryAddressText",
                 is("Test Customer 納品先\n物流部 山田 太郎\n〒101-0001\n東京都千代田区1-1-1\nTEL 03-0000-0000")))
         .andExpect(jsonPath("$.skuItems.length()", is(1)))
-        .andExpect(jsonPath("$.skuItems[0].patternName", is("スタイルA")))
+        .andExpect(jsonPath("$.skuItems[0].patternName", is("パタンA")))
         .andExpect(jsonPath("$.skuItems[0].sourceFeedbackItemId", not(nullValue())))
         .andExpect(jsonPath("$.skuItems[0].sourceDesignFileId", is(12345)))
         .andExpect(jsonPath("$.skuItems[0].proofSampleAttemptCount", is(1)))
@@ -1491,18 +1825,19 @@ class TcpProductionApiApplicationTests {
         .andExpect(jsonPath("$.skuItems[0].sampleTcpQuantity", is(5)))
         .andExpect(jsonPath("$.skuItems[0].sampleLicensorQuantity", is(15)))
         .andExpect(jsonPath("$.skuItems[0].manufacturingTotalQuantity", is(20)))
-        .andExpect(jsonPath("$.suppliedMaterials.length()", is(2)))
-        .andExpect(jsonPath("$.suppliedMaterials[0].materialName", is("支給アクリル板")))
-        .andExpect(jsonPath("$.suppliedMaterials[0].detailText", is("A-共通詳細")))
-        .andExpect(jsonPath("$.suppliedMaterials[0].proofRoundCount", is(2)))
-        .andExpect(jsonPath("$.suppliedMaterials[0].consumedQuantity", is(19)))
-        .andExpect(jsonPath("$.suppliedMaterials[0].formalRequiredQuantity", nullValue()))
-        .andExpect(jsonPath("$.suppliedMaterials[0].totalQuantity", is(19)))
-        .andExpect(jsonPath("$.suppliedMaterials[1].materialName", is("支給アクリル板")))
-        .andExpect(jsonPath("$.suppliedMaterials[1].detailText", is("B-別詳細")))
-        .andExpect(jsonPath("$.suppliedMaterials[1].proofRoundCount", is(2)))
-        .andExpect(jsonPath("$.suppliedMaterials[1].consumedQuantity", is(7)))
-        .andExpect(jsonPath("$.suppliedMaterials[1].totalQuantity", is(7)));
+        .andExpect(jsonPath("$.suppliedMaterials.length()", is(1)))
+        .andExpect(jsonPath("$.suppliedMaterials[0].sourceGridWorkbookId", is((int) quoteSource.workbookId())))
+        .andExpect(jsonPath("$.suppliedMaterials[0].sourceGridSheetName", is(quoteSource.sheetName())))
+        .andExpect(jsonPath("$.suppliedMaterials[0].sourceRowKey", is(quoteSource.rowKey())))
+        .andExpect(jsonPath("$.suppliedMaterials[0].materialName", is("台紙")))
+        .andExpect(jsonPath("$.suppliedMaterials[0].materialSpec", is("カード210g/㎡ / 90×140 / 4C/0C / 断裁 / 裏スリット")))
+        .andExpect(jsonPath("$.suppliedMaterials[0].quantity", is(12000)))
+        .andExpect(jsonPath("$.suppliedMaterials[0].orderTarget", is("資料")))
+        .andExpect(jsonPath("$.suppliedMaterials[0].quoteNote", is("見積備考")))
+        .andExpect(jsonPath("$.suppliedMaterials[0].proofRoundCount").doesNotExist())
+        .andExpect(jsonPath("$.suppliedMaterials[0].formalRequiredQuantity").doesNotExist())
+        .andExpect(jsonPath("$.suppliedMaterials[0].unitCost").doesNotExist())
+        .andExpect(jsonPath("$.suppliedMaterials[0].amount").doesNotExist());
 
     long massAddressId =
         jdbcTemplate.queryForObject(
@@ -1549,31 +1884,191 @@ class TcpProductionApiApplicationTests {
                     {
                       "items": [
                         {
-                          "sourceSuppliedMaterialId": %d,
-                          "formalRequiredQuantity": 88,
-                          "remark": "正式生産追加分"
+                          "sourceGridWorkbookId": %d,
+                          "sourceGridSheetName": "%s",
+                          "sourceRowKey": "%s",
+                          "remark": "正式生産備考"
                         }
                       ]
                     }
                     """
-                        .formatted(suppliedMaterialId)))
+                        .formatted(quoteSource.workbookId(), quoteSource.sheetName(), quoteSource.rowKey())))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.suppliedMaterials.length()", is(2)))
-        .andExpect(jsonPath("$.suppliedMaterials[0].detailText", is("A-共通詳細")))
-        .andExpect(jsonPath("$.suppliedMaterials[0].proofRoundCount", is(2)))
-        .andExpect(jsonPath("$.suppliedMaterials[0].consumedQuantity", is(19)))
-        .andExpect(jsonPath("$.suppliedMaterials[0].formalRequiredQuantity", is(88)))
-        .andExpect(jsonPath("$.suppliedMaterials[0].totalQuantity", is(107)))
-        .andExpect(jsonPath("$.suppliedMaterials[0].remark", is("正式生産追加分")))
-        .andExpect(jsonPath("$.suppliedMaterials[1].detailText", is("B-別詳細")))
-        .andExpect(jsonPath("$.suppliedMaterials[1].formalRequiredQuantity", nullValue()))
-        .andExpect(jsonPath("$.suppliedMaterials[1].totalQuantity", is(7)));
-  }
+        .andExpect(jsonPath("$.suppliedMaterials.length()", is(1)))
+        .andExpect(jsonPath("$.suppliedMaterials[0].sourceRowKey", is(quoteSource.rowKey())))
+        .andExpect(jsonPath("$.suppliedMaterials[0].remark", is("正式生産備考")))
+	        .andExpect(jsonPath("$.suppliedMaterials[0].formalRequiredQuantity").doesNotExist());
+	  }
 
-  @Test
-  void productionContactAggregatesSkuItemsByOriginalReproofStyleChain() throws Exception {
+	  @Test
+	  void plateReleaseProductionFilesPrintItemsAndOutputPriceVisibility() throws Exception {
+	    ProofSeed seed = seedProof("PROOF_APPROVED");
+	    insertProductionResult(seed, 20, 0);
+	    insertFeedback(seed, "OK", null);
+	    insertQuoteSuppliedMaterialSource(seed.caseId());
+	    long packageId = IDS.incrementAndGet();
+	    jdbcTemplate.update(
+	        """
+	        insert into production_delivery_packages
+	          (production_delivery_package_id, case_id, source_proof_request_id, package_status)
+	        values (?, ?, ?, 'WAITING_PRODUCTION_ORDER')
+	        """,
+	        packageId,
+	        seed.caseId(),
+	        seed.proofId());
+
+	    JsonNode initialBody =
+	        objectMapper.readTree(
+	            mockMvc
+	                .perform(
+	                    get("/api/production/v1/production-delivery-packages/by-case/{caseId}", seed.caseId())
+	                        .header("Authorization", bearerToken()))
+	                .andExpect(status().isOk())
+	                .andExpect(jsonPath("$.plateReleasePrintItems.length()", is(2)))
+	                .andReturn()
+	                .getResponse()
+	                .getContentAsString());
+	    long skuItemId = initialBody.get("skuItems").get(0).get("skuItemId").asLong();
+	    long boxPrintItemId = initialBody.get("plateReleasePrintItems").get(0).get("printItemId").asLong();
+
+	    mockMvc
+	        .perform(
+	            put("/api/production/v1/production-delivery-packages/{packageId}", packageId)
+	                .header("Authorization", bearerToken())
+	                .contentType("application/json")
+	                .content(
+	                    """
+	                    {
+	                      "customerOrderNo": "PO-V9",
+	                      "labelTitle": "V9専用ラベルタイトル",
+	                      "productionNote": "生産メモ",
+	                      "deliveryNote": "納品メモ",
+	                      "releaseType": "NEW",
+	                      "deliveryNoteType": "TEMPORARY",
+	                      "customCartonLabelRequired": false
+	                    }
+	                    """))
+	        .andExpect(status().isOk())
+	        .andExpect(jsonPath("$.labelTitle", is("V9専用ラベルタイトル")))
+	        .andExpect(jsonPath("$.productName", is("Test Product")));
+
+	    mockMvc
+	        .perform(
+	            put("/api/production/v1/production-delivery-packages/{packageId}/sku-items", packageId)
+	                .header("Authorization", bearerToken())
+	                .contentType("application/json")
+	                .content(
+	                    """
+	                    {
+	                      "items": [
+	                        {
+	                          "skuItemId": %d,
+	                          "sourceSampleItemId": %d,
+	                          "sortOrder": 10,
+	                          "skuCode": "SKU-V9",
+	                          "janCode": "JAN-KEEP",
+	                          "priceLabelCode": "PT-V9-001",
+	                          "patternName": "柄A",
+	                          "productName": "Test Product",
+	                          "massProductionQuantity": 1200,
+	                          "sampleTcpQuantity": 5,
+	                          "sampleLicensorQuantity": 15,
+	                          "extraQuantity": 0,
+	                          "cartonPackingQuantity": 50,
+	                          "isAddedAfterProof": false,
+	                          "excludedFromProduction": false
+	                        }
+	                      ]
+	                    }
+	                    """
+	                        .formatted(skuItemId, seed.sampleItemId())))
+	        .andExpect(status().isOk())
+	        .andExpect(jsonPath("$.skuItems[0].priceLabelCode", is("PT-V9-001")))
+	        .andExpect(jsonPath("$.skuItems[0].manufacturingTotalQuantity", is(1200)));
+
+	    jdbcTemplate.update(
+	        """
+	        insert into business_files
+	          (biz_type, biz_id, case_id, file_type, file_name, file_url)
+	        values ('production_sku_item', ?, ?, 'plate_release_artwork', '柄A-下版後生産資料.pdf', '/files/v9-artwork.pdf')
+	        """,
+	        String.valueOf(skuItemId),
+	        seed.caseId());
+	    mockMvc
+	        .perform(
+	            put("/api/production/v1/production-delivery-packages/{packageId}/plate-release-print-items", packageId)
+	                .header("Authorization", bearerToken())
+	                .contentType("application/json")
+	                .content(
+	                    """
+	                    {
+	                      "items": [
+	                        {
+	                          "printItemId": %d,
+	                          "itemType": "BOX",
+	                          "itemName": "外箱BOX",
+	                          "customerConfirmationStatus": "確認済",
+	                          "orderMethod": "メール",
+	                          "orderStatus": "発注済",
+	                          "orderedDate": "2026-05-19",
+	                          "remark": "メールで下单",
+	                          "sortOrder": 10
+	                        }
+	                      ]
+	                    }
+	                    """
+	                        .formatted(boxPrintItemId)))
+	        .andExpect(status().isOk())
+	        .andExpect(jsonPath("$.plateReleasePrintItems[0].itemName", is("外箱BOX")))
+	        .andExpect(jsonPath("$.plateReleasePrintItems[0].customerConfirmationStatus", is("確認済")))
+	        .andExpect(jsonPath("$.plateReleasePrintItems[0].orderMethod", is("メール")));
+
+	    jdbcTemplate.update(
+	        """
+	        insert into business_files
+	          (biz_type, biz_id, case_id, file_type, file_name, file_url)
+	        values ('production_plate_release_print_item', ?, ?, 'order_transmission_evidence', 'BOX-送信控え.pdf', '/files/box-evidence.pdf')
+	        """,
+	        String.valueOf(boxPrintItemId),
+	        seed.caseId());
+
+	    mockMvc
+	        .perform(
+	            get("/api/production/v1/production-delivery-packages/by-case/{caseId}", seed.caseId())
+	                .header("Authorization", bearerToken()))
+	        .andExpect(status().isOk())
+	        .andExpect(jsonPath("$.skuItems[0].plateReleaseFiles[0].bizType", is("production_sku_item")))
+	        .andExpect(jsonPath("$.skuItems[0].plateReleaseFiles[0].fileType", is("plate_release_artwork")))
+	        .andExpect(jsonPath("$.plateReleasePrintItems[0].evidenceFiles[0].bizType", is("production_plate_release_print_item")))
+	        .andExpect(jsonPath("$.plateReleasePrintItems[0].evidenceFiles[0].fileType", is("order_transmission_evidence")));
+
+	    mockMvc
+	        .perform(
+	            get("/api/production/v1/production-delivery-packages/{packageId}/outputs?target=IN_HOUSE_FACTORY", packageId)
+	                .header("Authorization", bearerToken()))
+	        .andExpect(status().isOk())
+	        .andExpect(jsonPath("$.target", is("IN_HOUSE_FACTORY")))
+	        .andExpect(jsonPath("$.showManufacturingPrice", is(true)))
+	        .andExpect(jsonPath("$.labelTitle", is("V9専用ラベルタイトル")))
+	        .andExpect(jsonPath("$.items[0].priceLabelCode", is("PT-V9-001")))
+	        .andExpect(jsonPath("$.items[0].manufacturingUnitPrice", is(12.34)))
+	        .andExpect(jsonPath("$.items[0].manufacturingAmount", is(14808.00)));
+
+	    mockMvc
+	        .perform(
+	            get("/api/production/v1/production-delivery-packages/{packageId}/outputs?target=THIRD_PARTY", packageId)
+	                .header("Authorization", bearerToken()))
+	        .andExpect(status().isOk())
+	        .andExpect(jsonPath("$.target", is("THIRD_PARTY")))
+	        .andExpect(jsonPath("$.showManufacturingPrice", is(false)))
+	        .andExpect(jsonPath("$.items[0].manufacturingUnitPrice").doesNotExist())
+	        .andExpect(jsonPath("$.items[0].manufacturingAmount").doesNotExist());
+	  }
+
+	  @Test
+	  void productionContactAggregatesSkuItemsByOriginalReproofStyleChain() throws Exception {
     ProofSeed seed = seedProof("PROOF_APPROVED");
-    long okFirstRoundSampleItemId = insertSampleItem(seed.proofId(), seed.caseId(), "スタイルB");
+    long okFirstRoundSampleItemId = insertSampleItem(seed.proofId(), seed.caseId(), "パタンB");
     insertProductionResult(seed, 20, 0);
     ProofSeed okFirstRoundSeed =
         new ProofSeed(seed.caseId(), seed.artworkDataId(), seed.proofId(), seed.proofNo(), okFirstRoundSampleItemId);
@@ -1625,7 +2120,7 @@ class TcpProductionApiApplicationTests {
         insert into production_proof_sample_items
           (sample_item_id, proof_request_id, case_id, source_sample_item_id, item_name,
            customer_requirement, customer_file_id, planned_quantity, status, sort_order)
-        values (?, ?, ?, ?, 'スタイルA 再版改名', '顧客要望', 22222, 5, 'PLANNED', 10)
+        values (?, ?, ?, ?, 'パタンA 再校正改名', '顧客要望', 22222, 5, 'PLANNED', 10)
         """,
         reproofSampleItemId,
         reproofId,
@@ -1680,14 +2175,14 @@ class TcpProductionApiApplicationTests {
                 .header("Authorization", bearerToken()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.skuItems.length()", is(2)))
-        .andExpect(jsonPath("$.skuItems[*].patternName", hasItems("スタイルA", "スタイルB")))
-        .andExpect(jsonPath("$.skuItems[0].patternName", is("スタイルB")))
+        .andExpect(jsonPath("$.skuItems[*].patternName", hasItems("パタンA", "パタンB")))
+        .andExpect(jsonPath("$.skuItems[0].patternName", is("パタンB")))
         .andExpect(jsonPath("$.skuItems[0].proofSampleAttemptCount", is(1)))
         .andExpect(jsonPath("$.skuItems[0].proofProducedQuantity", is(20)))
         .andExpect(jsonPath("$.skuItems[0].proofInternalDistributionQuantity", is(2)))
         .andExpect(jsonPath("$.skuItems[0].proofCustomerSendQuantity", is(18)))
         .andExpect(jsonPath("$.skuItems[0].manufacturingTotalQuantity", is(20)))
-        .andExpect(jsonPath("$.skuItems[1].patternName", is("スタイルA")))
+        .andExpect(jsonPath("$.skuItems[1].patternName", is("パタンA")))
         .andExpect(jsonPath("$.skuItems[1].sourceDesignFileId", is(22222)))
         .andExpect(jsonPath("$.skuItems[1].proofSampleAttemptCount", is(2)))
         .andExpect(jsonPath("$.skuItems[1].proofProducedQuantity", is(40)))
@@ -1745,7 +2240,7 @@ class TcpProductionApiApplicationTests {
         """,
         proofId,
         caseId);
-    long sampleItemId = insertSampleItem(proofId, caseId, "スタイルA");
+    long sampleItemId = insertSampleItem(proofId, caseId, "パタンA");
     return new ProofSeed(caseId, artworkId, proofId, proofNo, sampleItemId);
   }
 
@@ -1827,6 +2322,115 @@ class TcpProductionApiApplicationTests {
         detailText);
   }
 
+  private QuoteGridSource insertQuoteSuppliedMaterialSource(long caseId) {
+    long quoteVersionId = IDS.incrementAndGet();
+    long workbookId = IDS.incrementAndGet();
+    long sheetId = IDS.incrementAndGet();
+    jdbcTemplate.update(
+        """
+        update core_cases
+        set actual_quantity = 12000, expected_quantity = 12000
+        where case_id = ?
+        """,
+        caseId);
+    jdbcTemplate.update(
+        """
+        insert into quote_versions
+          (quote_version_id, case_id, version_no, status, change_summary)
+        values (?, ?, 'V1.0', '現行', 'V8 quote supplied material source')
+        """,
+        quoteVersionId,
+        caseId);
+    jdbcTemplate.update(
+        """
+        insert into quote_cost_grid_workbooks
+          (grid_workbook_id, case_id, quote_version_id, template_version_id, status, readonly_flag)
+        values (?, ?, ?, 1, 'ACTIVE', false)
+        """,
+        workbookId,
+        caseId,
+        quoteVersionId);
+    jdbcTemplate.update(
+        """
+        insert into quote_cost_grid_workbook_sheets
+          (workbook_sheet_id, grid_workbook_id, sheet_name, sheet_role, sort_order)
+        values (?, ?, '12000', 'cost_quantity', 10)
+        """,
+        sheetId,
+        workbookId);
+    insertGridColumn(sheetId, "partName", "B", "品目", "text", "partName", 20);
+    insertGridColumn(sheetId, "materialName", "D", "材料", "text", "materialName", 40);
+    insertGridColumn(sheetId, "size", "G", "仕様", "text", "size", 70);
+    insertGridColumn(sheetId, "print", "J", "印刷", "text", "print", 100);
+    insertGridColumn(sheetId, "process", "Q", "加工", "text", "process", 170);
+	    insertGridColumn(sheetId, "processor", "R", "発注先 / 加工方", "text", "processor", 180);
+	    insertGridColumn(sheetId, "orderQtyFormula", "AC", "発注数量", "number", "orderQtyFormula", 290);
+	    insertGridColumn(sheetId, "unitPrice", "AF", "製造単価", "number", "unitPrice", 320);
+	    insertGridColumn(sheetId, "note", "AJ", "備考", "text", "note", 360);
+    insertGridColumn(sheetId, "suppliedMaterialFlag", "AS", "支給資材", "boolean", "suppliedMaterialFlag", 450);
+
+    insertQuoteSourceRow(sheetId, "backing", 13, "台紙", true);
+    insertQuoteSourceRow(sheetId, "opp", 19, "OPP袋", false);
+    return new QuoteGridSource(workbookId, "12000", "backing");
+  }
+
+  private void insertGridColumn(
+      long sheetId, String columnKey, String columnRef, String label, String valueType, String sourceField, int sortOrder) {
+    jdbcTemplate.update(
+        """
+        insert into quote_cost_grid_workbook_columns
+          (workbook_sheet_id, column_key, column_ref, label, value_type, source_field, editable, sensitive_flag, sort_order)
+        values (?, ?, ?, ?, ?, ?, true, false, ?)
+        """,
+        sheetId,
+        columnKey,
+        columnRef,
+        label,
+        valueType,
+        sourceField,
+        sortOrder);
+  }
+
+  private void insertQuoteSourceRow(long sheetId, String rowKey, int rowNo, String label, boolean suppliedMaterial) {
+    jdbcTemplate.update(
+        """
+        insert into quote_cost_grid_workbook_rows
+          (workbook_sheet_id, row_key, row_no, label, sort_order)
+        values (?, ?, ?, ?, ?)
+        """,
+        sheetId,
+        rowKey,
+        rowNo,
+        label,
+        rowNo);
+    insertGridCell(sheetId, rowKey, "partName", "B" + rowNo, label);
+    insertGridCell(sheetId, rowKey, "materialName", "D" + rowNo, rowKey.equals("backing") ? "カード210g/㎡" : "OPP #40 クリア");
+    insertGridCell(sheetId, rowKey, "size", "G" + rowNo, rowKey.equals("backing") ? "90×140" : "CH-17");
+    insertGridCell(sheetId, rowKey, "print", "J" + rowNo, rowKey.equals("backing") ? "4C/0C" : "");
+    insertGridCell(sheetId, rowKey, "process", "Q" + rowNo, rowKey.equals("backing") ? "断裁 / 裏スリット" : "袋詰め");
+	    insertGridCell(sheetId, rowKey, "processor", "R" + rowNo, rowKey.equals("backing") ? "資料" : "包装工場");
+	    insertGridCell(sheetId, rowKey, "orderQtyFormula", "AC" + rowNo, rowKey.equals("backing") ? "12000" : "12000");
+	    insertGridCell(sheetId, rowKey, "unitPrice", "AF" + rowNo, rowKey.equals("backing") ? "12.34" : "5.67");
+	    insertGridCell(sheetId, rowKey, "note", "AJ" + rowNo, rowKey.equals("backing") ? "見積備考" : "未チェック行");
+    insertGridCell(sheetId, rowKey, "suppliedMaterialFlag", "AS" + rowNo, suppliedMaterial ? "true" : "false");
+  }
+
+  private void insertGridCell(long sheetId, String rowKey, String columnKey, String cellRef, String value) {
+    jdbcTemplate.update(
+        """
+        insert into quote_cost_grid_workbook_cells
+          (workbook_sheet_id, row_key, column_key, cell_ref, cell_role, value_type,
+           raw_value, calculated_value, editable, sensitive_flag, overridden, sort_order)
+        values (?, ?, ?, ?, 'input', 'text', ?, ?, true, false, false, 0)
+        """,
+        sheetId,
+        rowKey,
+        columnKey,
+        cellRef,
+        value,
+        value);
+  }
+
   private long insertProofRound(
       long caseId, long artworkId, String status, int roundNo, long previousProofId, String parentProofNo) {
     long proofId = IDS.incrementAndGet();
@@ -1857,4 +2461,6 @@ class TcpProductionApiApplicationTests {
 
   private record ProofSeed(
       long caseId, long artworkDataId, long proofId, String proofNo, long sampleItemId) {}
+
+  private record QuoteGridSource(long workbookId, String sheetName, String rowKey) {}
 }

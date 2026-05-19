@@ -303,7 +303,12 @@ class TcpQuoteApiApplicationTests {
     assertFalse(hasSheetRole(workbook, "style_detail_template"));
     assertFalse(hasSheetRole(workbook, "content_template"));
     assertTrue(hasSheet(workbook, "御見積書"));
+    JsonNode quantitySheet = sheetByRole(workbook, "cost_quantity");
+    JsonNode suppliedMaterialColumn = findByText(quantitySheet.get("columns"), "sourceField", "suppliedMaterialFlag");
+    assertEquals("支給資材", suppliedMaterialColumn.get("label").asText());
+    assertEquals("boolean", suppliedMaterialColumn.get("valueType").asText());
     assertCellMissing(workbook, "7500", "L10");
+    assertCellValue(workbook, "7500", "AS13", "false");
     assertCellValue(workbook, "7500", "AC13", "7500");
     assertCellValue(workbook, "7500", "B13", "本体");
     assertCellValue(workbook, "7500", "D13", "透明アクリル3mm厚");
@@ -387,6 +392,14 @@ class TcpQuoteApiApplicationTests {
             """);
     assertCellValue(restored, "7500", "AF13", "230");
     assertCellValue(restored, "7500", "AH13", "1725000");
+
+    JsonNode suppliedMaterialFlagged =
+        patchCells(
+            workbookId,
+            """
+            { "cells": [{ "sheetName": "7500", "cellRef": "AS13", "rawValue": "true" }] }
+            """);
+    assertCellValue(suppliedMaterialFlagged, "7500", "AS13", "true");
   }
 
   @Test

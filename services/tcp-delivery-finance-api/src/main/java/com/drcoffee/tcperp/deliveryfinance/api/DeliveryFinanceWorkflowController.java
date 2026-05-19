@@ -5,11 +5,13 @@ import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Set;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -18,6 +20,9 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/delivery-finance/v1")
 class DeliveryFinanceWorkflowController {
+  private static final Set<String> CUSTOMER_ORDER_RECEIVED_STATUSES =
+      Set.of("未受領", "受領済", "後日提出予定", "不要");
+
   private final JdbcTemplate jdbcTemplate;
   private final SalesPostingService salesPostingService;
 
@@ -191,28 +196,51 @@ class DeliveryFinanceWorkflowController {
   @PostMapping("/customer-orders/{caseId}/receive")
   CustomerOrderDto receiveCustomerOrder(
       @PathVariable("caseId") long caseId, @RequestBody CustomerOrderInput input, CurrentUser user) {
+    return saveCustomerOrderStatus(
+        caseId,
+        new CustomerOrderInput(
+            input.orderNo(),
+            "受領済",
+            input.receivedDate(),
+            input.customerContactName(),
+            input.amountChecked(),
+            input.quantityChecked(),
+            input.fileId(),
+            input.remark()),
+        user);
+  }
+
+  @PutMapping("/customer-orders/{caseId}")
+  CustomerOrderDto saveCustomerOrderStatus(
+      @PathVariable("caseId") long caseId, @RequestBody CustomerOrderInput input, CurrentUser user) {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
-    if (input.fileId() == null) {
-      throw business(HttpStatus.BAD_REQUEST, "CUSTOMER_ORDER_FILE_REQUIRED", "顧客発注書ファイルを入力してください。");
-    }
+    ensureCustomerOrder(caseId);
+    String receivedStatus = normalizeCustomerOrderStatus(input.receivedStatus());
     jdbcTemplate.update(
         """
         update delivery_customer_orders
-        set order_no = ?, received_status = '受領済み', received_date = coalesce(?, current_date),
+        set order_no = ?, received_status = ?,
+            received_date = case when ? = '受領済' then coalesce(?, current_date) else null end,
             received_by = ?, customer_contact_name = ?, amount_checked = ?,
             quantity_checked = ?, file_id = ?, remark = ?, updated_at = current_timestamp
         where case_id = ?
+        order by customer_order_id desc
+        limit 1
         """,
-        input.orderNo(),
+        trimToNull(input.orderNo()),
+        receivedStatus,
+        receivedStatus,
         sqlDate(input.receivedDate()),
-        user == null ? null : user.userId(),
+        "受領済".equals(receivedStatus) ? (user == null ? null : user.userId()) : null,
         input.customerContactName(),
         Boolean.TRUE.equals(input.amountChecked()),
         Boolean.TRUE.equals(input.quantityChecked()),
         input.fileId(),
         input.remark(),
         caseId);
-    updateCaseStatus(caseId, "SALES_DATA_NOT_IMPORTED", "顧客発注書受領");
+    if ("受領済".equals(receivedStatus) || "不要".equals(receivedStatus)) {
+      advanceAfterCustomerOrderAccepted(caseId, receivedStatus);
+    }
     return customerOrder(caseId);
   }
 
@@ -325,6 +353,34 @@ class DeliveryFinanceWorkflowController {
         caseId,
         caseId,
         caseId);
+    jdbcTemplate.update(
+        """
+        insert into delivery_customer_orders (case_id, received_status)
+        select ?, '未受領'
+        where not exists (select 1 from delivery_customer_orders o where o.case_id = ?)
+        """,
+        caseId,
+        caseId);
+  }
+
+  private void advanceAfterCustomerOrderAccepted(long caseId, String receivedStatus) {
+    int updated =
+        jdbcTemplate.update(
+            """
+            update core_cases
+            set status = 'SALES_DATA_NOT_IMPORTED', updated_at = current_timestamp
+            where case_id = ? and status = 'CUSTOMER_ORDER_NOT_RECEIVED'
+            """,
+            caseId);
+    if (updated > 0) {
+      jdbcTemplate.update(
+          """
+          insert into core_business_activities (case_id, actor_name, action_text, activity_type, color)
+          values (?, 'QuoteFlow', ?, 'DELIVERY_FINANCE', 'blue')
+          """,
+          caseId,
+          "受領済".equals(receivedStatus) ? "顧客発注書受領" : "顧客注文書不要確認");
+    }
   }
 
   private void ensureSalesImport(long caseId) {
@@ -446,6 +502,21 @@ class DeliveryFinanceWorkflowController {
 
   private static String defaultString(String value, String fallback) {
     return value == null || value.isBlank() ? fallback : value;
+  }
+
+  private static String normalizeCustomerOrderStatus(String value) {
+    String status = defaultString(value, "未受領");
+    if (!CUSTOMER_ORDER_RECEIVED_STATUSES.contains(status)) {
+      throw business(HttpStatus.BAD_REQUEST, "CUSTOMER_ORDER_STATUS_INVALID", "注文書受領状況が正しくありません。");
+    }
+    return status;
+  }
+
+  private static String trimToNull(String value) {
+    if (value == null || value.isBlank()) {
+      return null;
+    }
+    return value.trim();
   }
 
   private static ResponseStatusException business(HttpStatus status, String code, String message) {
@@ -621,6 +692,7 @@ class DeliveryFinanceWorkflowController {
 
   record CustomerOrderInput(
       String orderNo,
+      String receivedStatus,
       String receivedDate,
       String customerContactName,
       Boolean amountChecked,

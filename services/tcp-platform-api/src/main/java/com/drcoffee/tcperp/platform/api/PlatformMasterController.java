@@ -215,8 +215,8 @@ class PlatformMasterController {
   List<CustomerAddressDto> customerAddresses(@PathVariable("customerId") long customerId) {
     return jdbcTemplate.query(
         """
-        select customer_address_id, customer_id, address_code, address_name, postal_code, address,
-               is_default_delivery, status, remark
+        select customer_address_id, customer_id, address_code, address_name, recipient_department,
+               recipient_name, postal_code, address, phone, is_default_delivery, status, remark
         from platform_customer_addresses
         where customer_id = ?
         order by is_default_delivery desc, customer_address_id
@@ -246,19 +246,22 @@ class PlatformMasterController {
               connection.prepareStatement(
                   """
                   insert into platform_customer_addresses
-                    (customer_id, address_code, address_name, postal_code, address,
-                     is_default_delivery, status, remark)
-                  values (?, ?, ?, ?, ?, ?, ?, ?)
+                    (customer_id, address_code, address_name, recipient_department, recipient_name,
+                     postal_code, address, phone, is_default_delivery, status, remark)
+                  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                   """,
                   Statement.RETURN_GENERATED_KEYS);
           statement.setLong(1, customerId);
           statement.setString(2, blankToNull(input.addressCode()));
           statement.setString(3, blankToNull(input.addressName()));
-          statement.setString(4, blankToNull(input.postalCode()));
-          statement.setString(5, requiredValue(input.address(), "address"));
-          statement.setBoolean(6, defaultAddress);
-          statement.setString(7, defaultValue(input.status(), "ACTIVE"));
-          statement.setString(8, blankToNull(input.remark()));
+          statement.setString(4, blankToNull(input.recipientDepartment()));
+          statement.setString(5, blankToNull(input.recipientName()));
+          statement.setString(6, blankToNull(input.postalCode()));
+          statement.setString(7, requiredValue(input.address(), "address"));
+          statement.setString(8, blankToNull(input.phone()));
+          statement.setBoolean(9, defaultAddress);
+          statement.setString(10, defaultValue(input.status(), "ACTIVE"));
+          statement.setString(11, blankToNull(input.remark()));
           return statement;
         },
         keyHolder);
@@ -1345,8 +1348,8 @@ class PlatformMasterController {
   private CustomerAddressDto getCustomerAddress(long id) {
     return jdbcTemplate.queryForObject(
         """
-        select customer_address_id, customer_id, address_code, address_name, postal_code, address,
-               is_default_delivery, status, remark
+        select customer_address_id, customer_id, address_code, address_name, recipient_department,
+               recipient_name, postal_code, address, phone, is_default_delivery, status, remark
         from platform_customer_addresses
         where customer_address_id = ?
         """,
@@ -1523,8 +1526,11 @@ class PlatformMasterController {
         rs.getLong("customer_id"),
         rs.getString("address_code"),
         rs.getString("address_name"),
+        rs.getString("recipient_department"),
+        rs.getString("recipient_name"),
         rs.getString("postal_code"),
         rs.getString("address"),
+        rs.getString("phone"),
         rs.getBoolean("is_default_delivery"),
         rs.getString("status"),
         rs.getString("remark"),
@@ -2302,8 +2308,11 @@ class PlatformMasterController {
           new CustomerAddressInput(
               address.addressCode(),
               address.addressName(),
+              address.recipientDepartment(),
+              address.recipientName(),
               address.postalCode(),
               address.address(),
+              address.phone(),
               i == 0 || Boolean.TRUE.equals(address.isDefaultDelivery()),
               address.status(),
               address.remark());
@@ -2332,8 +2341,8 @@ class PlatformMasterController {
     List<CustomerAddressDto> addresses =
         jdbcTemplate.query(
             """
-            select customer_address_id, customer_id, address_code, address_name, postal_code, address,
-                   is_default_delivery, status, remark
+            select customer_address_id, customer_id, address_code, address_name, recipient_department,
+                   recipient_name, postal_code, address, phone, is_default_delivery, status, remark
             from platform_customer_addresses
             where customer_id = ? and status = 'ACTIVE'
             order by is_default_delivery desc, customer_address_id
@@ -2400,8 +2409,11 @@ class PlatformMasterController {
   record CustomerAddressInput(
       String addressCode,
       String addressName,
+      String recipientDepartment,
+      String recipientName,
       String postalCode,
       String address,
+      String phone,
       Boolean isDefaultDelivery,
       String status,
       String remark) {}
@@ -2630,8 +2642,11 @@ class PlatformMasterController {
       long customerId,
       String addressCode,
       String addressName,
+      String recipientDepartment,
+      String recipientName,
       String postalCode,
       String address,
+      String phone,
       boolean isDefaultDelivery,
       String status,
       String remark,

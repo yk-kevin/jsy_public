@@ -50,6 +50,8 @@ class ProductionWorkflowController {
   private static final String INTERNAL_DISTRIBUTION = "INTERNAL_DISTRIBUTION";
   private static final String SALES_KEEP = "SALES_KEEP";
   private static final String CUSTOMER_SEND = "CUSTOMER_SEND";
+  private static final String SAMPLE_NOT_REQUIRED = "SAMPLE_NOT_REQUIRED";
+  private static final Set<String> PROOF_PATTERN_DECISIONS = Set.of("OK", "PARTIAL_OK", "NG");
   private static final Set<String> STOCK_MOVEMENT_TYPES =
       Set.of(SALES_EFFECTIVE_RECEIVE, INTERNAL_DISTRIBUTION, SALES_KEEP, CUSTOMER_SEND);
   private final JdbcTemplate jdbcTemplate;
@@ -365,8 +367,8 @@ class ProductionWorkflowController {
       throw business(HttpStatus.CONFLICT, "REPROOF_ALREADY_EXISTS", "再校正依頼はすでに作成済みです。");
     }
     requireProofOperation(current.proofRequestId(), Set.of(REPROOF_REQUIRED));
-    if (!hasRemakeSample(current.proofRequestId())) {
-      throw business(HttpStatus.CONFLICT, "NO_REMAKE_SAMPLE_ITEMS", "再校正対象の校正品がありません。");
+    if (!hasReproofPattern(current.proofRequestId())) {
+      throw business(HttpStatus.CONFLICT, "NO_REPROOF_PATTERN_ITEMS", "再校正対象のパタンがありません。");
     }
     Integer nextRound =
         jdbcTemplate.queryForObject(
@@ -453,7 +455,7 @@ class ProductionWorkflowController {
       copyProofFiles(current.proofRequestId(), newProofRequestId, current.caseId());
     }
     copyProofRequestFormValues(current.proofRequestId(), newProofRequestId, user);
-    copyRemakeSampleItems(current.proofRequestId(), newProofRequestId, current.caseId());
+    copyReproofPatternItems(current.proofRequestId(), newProofRequestId, current.caseId());
     copySuppliedMaterials(current.proofRequestId(), newProofRequestId, current.caseId(), user);
     Long receivingId = latestReceivingId(current.proofRequestId());
     if (receivingId != null) {
@@ -635,7 +637,7 @@ class ProductionWorkflowController {
                         Statement.RETURN_GENERATED_KEYS);
                 statement.setLong(1, identity.proofRequestId());
                 statement.setLong(2, identity.caseId());
-                statement.setString(3, defaultString(item.itemName(), sampleStyleName(itemIndex)));
+                statement.setString(3, defaultString(item.itemName(), samplePatternName(itemIndex)));
                 statement.setString(4, item.customerRequirement());
                 statement.setObject(5, item.customerFileId());
                 statement.setObject(6, item.plannedQuantity());
@@ -682,6 +684,9 @@ class ProductionWorkflowController {
     requireRole(user, "ADMIN", "FACTORY");
     SampleItemIdentity identity = sampleItemIdentity(sampleItemId);
     requireProofOperation(identity.proofRequestId(), Set.of(PROOF_SAMPLE_IN_PROGRESS));
+    if (!sampleRequiresProduction(sampleItemId)) {
+      throw business(HttpStatus.BAD_REQUEST, "SAMPLE_NOT_REQUIRED", "サンプル提出不要のパタンは生産結果を登録できません。");
+    }
     int producedQuantity = requirePositive(input.producedQuantity());
     int discardedQuantity = requireNonNegative(input.discardedQuantity());
     jdbcTemplate.update(
@@ -720,7 +725,10 @@ class ProductionWorkflowController {
     requireProofOperation(proof.proofRequestId(), Set.of(PROOF_SAMPLE_IN_PROGRESS));
     SampleItemIdentity item = sampleItemIdentity(input.sampleItemId());
     if (item.proofRequestId() != proof.proofRequestId()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "指定されたスタイルはこの校正依頼に紐づいていません。");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "指定されたパタンはこの校正依頼に紐づいていません。");
+    }
+    if (!sampleRequiresProduction(input.sampleItemId())) {
+      throw business(HttpStatus.BAD_REQUEST, "SAMPLE_NOT_REQUIRED", "サンプル提出不要のパタンは発送登録できません。");
     }
     String destinationType = defaultString(input.destinationType(), "SALES");
     validateShipmentDestinationType(destinationType);
@@ -762,7 +770,10 @@ class ProductionWorkflowController {
         int quantity = requirePositive(item.quantity());
         SampleItemIdentity sampleItem = sampleItemIdentity(item.sampleItemId());
         if (sampleItem.proofRequestId() != proof.proofRequestId()) {
-          throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "指定されたスタイルはこの校正依頼に紐づいていません。");
+          throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "指定されたパタンはこの校正依頼に紐づいていません。");
+        }
+        if (!sampleRequiresProduction(item.sampleItemId())) {
+          continue;
         }
         insertSampleShipment(
             proof,
@@ -1001,7 +1012,10 @@ class ProductionWorkflowController {
     requireProofOperation(proof.proofRequestId(), Set.of(PROOF_SAMPLE_RECEIVING));
     SampleItemIdentity item = sampleItemIdentity(input.sampleItemId());
     if (item.proofRequestId() != proof.proofRequestId()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "指定されたスタイルはこの校正依頼に紐づいていません。");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "指定されたパタンはこの校正依頼に紐づいていません。");
+    }
+    if (!sampleRequiresProduction(input.sampleItemId())) {
+      throw business(HttpStatus.BAD_REQUEST, "SAMPLE_NOT_REQUIRED", "サンプル提出不要のパタンは在庫移動を登録できません。");
     }
     String movementType = input.movementType();
     if (movementType == null || movementType.isBlank() || !STOCK_MOVEMENT_TYPES.contains(movementType)) {
@@ -1042,7 +1056,7 @@ class ProductionWorkflowController {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "この在庫移動区分は利用できません。");
     }
     int quantity = requirePositive(input.quantity());
-    List<Long> sampleIds = sampleItemIds(proof.proofRequestId());
+    List<Long> sampleIds = productionSampleItemIds(proof.proofRequestId());
     if (sampleIds.isEmpty()) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "配布できる校正品がありません。");
     }
@@ -1082,11 +1096,14 @@ class ProductionWorkflowController {
       for (SaveSampleFeedbackItemInput item : input.items()) {
         SampleItemIdentity sampleItem = sampleItemIdentity(item.sampleItemId());
         if (sampleItem.proofRequestId() != proof.proofRequestId()) {
-          throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "指定されたスタイルはこの校正依頼に紐づいていません。");
+          throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "指定されたパタンはこの校正依頼に紐づいていません。");
         }
         String decision = defaultString(item.decision(), "OK");
-        if ("REMAKE".equals(decision) && (item.reason() == null || item.reason().isBlank())) {
-          throw business(HttpStatus.BAD_REQUEST, "REMAKE_REASON_REQUIRED", "再校正理由を入力してください。");
+        if (!PROOF_PATTERN_DECISIONS.contains(decision)) {
+          throw business(HttpStatus.BAD_REQUEST, "INVALID_PROOF_PATTERN_DECISION", "判定は OK / 部分OK / NG から選択してください。");
+        }
+        if (isNonOkProofDecision(decision) && (item.reason() == null || item.reason().isBlank())) {
+          throw business(HttpStatus.BAD_REQUEST, "PROOF_PATTERN_REASON_REQUIRED", "NG理由または部分OK範囲を入力してください。");
         }
         jdbcTemplate.update(
             """
@@ -1109,11 +1126,11 @@ class ProductionWorkflowController {
             user == null ? null : user.userId());
       }
     }
-    if (hasRemakeSample(proof.proofRequestId())) {
-      updateProofStatus(proof.proofRequestId(), REPROOF_REQUIRED, "スタイルフィードバック: 再校正あり");
+    if (hasReproofPattern(proof.proofRequestId())) {
+      updateProofStatus(proof.proofRequestId(), REPROOF_REQUIRED, "パタンフィードバック: NG/部分OKあり");
     } else if (allSamplesHaveOkFeedback(proof.proofRequestId())) {
       updateProofOnlyStatus(proof.proofRequestId(), PROOF_APPROVED);
-      updateCaseStatus(proof.caseId(), WAITING_PLATE_RELEASE, "スタイルフィードバック: 全スタイルOK");
+      updateCaseStatus(proof.caseId(), WAITING_PLATE_RELEASE, "パタンフィードバック: 全パタンOK");
       ensureProductionDeliveryPackage(proof.caseId(), proof.proofRequestId(), user);
     }
     return proof(proofNo);
@@ -1775,13 +1792,27 @@ class ProductionWorkflowController {
   }
 
   private boolean factoryCompletionNotReady(long proofRequestId) {
-    Integer sampleCount =
+    Integer totalCount =
         jdbcTemplate.queryForObject(
             "select count(*) from production_proof_sample_items where proof_request_id = ?",
             Integer.class,
             proofRequestId);
-    if (sampleCount == null || sampleCount == 0) {
+    if (totalCount == null || totalCount == 0) {
       return true;
+    }
+    Integer requiredCount =
+        jdbcTemplate.queryForObject(
+            """
+            select count(*)
+            from production_proof_sample_items
+            where proof_request_id = ?
+              and status <> ?
+            """,
+            Integer.class,
+            proofRequestId,
+            SAMPLE_NOT_REQUIRED);
+    if (requiredCount == null || requiredCount == 0) {
+      return false;
     }
     Integer missingCount =
         jdbcTemplate.queryForObject(
@@ -1797,12 +1828,14 @@ class ProductionWorkflowController {
               group by sample_item_id
             ) s on s.sample_item_id = i.sample_item_id
             where i.proof_request_id = ?
+              and i.status <> ?
               and (coalesce(pr.produced_quantity, 0) <= 0
                    or coalesce(s.shipped_quantity, 0) <= 0)
             """,
             Integer.class,
             proofRequestId,
-            proofRequestId);
+            proofRequestId,
+            SAMPLE_NOT_REQUIRED);
     return missingCount != null && missingCount > 0;
   }
 
@@ -1957,23 +1990,23 @@ class ProductionWorkflowController {
         previousProofId);
   }
 
-  private void copyRemakeSampleItems(long previousProofId, long newProofId, long caseId) {
-    List<Long> remakeIds =
+  private void copyReproofPatternItems(long previousProofId, long newProofId, long caseId) {
+    List<Long> reproofPatternIds =
         jdbcTemplate.query(
             """
             select i.sample_item_id
             from production_proof_sample_items i
             join production_proof_sample_feedback_items f on f.sample_item_id = i.sample_item_id
             where i.proof_request_id = ?
-              and f.decision = 'REMAKE'
+              and f.decision <> 'OK'
             order by i.sort_order, i.sample_item_id
             """,
             (rs, rowNum) -> rs.getLong("sample_item_id"),
             previousProofId);
     int sort = 10;
-    for (Long remakeId : remakeIds) {
-      Long newSampleItemId = copySampleItem(remakeId, newProofId, caseId, sort);
-      copySampleItemFiles(remakeId, newSampleItemId, caseId);
+    for (Long reproofPatternId : reproofPatternIds) {
+      Long newSampleItemId = copySampleItem(reproofPatternId, newProofId, caseId, sort);
+      copySampleItemFiles(reproofPatternId, newSampleItemId, caseId);
       sort += 10;
     }
   }
@@ -2087,6 +2120,29 @@ class ProductionWorkflowController {
         proofRequestId);
   }
 
+  private List<Long> productionSampleItemIds(long proofRequestId) {
+    return jdbcTemplate.query(
+        """
+        select sample_item_id
+        from production_proof_sample_items
+        where proof_request_id = ?
+          and status <> ?
+        order by sort_order, sample_item_id
+        """,
+        (rs, rowNum) -> rs.getLong("sample_item_id"),
+        proofRequestId,
+        SAMPLE_NOT_REQUIRED);
+  }
+
+  private boolean sampleRequiresProduction(long sampleItemId) {
+    String status =
+        jdbcTemplate.queryForObject(
+            "select status from production_proof_sample_items where sample_item_id = ?",
+            String.class,
+            sampleItemId);
+    return !SAMPLE_NOT_REQUIRED.equals(status);
+  }
+
   private void deleteSampleItem(long sampleItemId) {
     jdbcTemplate.update("delete from production_proof_sample_feedback_items where sample_item_id = ?", sampleItemId);
     jdbcTemplate.update("delete from production_proof_sample_stock_movements where sample_item_id = ?", sampleItemId);
@@ -2096,18 +2152,22 @@ class ProductionWorkflowController {
     jdbcTemplate.update("delete from production_proof_sample_items where sample_item_id = ?", sampleItemId);
   }
 
-  private boolean hasRemakeSample(long proofRequestId) {
+  private boolean hasReproofPattern(long proofRequestId) {
     Integer count =
         jdbcTemplate.queryForObject(
             """
             select count(*)
             from production_proof_sample_feedback_items
             where proof_request_id = ?
-              and decision = 'REMAKE'
+              and decision <> 'OK'
             """,
             Integer.class,
             proofRequestId);
     return count != null && count > 0;
+  }
+
+  private static boolean isNonOkProofDecision(String decision) {
+    return decision != null && !"OK".equals(decision);
   }
 
   private boolean allSamplesHaveOkFeedback(long proofRequestId) {
@@ -2384,7 +2444,7 @@ class ProductionWorkflowController {
 
   private String lockedSampleItemName(Long sampleItemId, String inputItemName) {
     if (sampleItemId == null) {
-      return defaultString(inputItemName, "スタイル");
+      return defaultString(inputItemName, "パタン");
     }
     Long sourceSampleItemId =
         firstLong(
@@ -2395,17 +2455,17 @@ class ProductionWorkflowController {
             """,
             sampleItemId);
     if (sourceSampleItemId == null) {
-      return defaultString(inputItemName, "スタイル");
+      return defaultString(inputItemName, "パタン");
     }
     String rootName = rootSampleItemName(sourceSampleItemId);
     if (rootName == null) {
-      return defaultString(inputItemName, "スタイル");
+      return defaultString(inputItemName, "パタン");
     }
     if (inputItemName != null && !inputItemName.isBlank() && !rootName.equals(inputItemName)) {
       throw business(
           HttpStatus.BAD_REQUEST,
-          "REPROOF_SAMPLE_NAME_LOCKED",
-          "再版対象のスタイル名は変更できません。元のスタイル名を使用してください: " + rootName);
+          "REPROOF_PATTERN_NAME_LOCKED",
+          "再校正対象のパタン名は変更できません。元のパタン名を使用してください: " + rootName);
     }
     return rootName;
   }
@@ -2977,7 +3037,7 @@ class ProductionWorkflowController {
     return value == null || value.isBlank() ? fallback : value;
   }
 
-  private static String sampleStyleName(int index) {
+  private static String samplePatternName(int index) {
     int cursor = index + 1;
     StringBuilder label = new StringBuilder();
     while (cursor > 0) {
@@ -2985,7 +3045,7 @@ class ProductionWorkflowController {
       label.insert(0, (char) ('A' + (cursor % 26)));
       cursor = cursor / 26;
     }
-    return "スタイル" + label;
+    return "パタン" + label;
   }
 
   private static String blankToNull(String value) {

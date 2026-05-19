@@ -69,7 +69,7 @@ function proofRoundLabel(roundNo: number) {
   return labels[roundNo] ?? `第${roundNo}版`;
 }
 
-function sampleStyleName(index: number) {
+function samplePatternName(index: number) {
   let cursor = index + 1;
   let label = '';
   while (cursor > 0) {
@@ -77,8 +77,13 @@ function sampleStyleName(index: number) {
     label = String.fromCharCode(65 + (cursor % 26)) + label;
     cursor = Math.floor(cursor / 26);
   }
-  return `スタイル${label}`;
+  return `パタン${label}`;
 }
+
+const sampleRequirementOptions = [
+  { value: 'PLANNED', label: 'サンプル提出あり' },
+  { value: 'SAMPLE_NOT_REQUIRED', label: 'サンプル提出不要' }
+];
 
 export function ProofDetailPage() {
   const { id } = useParams();
@@ -175,7 +180,7 @@ export function ProofDetailPage() {
 
   async function uploadSampleCustomerFile(file: File, item?: ProofSampleItem) {
     if (!id || !main || !canEditSales || !item?.sampleItemId) {
-      message.warning('スタイルを保存してから顧客サンプル資料をアップロードしてください');
+      message.warning('パタンを保存してから顧客原稿資料をアップロードしてください');
       return false;
     }
     const uploaded = await platformClient.uploadBusinessFile(file, {
@@ -183,13 +188,13 @@ export function ProofDetailPage() {
       bizId: String(item.sampleItemId),
       caseId: main.caseId,
       fileType: 'customer_sample',
-      remark: `顧客サンプル資料:${item.itemName}`
+      remark: `顧客原稿資料:${item.itemName}`
     });
     const currentItems = (sampleForm.getFieldValue('items') ?? []) as Partial<ProofSampleItem>[];
     const updated = await platformClient.saveProofSampleItems(id, {
       items: currentItems.map((row, index) => ({
         sampleItemId: row.sampleItemId,
-        itemName: row.itemName || sampleStyleName(index),
+        itemName: row.itemName || samplePatternName(index),
         customerRequirement: row.customerRequirement,
         customerFileId: row.sampleItemId === item.sampleItemId ? uploaded.id : row.customerFileId,
         plannedQuantity: row.plannedQuantity,
@@ -247,7 +252,7 @@ export function ProofDetailPage() {
 
   function promptSamplePrepressUpload(file: File, item?: ProofSampleItem) {
     if (!item?.sampleItemId) {
-      message.warning('スタイルを保存してから制版資料をアップロードしてください');
+      message.warning('パタンを保存してから制版資料をアップロードしてください');
       return false;
     }
     let remark = '';
@@ -256,7 +261,7 @@ export function ProofDetailPage() {
       content: (
         <Input.TextArea
           rows={3}
-          placeholder="例: Bスタイル 第二版制版AI / 色味調整版"
+          placeholder="例: パタンB 第二版制版AI / 色味調整版"
           onChange={(event) => {
             remark = event.target.value;
           }}
@@ -349,7 +354,7 @@ export function ProofDetailPage() {
     const updated = await platformClient.saveProofSampleItems(id, {
       items: (values.items ?? []).map((item: Partial<ProofSampleItem>, index: number) => ({
         sampleItemId: item.sampleItemId,
-        itemName: item.itemName || sampleStyleName(index),
+        itemName: item.itemName || samplePatternName(index),
         customerRequirement: item.customerRequirement,
         customerFileId: item.customerFileId,
         plannedQuantity: item.plannedQuantity,
@@ -359,7 +364,7 @@ export function ProofDetailPage() {
     });
     setProof(updated);
     sampleForm.setFieldsValue({ items: updated.sampleItems });
-    message.success('スタイルサンプル予定を保存しました');
+    message.success('校正パタン予定を保存しました');
   }
 
   return (
@@ -428,8 +433,8 @@ export function ProofDetailPage() {
       </Card>
       <Card
         className="qf-card"
-        title="顧客原稿サンプル要望"
-        extra={<Button type="primary" icon={<SaveOutlined />} disabled={!canEditSales} onClick={() => void saveSampleItems()}>サンプル要望を保存</Button>}
+        title="顧客原稿・校正パタン"
+        extra={<Button type="primary" icon={<SaveOutlined />} disabled={!canEditSales} onClick={() => void saveSampleItems()}>パタン要望を保存</Button>}
       >
         <Form form={sampleForm} layout="vertical" disabled={!canEditSales}>
           <Form.List name="items">
@@ -444,30 +449,32 @@ export function ProofDetailPage() {
                         <Form.Item name={[field.name, 'sampleItemId']} hidden><Input /></Form.Item>
                         <Form.Item name={[field.name, 'sourceSampleItemId']} hidden><Input /></Form.Item>
                         <Form.Item name={[field.name, 'customerFileId']} hidden><Input /></Form.Item>
-                        <Form.Item name={[field.name, 'status']} hidden initialValue="PLANNED"><Input /></Form.Item>
                         <Form.Item name={[field.name, 'sortOrder']} hidden initialValue={(index + 1) * 10}><InputNumber /></Form.Item>
-                        <Form.Item label="スタイル名" name={[field.name, 'itemName']} rules={[{ required: true, message: 'スタイル名を入力してください' }]}>
-                          <Input disabled={Boolean(item?.sourceSampleItemId)} placeholder="例: Aスタイル / B図案" />
+                        <Form.Item label="パタン名" name={[field.name, 'itemName']} rules={[{ required: true, message: 'パタン名を入力してください' }]}>
+                          <Input disabled={Boolean(item?.sourceSampleItemId)} placeholder="例: パタンA / B図案" />
                         </Form.Item>
-                        {item?.sourceSampleItemId ? <Alert type="info" showIcon title="再校正のスタイル名は元スタイルから引き継ぐため変更できません。" /> : null}
+                        {item?.sourceSampleItemId ? <Alert type="info" showIcon title="再校正のパタン名は元パタンから引き継ぐため変更できません。" /> : null}
+                        <Form.Item label="サンプル提出" name={[field.name, 'status']} initialValue="PLANNED">
+                          <Select options={sampleRequirementOptions} />
+                        </Form.Item>
                         <Form.Item label="予定数量" name={[field.name, 'plannedQuantity']}>
                           <InputNumber min={0} style={{ width: '100%' }} />
                         </Form.Item>
-                        <Form.Item label="顧客原稿要望説明" name={[field.name, 'customerRequirement']} className="proof-sample-item-wide">
-                          <Input.TextArea rows={5} placeholder="顧客支給 PNG の説明、スタイル差異、希望確認点、注意事項" />
+                        <Form.Item label="顧客原稿要望 / サンプル不要時の変更点" name={[field.name, 'customerRequirement']} className="proof-sample-item-wide">
+                          <Input.TextArea rows={5} placeholder="顧客支給 PNG の説明、パタン差異、希望確認点、サンプル提出不要時の変更箇所" />
                         </Form.Item>
                       </div>
                       <div className="proof-sample-demand-assets">
                         <div className="proof-sample-demand-assets-head">
-                          <strong>顧客サンプル資料</strong>
+                          <strong>顧客原稿資料</strong>
                           <Upload showUploadList={false} beforeUpload={(file) => uploadSampleCustomerFile(file, item)} disabled={!canEditSales || !item?.sampleItemId}>
                             <Button size="small" icon={<UploadOutlined />} disabled={!canEditSales || !item?.sampleItemId}>
                               アップロード PNG/PDF
                             </Button>
                           </Upload>
                         </div>
-                        {!item?.sampleItemId ? <Alert type="info" showIcon title="新規スタイルは保存後に添付ファイルをアップロードできます。" /> : null}
-                        <SharedFilePreviewGallery files={customerSampleFiles(item)} emptyText="未アップロード顧客サンプル資料" />
+                        {!item?.sampleItemId ? <Alert type="info" showIcon title="新規パタンは保存後に添付ファイルをアップロードできます。" /> : null}
+                        <SharedFilePreviewGallery files={customerSampleFiles(item)} emptyText="未アップロード顧客原稿資料" />
                         <div className="proof-sample-demand-assets-head proof-sample-prepress-assets-head">
                           <strong>制版デザイン資料</strong>
                           <Upload showUploadList={false} beforeUpload={(file) => promptSamplePrepressUpload(file, item)} disabled={!canUploadPrepressDesign || !item?.sampleItemId}>
@@ -477,13 +484,13 @@ export function ProofDetailPage() {
                           </Upload>
                         </div>
                         <SharedFilePreviewGallery files={prepressDesignFiles(item)} emptyText="未アップロード制版デザイン資料" />
-                        <Button danger disabled={!canEditSales} onClick={() => remove(field.name)}>削除スタイル</Button>
+                        <Button danger disabled={!canEditSales} onClick={() => remove(field.name)}>削除パタン</Button>
                       </div>
                     </div>
                   );
                 })}
-                <Button disabled={!canEditSales} onClick={() => add({ itemName: sampleStyleName(fields.length), status: 'PLANNED', sortOrder: (fields.length + 1) * 10 })}>
-                  追加スタイル
+                <Button disabled={!canEditSales} onClick={() => add({ itemName: samplePatternName(fields.length), status: 'PLANNED', sortOrder: (fields.length + 1) * 10 })}>
+                  追加パタン
                 </Button>
               </div>
             )}

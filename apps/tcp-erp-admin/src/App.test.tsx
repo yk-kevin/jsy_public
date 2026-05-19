@@ -166,7 +166,7 @@ const dashboardApi = {
     { title: '初回見積中', value: 1, quoteStatus: 'FIRST_QUOTE_IN_PROGRESS' },
     { title: '再見積中', value: 1, quoteStatus: 'REQUOTE_IN_PROGRESS' },
     { title: '最終見積中', value: 0, quoteStatus: 'FINAL_QUOTE_IN_PROGRESS' },
-    { title: '見積確定済み', value: 0, quoteStatus: 'QUOTE_CONFIRMED' },
+    { title: '入稿', value: 0, quoteStatus: 'QUOTE_CONFIRMED' },
     { title: '見積終了', value: 0, quoteStatus: 'QUOTE_TERMINATED' }
   ],
   productionKpis: [
@@ -304,12 +304,14 @@ const gridWorkbookApi = {
         { columnKey: 'AC', columnRef: 'AC', label: '発注数量', valueType: 'number' },
         { columnKey: 'AF', columnRef: 'AF', label: '単価', valueType: 'money' },
         { columnKey: 'AH', columnRef: 'AH', label: '金額', valueType: 'money' },
-        { columnKey: 'AJ', columnRef: 'AJ', label: '合計', valueType: 'money' }
+        { columnKey: 'AJ', columnRef: 'AJ', label: '合計', valueType: 'money' },
+        { columnKey: 'suppliedMaterialFlag', columnRef: 'AS', label: '支給資材', valueType: 'boolean', sourceField: 'suppliedMaterialFlag' }
       ],
       cells: [
         { id: 2, rowKey: 'body', columnKey: 'AC', cellRef: 'AC13', cellRole: 'formula', valueType: 'number', formulaText: '=10800', calculatedValue: '10800', editable: false, sensitive: true, overridden: false },
         { id: 3, rowKey: 'body', columnKey: 'AF', cellRef: 'AF13', cellRole: 'input', valueType: 'money', rawValue: '227.57', calculatedValue: '227.57', editable: true, sensitive: true, overridden: false },
         { id: 4, rowKey: 'body', columnKey: 'AH', cellRef: 'AH13', cellRole: 'formula', valueType: 'money', formulaText: '=AC13*AF13', calculatedValue: '2457756', editable: false, sensitive: true, overridden: false },
+        { id: 6, rowKey: 'body', columnKey: 'suppliedMaterialFlag', cellRef: 'AS13', cellRole: 'input', valueType: 'boolean', rawValue: 'true', calculatedValue: 'true', editable: true, sensitive: false, overridden: false },
         { id: 5, rowKey: 'summary', columnKey: 'AJ', cellRef: 'AJ43', cellRole: 'formula', valueType: 'money', formulaText: '=SUM(AH13:AI42)', calculatedValue: '3080413', editable: false, sensitive: true, overridden: false }
       ]
     }
@@ -375,6 +377,7 @@ let lastPurchaseReceivingInput: { confirmedQuantity?: number; confirmedDate?: st
 let lastProductionPackageUpdateInput:
   | {
       customerOrderNo?: string;
+      labelTitle?: string;
       colorPrintInstruction?: string;
       contactRemark?: string;
       packingInstruction?: string;
@@ -524,9 +527,9 @@ const proofDetail = {
     {
       sampleItemId: 1,
       proofRequestId: 128,
-      itemName: 'Aスタイル',
+      itemName: 'パタンA',
       plannedQuantity: 3,
-      status: 'PROOF_SAMPLE_RECEIVING',
+      status: 'PLANNED',
       sortOrder: 10,
       files: [],
       feedback: { decision: 'OK' }
@@ -615,7 +618,7 @@ const customerOrderApi = {
 const receivedCustomerOrderApi = {
   ...customerOrderApi,
   orderNo: 'PO-2025-00421',
-  receivedStatus: '受領済み',
+  receivedStatus: '受領済',
   receivedDate: '2025/06/20',
   amountChecked: true,
   quantityChecked: true
@@ -669,11 +672,14 @@ const productionDeliveryPackageApi = {
   caseId: 568,
   caseNo: 'QF-2025-00568',
   customerOrderNo: 'PO-2025-00421',
+  customerOrderStatus: '未受領',
+  caseType: 'NEW',
   customerName: '株式会社山田商事',
   productName: 'A4チラシ',
   caseStatus: 'PRODUCTION_INSTRUCTION_SENT',
   sourceProofRequestId: 128,
   packageStatus: 'PRODUCTION_INSTRUCTION_SENT',
+  labelTitle: 'A4チラシ ラベル',
   productionNote: '',
   deliveryNote: '',
   releaseType: 'NEW',
@@ -703,7 +709,8 @@ const productionDeliveryPackageApi = {
       sortOrder: 10,
       skuCode: 'PRD-A4-0001',
       sourceDesignFileId: 24,
-      patternName: 'Aスタイル',
+      priceLabelCode: 'PT-A4-001',
+      patternName: 'パタンA',
       productName: 'A4チラシ',
       proofSampleAttemptCount: 1,
       proofProducedQuantity: 20,
@@ -714,7 +721,19 @@ const productionDeliveryPackageApi = {
       sampleLicensorQuantity: 16,
       manufacturingTotalQuantity: 10820,
       isAddedAfterProof: false,
-      excludedFromProduction: false
+      excludedFromProduction: false,
+      plateReleaseFiles: [
+        {
+          id: 61,
+          bizType: 'production_sku_item',
+          bizId: '1',
+          caseId: 568,
+          fileType: 'plate_release_artwork',
+          fileName: 'パタンA-下版後生産資料.pdf',
+          fileUrl: '/files/pattern-a.pdf',
+          uploadedAt: '2025-06-10T10:00:00'
+        }
+      ]
     }
   ],
   route: {
@@ -766,21 +785,17 @@ const productionDeliveryPackageApi = {
   ],
   suppliedMaterials: [
     {
-      sourceSuppliedMaterialId: 31,
-      proofRequestId: 128,
+      sourceGridWorkbookId: 77,
+      sourceGridSheetName: '10800',
+      sourceRowKey: 'body',
       caseId: 568,
-      materialName: '支給アクリル板',
-      proofRoundCount: 1,
-      consumedQuantity: 24,
-      plannedFromDate: '2025-06-01',
-      plannedToDate: '2025-06-03',
-      detailText: '工場生産・発送で登録',
-      checked: true,
+      materialName: '台紙',
+      materialSpec: 'カード210g/㎡ / 90×140 / 4C/0C',
+      quantity: 10800,
+      orderTarget: '資料',
+      quoteNote: '見積備考',
       sortOrder: 10,
-      updatedAt: '2025-06-04T09:00:00',
-      formalRequiredQuantity: 100,
-      totalQuantity: 124,
-      remark: '量産補足分'
+      remark: '量産補足'
     }
   ],
   inspectionPlan: {
@@ -790,7 +805,43 @@ const productionDeliveryPackageApi = {
     inspectionType: '抜取検品',
     inspectionSite: '東京第一工場'
   },
-  deliveryDocumentConfirmations: []
+  deliveryDocumentConfirmations: [],
+  plateReleasePrintItems: [
+    {
+      printItemId: 1,
+      packageId: 568,
+      itemType: 'BOX',
+      itemName: 'BOX',
+      customerConfirmationStatus: '確認済',
+      orderMethod: 'メール',
+      orderStatus: '発注済',
+      orderedDate: '2025-06-10',
+      remark: '外箱确认済',
+      sortOrder: 10,
+      evidenceFiles: [
+        {
+          id: 62,
+          bizType: 'production_plate_release_print_item',
+          bizId: '1',
+          caseId: 568,
+          fileType: 'order_transmission_evidence',
+          fileName: 'BOX-送信控え.pdf',
+          fileUrl: '/files/box-evidence.pdf',
+          uploadedAt: '2025-06-10T10:05:00'
+        }
+      ]
+    },
+    {
+      printItemId: 2,
+      packageId: 568,
+      itemType: 'PRICE_LABEL_STICKER',
+      itemName: '価格タグシール',
+      customerConfirmationStatus: '未確認',
+      orderStatus: '未発注',
+      sortOrder: 20,
+      evidenceFiles: []
+    }
+  ]
 };
 
 const salesImportApi = {
@@ -938,7 +989,7 @@ function buildSalesImportPreview(mode = 'ok') {
     拡張項目2: ''
   };
   const checks = [
-    { key: 'customer-order', label: '顧客発注書受領済み', ok: true, detail: '受領済み' },
+    { key: 'customer-order', label: '注文書確認済', ok: true, detail: '受領済' },
     { key: 'customer-code', label: '得意先コード存在', ok: Boolean(detail.得意先コード), detail: String(detail.得意先コード || '未設定') },
     { key: 'product-code', label: '商品コード存在', ok: Boolean(detail.商品コード), detail: String(detail.商品コード || '未設定') },
     { key: 'warehouse-code', label: '出庫倉庫コード存在', ok: true, detail: String(detail.出庫倉庫コード) },
@@ -1190,6 +1241,7 @@ beforeEach(() => {
   let salesImported = false;
   let salesPostingData = { ...salesPostingApi, lines: salesPostingApi.lines.map((line) => ({ ...line })) };
   let productionCustomerOrderNo = productionDeliveryPackageApi.customerOrderNo;
+  let productionCustomerOrderStatus = productionDeliveryPackageApi.customerOrderStatus;
   let fileLinked = true;
   let caseCompleted = false;
   let salesExportHistories: typeof salesExportHistoryApi[] = [];
@@ -1198,6 +1250,7 @@ beforeEach(() => {
   let quotePdfFiles: Array<typeof quotePdfFileApi | typeof quoteExcelFileApi> = [];
   let finalQuotePdfFiles: typeof finalQuotePdfFileApi[] = [];
   let createdReproof = false;
+  let productionLabelTitle = productionDeliveryPackageApi.labelTitle;
 
   const productionStatusHistory = () => [
     {
@@ -1213,6 +1266,8 @@ beforeEach(() => {
   const productionDeliveryPackage = () => ({
     ...productionDeliveryPackageApi,
     customerOrderNo: productionCustomerOrderNo,
+    customerOrderStatus: productionCustomerOrderStatus,
+    labelTitle: productionLabelTitle,
     route: {
       ...productionDeliveryPackageApi.route,
       shipmentDestinationType: window.localStorage.getItem('production-package-mode') === 'final-customer-route' ? 'FINAL_CUSTOMER' : productionDeliveryPackageApi.route.shipmentDestinationType
@@ -1229,7 +1284,7 @@ beforeEach(() => {
     const checks = [
       { name: '仕入側完了', passed: purchaseImported, status: purchaseImported ? '完了' : '未完了', detail: '仕入データ取込が完了していること' },
       { name: '売上側完了', passed: salesImported, status: salesImported ? '完了' : '未完了', detail: '売上データ取込が完了していること' },
-      { name: '顧客発注書受領済み', passed: customerOrderReceived, status: customerOrderReceived ? '完了' : '未完了', detail: '顧客発注書が受領済みであること' },
+      { name: '注文書確認済', passed: customerOrderReceived, status: customerOrderReceived ? '完了' : '未完了', detail: '注文書受領状況が受領済または不要であること' },
       { name: '最終見積確認済み', passed: finalConfirmed, status: finalConfirmed ? '完了' : '未完了', detail: '最終見積の顧客確認が登録済みであること' },
       { name: '必要ファイル関連付け済み', passed: fileLinked, status: fileLinked ? '完了' : '未完了', detail: '業務ファイルが1件以上関連付け済みであること' }
     ];
@@ -1586,9 +1641,54 @@ beforeEach(() => {
         const body = JSON.parse(String(init?.body ?? '{}')) as NonNullable<typeof lastProductionPackageUpdateInput>;
         lastProductionPackageUpdateInput = body;
         productionCustomerOrderNo = body.customerOrderNo ?? productionCustomerOrderNo;
+        productionLabelTitle = body.labelTitle ?? productionLabelTitle;
         return jsonResponse(productionDeliveryPackage());
       }
-      if (url.match(/\/api\/production\/v1\/production-delivery-packages\/568\/(specification|route|sku-items|addresses|delivery-plans|supplied-materials|inspection)$/)) {
+      if (url.endsWith('/api/production/v1/production-delivery-packages/568/outputs?target=IN_HOUSE_FACTORY')) {
+        return jsonResponse({
+          target: 'IN_HOUSE_FACTORY',
+          targetLabel: '自社工場向け',
+          showManufacturingPrice: true,
+          labelTitle: productionLabelTitle,
+          caseNo: productionDeliveryPackageApi.caseNo,
+          customerName: productionDeliveryPackageApi.customerName,
+          productName: productionDeliveryPackageApi.productName,
+          factoryName: productionDeliveryPackageApi.route.factoryName,
+          items: productionDeliveryPackageApi.skuItems.map((item) => ({
+            skuItemId: item.skuItemId,
+            skuCode: item.skuCode,
+            patternName: item.patternName,
+            productName: item.productName,
+            priceLabelCode: item.priceLabelCode,
+            manufacturingTotalQuantity: item.manufacturingTotalQuantity,
+            plateReleaseFiles: item.plateReleaseFiles,
+            manufacturingUnitPrice: 12.34,
+            manufacturingAmount: 133518.8
+          }))
+        });
+      }
+	      if (url.endsWith('/api/production/v1/production-delivery-packages/568/outputs?target=THIRD_PARTY')) {
+	        return jsonResponse({
+	          target: 'THIRD_PARTY',
+	          targetLabel: '外部委託先向け',
+          showManufacturingPrice: false,
+          labelTitle: productionLabelTitle,
+          caseNo: productionDeliveryPackageApi.caseNo,
+          customerName: productionDeliveryPackageApi.customerName,
+          productName: productionDeliveryPackageApi.productName,
+          factoryName: productionDeliveryPackageApi.route.factoryName,
+          items: productionDeliveryPackageApi.skuItems.map((item) => ({
+            skuItemId: item.skuItemId,
+            skuCode: item.skuCode,
+            patternName: item.patternName,
+            productName: item.productName,
+            priceLabelCode: item.priceLabelCode,
+            manufacturingTotalQuantity: item.manufacturingTotalQuantity,
+            plateReleaseFiles: item.plateReleaseFiles
+          }))
+        });
+      }
+      if (url.match(/\/api\/production\/v1\/production-delivery-packages\/568\/(specification|route|sku-items|addresses|delivery-plans|supplied-materials|plate-release-print-items|inspection)$/)) {
         return jsonResponse(productionDeliveryPackage());
       }
       if (url.match(/\/api\/production\/v1\/production-delivery-packages\/568\/documents\/.+$/)) {
@@ -1627,10 +1727,18 @@ beforeEach(() => {
         if (window.localStorage.getItem('mock-sales-posting-related-notfound') === '1') {
           return jsonResponse({ message: 'Not Found' }, 404);
         }
+        if (init?.method === 'PUT') {
+          const body = JSON.parse(String(init.body ?? '{}')) as { orderNo?: string; receivedStatus?: string };
+          productionCustomerOrderNo = body.orderNo ?? productionCustomerOrderNo;
+          productionCustomerOrderStatus = body.receivedStatus ?? productionCustomerOrderStatus;
+          customerOrderReceived = body.receivedStatus === '受領済' || body.receivedStatus === '不要';
+          return jsonResponse({ ...receivedCustomerOrderApi, orderNo: productionCustomerOrderNo, receivedStatus: productionCustomerOrderStatus });
+        }
         return jsonResponse(customerOrderReceived || window.location.pathname.includes('/sales/') ? receivedCustomerOrderApi : customerOrderApi);
       }
       if (url.endsWith('/api/delivery-finance/v1/customer-orders/568/receive')) {
         customerOrderReceived = true;
+        productionCustomerOrderStatus = '受領済';
         return jsonResponse(receivedCustomerOrderApi);
       }
       if (url.endsWith('/api/delivery-finance/v1/purchases/568/receiving')) {
@@ -1956,20 +2064,20 @@ describe('App', () => {
     expect(screen.queryByText('新しい画面で開く御見積書')).toBeNull();
   });
 
-  it('shows reproof reasons when sample feedback is reproof', async () => {
+  it('shows non-OK reason choices when sample feedback is NG', async () => {
     window.history.pushState({}, '', '/proofs/PR-2025-00128/receiving');
     render(<App />);
-    await waitFor(() => expect(screen.getAllByText('再校正').length).toBeGreaterThan(0));
-    fireEvent.click(screen.getAllByText('再校正')[0]);
-    expect(screen.getByText('再校正理由')).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByText('NG').length).toBeGreaterThan(0));
+    fireEvent.click(screen.getAllByText('NG')[0]);
+    expect(screen.getByText('NG理由 / 部分OK観点')).toBeTruthy();
     expect(screen.getByLabelText('色')).toBeTruthy();
   });
 
-  it('creates a new proof round when sample feedback is reproof', async () => {
+  it('creates a new proof round when sample feedback is NG', async () => {
     window.history.pushState({}, '', '/proofs/PR-2025-00128/receiving');
     render(<App />);
-    await waitFor(() => expect(screen.getAllByText('再校正').length).toBeGreaterThan(0));
-    fireEvent.click(screen.getAllByText('再校正')[0]);
+    await waitFor(() => expect(screen.getAllByText('NG').length).toBeGreaterThan(0));
+    fireEvent.click(screen.getAllByText('NG')[0]);
     fireEvent.click(screen.getByLabelText('色'));
     fireEvent.click(screen.getByLabelText('印刷'));
     fireEvent.change(screen.getByPlaceholderText('再校正コメント'), { target: { value: '青味を調整して再校正' } });
@@ -1982,8 +2090,8 @@ describe('App', () => {
   it('opens the new reproof detail with copied files and proof rounds', async () => {
     window.history.pushState({}, '', '/proofs/PR-2025-00128/receiving');
     render(<App />);
-    await waitFor(() => expect(screen.getAllByText('再校正').length).toBeGreaterThan(0));
-    fireEvent.click(screen.getAllByText('再校正')[0]);
+    await waitFor(() => expect(screen.getAllByText('NG').length).toBeGreaterThan(0));
+    fireEvent.click(screen.getAllByText('NG')[0]);
     fireEvent.click(screen.getByLabelText('色'));
     fireEvent.click(screen.getByText('結果を登録'));
     await waitFor(() => expect(screen.getByText('新しい校正依頼を開く')).toBeTruthy());
@@ -2110,6 +2218,7 @@ describe('App', () => {
     render(<App />);
     await waitFor(() => expect(screen.getAllByText('数量別原価計算').length).toBeGreaterThan(0));
     expect(screen.getAllByText('数量：10,800').length).toBeGreaterThan(0);
+    expect(screen.getByRole('checkbox', { name: /支給資材 本体/ })).toBeTruthy();
     expect(screen.getAllByText('計算済み').length).toBeGreaterThan(0);
     expect(screen.queryByText('TCP API request failed: 403')).toBeNull();
   });
@@ -2203,34 +2312,62 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: /アップロード仕入発注書/ })).toBeNull();
   });
 
-  it('shows supplied materials from proof factory production and shipment data', async () => {
+  it('shows supplied materials from quote grid source only', async () => {
     saveTestSession(testUser('ADMIN'));
     window.history.pushState({}, '', '/production/QF-2025-00568/instruction');
     render(<App />);
 
     await waitFor(() => expect(screen.getAllByText('下版・生産連絡').length).toBeGreaterThan(0));
     fireEvent.click(screen.getByRole('tab', { name: /支給資材/ }));
-    await waitFor(() => expect(screen.getByText('支給アクリル板')).toBeTruthy());
-    expect(screen.getByText('24 pcs')).toBeTruthy();
-    expect(screen.getByText('124 pcs')).toBeTruthy();
+    await waitFor(() => expect(screen.getByText('台紙')).toBeTruthy());
+    expect(screen.getByText('カード210g/㎡ / 90×140 / 4C/0C')).toBeTruthy();
+    expect(screen.getByText('10,800 pcs')).toBeTruthy();
+    expect(screen.getByText('資料')).toBeTruthy();
+    expect(screen.queryByText('単価')).toBeNull();
+    expect(screen.queryByText('金額')).toBeNull();
     expect(screen.getByRole('button', { name: /保存支給資材/ })).toBeTruthy();
   });
 
-  it('shows style breakdown quantities from proof sample production and distribution data', async () => {
+	  it('shows style breakdown quantities from proof sample production and distribution data', async () => {
     saveTestSession(testUser('ADMIN'));
     window.history.pushState({}, '', '/production/QF-2025-00568/instruction');
     render(<App />);
 
     await waitFor(() => expect(screen.getAllByText('下版・生産連絡').length).toBeGreaterThan(0));
     fireEvent.click(screen.getByRole('tab', { name: /柄別内訳/ }));
-    await waitFor(() => expect(screen.getByDisplayValue('Aスタイル')).toBeTruthy());
+    await waitFor(() => expect(screen.getByDisplayValue('パタンA')).toBeTruthy());
     expect(screen.getAllByText('1').length).toBeGreaterThan(0);
     expect(screen.getByText('20')).toBeTruthy();
     expect(screen.getByText('4')).toBeTruthy();
     expect(screen.getByText('16')).toBeTruthy();
-    expect(screen.getAllByText('10,820').length).toBeGreaterThan(0);
-    expect((screen.getByRole('button', { name: /閲覧デザイン資料/ }) as HTMLButtonElement).disabled).toBe(false);
-  });
+	    expect(screen.getAllByText('10,820').length).toBeGreaterThan(0);
+	    expect(screen.getByDisplayValue('PT-A4-001')).toBeTruthy();
+	    expect(screen.getAllByText('下版後生産資料').length).toBeGreaterThan(0);
+	    expect((screen.getByRole('button', { name: /閲覧デザイン資料/ }) as HTMLButtonElement).disabled).toBe(false);
+	  });
+
+	  it('shows plate release print items and package output price visibility', async () => {
+	    saveTestSession(testUser('ADMIN'));
+	    window.history.pushState({}, '', '/production/QF-2025-00568/instruction');
+	    render(<App />);
+
+	    await waitFor(() => expect(screen.getAllByText('下版・生産連絡').length).toBeGreaterThan(0));
+	    expect(screen.getByDisplayValue('A4チラシ ラベル')).toBeTruthy();
+
+	    fireEvent.click(screen.getByRole('tab', { name: /本体以外印刷物/ }));
+	    await waitFor(() => expect(screen.getByDisplayValue('BOX')).toBeTruthy());
+	    expect(screen.getByDisplayValue('価格タグシール')).toBeTruthy();
+	    expect(screen.getByText('BOX-送信控え.pdf')).toBeTruthy();
+	    expect(screen.getByRole('button', { name: /本体以外印刷物を保存/ })).toBeTruthy();
+
+	    fireEvent.click(screen.getByRole('tab', { name: /資料包出力/ }));
+	    await waitFor(() => expect(screen.getByText('外部委託先向けでは製造単価・金額を表示しません')).toBeTruthy());
+	    expect(screen.queryByText('製造単価')).toBeNull();
+	    fireEvent.click(screen.getByLabelText('自社工場向け'));
+	    await waitFor(() => expect(screen.getByText('自社工場向け出力には製造単価を表示します')).toBeTruthy());
+	    expect(screen.getAllByText('製造単価').length).toBeGreaterThan(0);
+	    expect(screen.getByText('12.34')).toBeTruthy();
+	  });
 
   it('keeps production contact text fields when saving header information', async () => {
     saveTestSession(testUser('ADMIN'));

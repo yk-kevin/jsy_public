@@ -57,6 +57,7 @@ export function CustomerOrderReceivingPage() {
     }
     setCustomerOrder(await platformClient.receiveCustomerOrder(caseRecord.caseId, {
       orderNo: orderNo || undefined,
+      receivedStatus: '受領済',
       customerContactName: customerOrder?.customerContactName,
       amountChecked,
       quantityChecked,
@@ -64,7 +65,7 @@ export function CustomerOrderReceivingPage() {
       remark
     }));
     setFiles(await platformClient.listBusinessFiles('customer_order', String(caseRecord.caseId)));
-    message.success('顧客発注書を受領済みにしました');
+    message.success('顧客発注書を受領済として保存しました');
     return false;
   }
 
@@ -91,7 +92,7 @@ export function CustomerOrderReceivingPage() {
           <p>顧客発注書をアップロード</p>
         </Dragger>
         <PermissionButton permission="receiveCustomerOrder" type="primary" style={{ marginTop: 12 }} onClick={() => void receive()}>
-          受領済みにする
+          受領済として保存
         </PermissionButton>
       </Card>
       <Table rowKey="id" size="small" columns={[

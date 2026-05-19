@@ -12,13 +12,13 @@
   -> 概算报价书
   -> 营业登记客户反馈：样品确认
   -> 打样请求草稿
-  -> 营业填写校正依頼书和客户样式需求
+  -> 营业填写校正依頼書和客户パタン需求
   -> 送制版
-  -> 制版补充按样式设计资料
+  -> 制版补充按パタン设计资料
   -> 共享工厂
   -> 工厂生产和发货
   -> 营业收货、分发、客户寄送
-  -> 营业按样式判定 OK / 重做
+  -> 营业按パタン判定 OK / NG / 部分OK
 ```
 
 ## 权威数据对象
@@ -27,28 +27,30 @@
 | --- | --- | --- |
 | 案件 | `core_cases` | 案件状态只存统一枚举码。 |
 | 报价版本 | `quote_versions` | 每一轮报价必须有版本。 |
+| 原価計算数量明细 | `quote_cost_grid_workbook_*` | `cost_quantity` 明细行的 `suppliedMaterialFlag` 是正式支給資材的唯一勾选来源。 |
 | 概算报价书 | `quote_documents` | 给客户的报价书由结构化数据生成。 |
 | 客户反馈 | `quote_customer_feedback` | 营业登记客户线下反馈。 |
 | 打样请求 | `production_proof_requests` | 每一轮打样一条记录。 |
 | 打样流转 | `production_proof_handoffs` | 送制版、共享工厂的流转记录。 |
-| 样式计划 | `production_proof_sample_items` | 打样粒度固定为样式/设计。 |
+| 校正パタン | `production_proof_sample_items` | 校正阶段粒度固定为下版前的パタン；下版后才转为最终柄別。 |
 | 生产结果 | `production_proof_sample_production_results` | 工厂按样式登记生产数和废弃数。 |
 | 工厂发货 | `production_proof_sample_shipments` | 工厂发给营业或客户。 |
 | 营业库存流水 | `production_proof_sample_stock_movements` | 营业收货、内部分发、客户寄送。 |
-| 样式反馈 | `production_proof_sample_feedback_items` | 营业按样式判定 OK / 重做。 |
+| パタン反馈 | `production_proof_sample_feedback_items` | 营业按パタン判定 OK / NG / 部分OK。 |
+| 正式支給資材备注 | `production_package_quote_supplied_materials` | 只保存下版资料包层面的 `備考`，品目、材料、数量、加工方从 quote grid 派生。 |
 
 ## 状态规格
 
 | 操作 | 前置状态 | 后置状态 | 必须生成/更新 |
 | --- | --- | --- | --- |
-| 客户反馈选择样品确认 | `ESTIMATE_PENDING_CUSTOMER_CONFIRMATION` | `PROOF_REQUEST_CREATED` | 打样请求、初始 handoff、样式明细 |
+| 客户反馈选择样品确认 | `ESTIMATE_PENDING_CUSTOMER_CONFIRMATION` | `PROOF_REQUEST_CREATED` | 打样请求、初始 handoff、校正パタン明细 |
 | 营业送制版 | `PROOF_REQUEST_CREATED` | `PLATEMAKING_IN_PROGRESS` | handoff.prepress_status = `制版依頼済み` |
 | 营业退回请求书重做 | `PLATEMAKING_IN_PROGRESS` | `PROOF_REQUEST_CREATED` | handoff.prepress_status = `営業差戻し`; 制版角色不可见 |
 | 制版共享工厂 | `PLATEMAKING_IN_PROGRESS` | `PROOF_SAMPLE_IN_PROGRESS` | handoff.factory_share_status = `工場共有済み` |
 | 工厂发货给营业 | `PROOF_SAMPLE_IN_PROGRESS` | 仍为 `PROOF_SAMPLE_IN_PROGRESS` | 工厂发货记录 |
 | 营业登记收货/分发 | `PROOF_SAMPLE_IN_PROGRESS` | 仍为 `PROOF_SAMPLE_IN_PROGRESS` | 库存流水 |
-| 营业判定全部 OK | `PROOF_SAMPLE_IN_PROGRESS` | `WAITING_PLATE_RELEASE` | 打样请求状态为 `PROOF_APPROVED` |
-| 营业判定存在重做 | `PROOF_SAMPLE_IN_PROGRESS` | `REPROOF_REQUIRED` | 当前轮只读，下一轮只复制重做样式 |
+| 营业判定全部 OK | `PROOF_SAMPLE_RECEIVING` | `WAITING_PLATE_RELEASE` | 打样请求状态为 `PROOF_APPROVED` |
+| 营业判定存在 NG / 部分OK | `PROOF_SAMPLE_RECEIVING` | `REPROOF_REQUIRED` | 当前轮只读，下一轮只复制非 OK パタン |
 
 页面显示可以本地化，但数据库状态必须使用枚举码。禁止再次写入 `営業作成中`、`制版处理中` 等自由文本状态。
 
@@ -68,8 +70,16 @@ bash scripts/check-quote-proof-flow.sh QF-TEST-20260501-75245
 - 最新打样轮次状态必须与案件状态一致；`PROOF_APPROVED` 对应案件 `WAITING_PLATE_RELEASE`。
 - `PROOF_SAMPLE_IN_PROGRESS` 的打样请求必须已经共享工厂。
 - 工厂发给营业的样品如果还没有营业库存流水，只能作为 warning，不能静默通过验收。
-- 有 `REMAKE` 反馈的轮次必须在下一轮只复制重做样式。
+- 有 `NG` 或 `PARTIAL_OK` 反馈的轮次必须在下一轮只复制非 OK パタン。
+- `SAMPLE_NOT_REQUIRED` 的パタン不要求工厂登记生产和発送，但仍可登记客户反馈并进入下一轮。
 - `platform_dropdown_options` 不允许出现疑似乱码字符。
+
+## V8 支給資材来源边界
+
+- 正式下版・生産連絡的 `支給資材` tab 和 `仕様書` 的支給資材段落必须读取同一批 quote-derived rows：当前 quote version 的 `cost_quantity` grid 中 `suppliedMaterialFlag = true` 的明细行。
+- `production_proof_supplied_materials` 只服务校正工厂阶段，不再作为正式生产资料包来源，也不得作为无 quote source 时的 fallback。
+- 正式支給資材输出只保留 `品目`、`材料/规格`、`数量`、`発注先 / 加工方`、`備考`。不得输出 `単価`、`金額`、原価、利润或 proof round / 校正消費数量 / 予定期間。
+- 下版页只能保存 quote-derived 行的 package-level `備考`；品目、材料、数量和加工方必须回到原価計算 grid 修改。
 
 ## 页面边界
 

@@ -49,10 +49,10 @@ public class JdbcCaseRepository {
     jdbcTemplate.update(
         """
         insert into core_cases
-          (case_id, case_no, customer_id, customer_name, customer_contact_id, sales_user_id, status, quote_status, quote_round_no,
+          (case_id, case_no, customer_id, customer_name, customer_contact_id, sales_user_id, case_type, status, quote_status, quote_round_no,
            product_name, product_category, expected_quantity, actual_quantity, expected_quantity_candidates, style_count, expected_delivery_date,
            expected_delivery_start_date, expected_delivery_end_date, sales_group)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         id,
         caseNo,
@@ -60,6 +60,7 @@ public class JdbcCaseRepository {
         customerName,
         customerContactId,
         salesUserId,
+        "NEW",
         status.name(),
         CaseQuoteStatus.FIRST_QUOTE_IN_PROGRESS.name(),
         1,
@@ -218,10 +219,10 @@ public class JdbcCaseRepository {
     jdbcTemplate.update(
         """
         insert into core_cases
-          (case_id, case_no, customer_id, customer_name, customer_contact_id, sales_user_id, status, quote_status, quote_round_no,
+          (case_id, case_no, customer_id, customer_name, customer_contact_id, sales_user_id, case_type, status, quote_status, quote_round_no,
            product_name, product_category, expected_quantity, actual_quantity, expected_quantity_candidates, style_count,
            expected_delivery_date, expected_delivery_start_date, expected_delivery_end_date, sales_group)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         id,
         caseNo,
@@ -229,6 +230,7 @@ public class JdbcCaseRepository {
         source.customerName(),
         source.customerContactId(),
         salesUserId,
+        "NEW",
         CaseStatus.INQUIRY_DRAFT.name(),
         CaseQuoteStatus.FIRST_QUOTE_IN_PROGRESS.name(),
         1,
@@ -298,6 +300,12 @@ public class JdbcCaseRepository {
         nullableLong(rs, "customer_contact_id"),
         nullableLong(rs, "sales_user_id"),
         rs.getString("sales_user_name"),
+        rs.getString("case_type"),
+        nullableLong(rs, "source_case_id"),
+        rs.getString("source_case_no"),
+        nullableLong(rs, "reprint_root_case_id"),
+        rs.getString("reprint_root_case_no"),
+        nullableInteger(rs, "reprint_no"),
         status,
         status.label(),
         quoteStatus,
@@ -326,7 +334,14 @@ public class JdbcCaseRepository {
   private String caseSelect() {
     return """
         select c.case_id, c.case_no, c.customer_id, c.customer_name, c.customer_contact_id,
-               c.sales_user_id, u.display_name as sales_user_name, c.status, c.quote_status, c.quote_round_no,
+               c.sales_user_id, u.display_name as sales_user_name,
+               coalesce(c.case_type, 'NEW') as case_type,
+               c.source_case_id,
+               source_case.case_no as source_case_no,
+               c.reprint_root_case_id,
+               reprint_root.case_no as reprint_root_case_no,
+               c.reprint_no,
+               c.status, c.quote_status, c.quote_round_no,
                c.product_name, c.product_category, c.expected_quantity, c.actual_quantity,
                c.expected_quantity_candidates, c.style_count, c.expected_delivery_date,
                c.expected_delivery_start_date, c.expected_delivery_end_date, c.sales_group,
@@ -356,6 +371,8 @@ public class JdbcCaseRepository {
                c.created_at, c.updated_at
         from core_cases c
         left join platform_users u on u.user_id = c.sales_user_id
+        left join core_cases source_case on source_case.case_id = c.source_case_id
+        left join core_cases reprint_root on reprint_root.case_id = c.reprint_root_case_id
         """;
   }
 

@@ -11,7 +11,7 @@ import {
 } from '@ant-design/icons';
 import type { BusinessFile, CaseCostWorkbook, CostRow, CostSheet, EstimateDetail, GridCell, GridColumn, GridRow, GridSheet, GridTemplate, GridWorkbook, PlatformFactory, PlatformMaterial, PlatformPart, PlatformPartSourceOption, PlatformProcess, QuoteDocumentDraft, QuoteVersion, QuoteVersionDetail } from '@tcp/api-client';
 import type { MenuProps, SelectProps, TableColumnsType } from 'antd';
-import { Alert, Button, Card, Collapse, Descriptions, Dropdown, Empty, Form, Input, InputNumber, Modal, Select, Space, Spin, Table, Tabs, Tag, Upload, message } from 'antd';
+import { Alert, Button, Card, Checkbox, Collapse, Descriptions, Dropdown, Empty, Form, Input, InputNumber, Modal, Select, Space, Spin, Table, Tabs, Tag, Upload, message } from 'antd';
 import type { ChangeEvent } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -1464,6 +1464,20 @@ function gridCellManualInputValue(cell: GridCell) {
   return cell.valueType === 'money' ? String(Math.round(normalizeNumber(value) ?? 0)) : String(value);
 }
 
+function isBooleanGridCell(cell: GridCell, column: GridColumn) {
+  return cell.valueType === 'boolean' || column.sourceField === 'suppliedMaterialFlag' || column.columnKey === 'suppliedMaterialFlag';
+}
+
+function gridCellBooleanChecked(cell: GridCell) {
+  const value =
+    cell.rawValue !== undefined && cell.rawValue !== null && cell.rawValue !== ''
+      ? cell.rawValue
+      : cell.calculatedValue !== undefined && cell.calculatedValue !== null && cell.calculatedValue !== ''
+        ? cell.calculatedValue
+        : '';
+  return ['true', '1', 'yes', 'y', 'on', 'checked', '支給', '対象'].includes(String(value).trim().toLowerCase());
+}
+
 function isOrderQuantityColumn(column: GridColumn) {
   return (
     column.sourceField === 'orderQtyFormula' ||
@@ -1499,31 +1513,47 @@ function BusinessGridTable({
   }
   const visibleRows = isCostQuantitySheet(sheet) ? sheet.rows.filter((row) => !isSummaryGridRow(row)) : sheet.rows;
   const cellMap = new Map(sheet.cells.map((cell) => [`${cell.rowKey}:${cell.columnKey}`, cell]));
-  const columns: TableColumnsType<GridRow> = sheet.columns.map((column) => ({
-    title: column.label,
-    dataIndex: column.columnKey,
-    width: 160,
-    render: (_: unknown, row: GridRow) => {
-      const cell = cellMap.get(`${row.rowKey}:${column.columnKey}`);
-      if (!cell) {
-        return <span className="grid-empty-cell">—</span>;
+  const columns: TableColumnsType<GridRow> = sheet.columns.map((column) => {
+    const columnWidth = column.sourceField === 'suppliedMaterialFlag' || column.columnKey === 'suppliedMaterialFlag' ? 108 : 160;
+    return {
+      title: column.label,
+      dataIndex: column.columnKey,
+      width: columnWidth,
+      render: (_: unknown, row: GridRow) => {
+        const cell = cellMap.get(`${row.rowKey}:${column.columnKey}`);
+        if (!cell) {
+          return <span className="grid-empty-cell">—</span>;
+        }
+        if (isBooleanGridCell(cell, column)) {
+          return (
+            <Checkbox
+              aria-label={`支給資材 ${row.label}`}
+              checked={gridCellBooleanChecked(cell)}
+              disabled={workbook.readonly || loadingAction === 'gridSave'}
+              onChange={(event) => {
+                onSelectCell(cell);
+                onCommitCell(sheet.sheetName, cell, { rawValue: event.target.checked ? 'true' : 'false', formulaText: '' });
+              }}
+            />
+          );
+        }
+        return (
+          <WorkbookGridCell
+            sheetName={sheet.sheetName}
+            cell={cell}
+            active={selectedCell?.id === cell.id}
+            displayValue={gridCellDisplay(cell)}
+            readonly={workbook.readonly}
+            saving={loadingAction === 'gridSave'}
+            selectOptions={gridWorkbookCellOptions(sheet, row, column, partMaterialOptions ?? [])}
+            manualFormulaOverride={isOrderQuantityColumn(column)}
+            onSelect={onSelectCell}
+            onCommit={onCommitCell}
+          />
+        );
       }
-      return (
-        <WorkbookGridCell
-          sheetName={sheet.sheetName}
-          cell={cell}
-          active={selectedCell?.id === cell.id}
-          displayValue={gridCellDisplay(cell)}
-          readonly={workbook.readonly}
-          saving={loadingAction === 'gridSave'}
-          selectOptions={gridWorkbookCellOptions(sheet, row, column, partMaterialOptions ?? [])}
-          manualFormulaOverride={isOrderQuantityColumn(column)}
-          onSelect={onSelectCell}
-          onCommit={onCommitCell}
-        />
-      );
-    }
-  }));
+    };
+  });
   if (onDeleteRow) {
     columns.push({
       title: '',

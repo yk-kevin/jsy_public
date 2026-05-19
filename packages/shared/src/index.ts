@@ -40,11 +40,17 @@ export const CASE_QUOTE_STATUSES = {
   FIRST_QUOTE_IN_PROGRESS: '初回見積中',
   REQUOTE_IN_PROGRESS: '再見積中',
   FINAL_QUOTE_IN_PROGRESS: '最終見積中',
-  QUOTE_CONFIRMED: '見積確定済み',
+  QUOTE_CONFIRMED: '入稿',
   QUOTE_TERMINATED: '見積終了'
 } as const;
 
 export type CaseQuoteStatus = keyof typeof CASE_QUOTE_STATUSES;
+
+export type CaseType = 'NEW' | 'REPRINT';
+
+export const CUSTOMER_ORDER_RECEIVED_STATUSES = ['未受領', '受領済', '後日提出予定', '不要'] as const;
+
+export type CustomerOrderReceivedStatus = (typeof CUSTOMER_ORDER_RECEIVED_STATUSES)[number];
 
 export const SERVICE_ENDPOINTS = {
   core: '/api/core/v1',
@@ -62,6 +68,12 @@ export type CaseSummary = {
   customerContactId?: number;
   salesUserId?: number;
   salesUserName?: string;
+  caseType?: CaseType;
+  sourceCaseId?: number;
+  sourceCaseNo?: string;
+  reprintRootCaseId?: number;
+  reprintRootCaseNo?: string;
+  reprintNo?: number;
   productName: string;
   productCategory?: string;
   status: CaseStatus;

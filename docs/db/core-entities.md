@@ -57,6 +57,108 @@ check_status
 sort_order
 ```
 
+## QuoteCostGridWorkbook 支給資材来源
+
+`quote_cost_grid_workbook_columns` / `quote_cost_grid_template_columns` 的 `cost_quantity` sheet 新增非敏感 boolean 列：
+
+```text
+column_key = suppliedMaterialFlag
+column_ref = AS
+label = 支給資材
+value_type = boolean
+source_field = suppliedMaterialFlag
+```
+
+每个非 summary 明细行对应一个 `quote_cost_grid_workbook_cells` cell，默认 `raw_value = false`。只有该值显式为 true 的 quote grid 行才进入正式下版・生産連絡和仕様書支給資材。
+
+## ProductionPackageQuoteSuppliedMaterial 正式支給資材备注
+
+```text
+production_package_quote_supplied_material_id
+package_id
+source_grid_workbook_id
+source_grid_sheet_name
+source_row_key
+remark
+created_at
+updated_at
+```
+
+该表只保存正式资料包层面的 `備考`。品目、材料/规格、数量、発注先 / 加工方、見積備考从当前 quote version 的勾选 grid 行派生，不在下版页重复维护。旧 `production_proof_supplied_materials` 继续用于校正工厂页面，不再作为正式生产资料包来源。
+
+## ProductionDeliveryPackage 下版・生産連絡资料包
+
+V9 起资料包新增独立 `ラベルタイトル`：
+
+```text
+production_delivery_packages.label_title
+```
+
+该字段只服务下版后的ラベル输出，不反写 `core_cases.product_name`。未设置时输出可使用既有商品名作为显示 fallback。
+
+## ProductionSkuItem 柄別下版资料
+
+V9 起柄別明细新增：
+
+```text
+production_sku_items.price_label_code
+```
+
+`price_label_code` 用于ラベル第三行的 `価格タグコード`。每柄下版后的生产资料不复用校正 / 制版来源文件，而是通过 `business_files` 独立归属：
+
+```text
+biz_type = production_sku_item
+biz_id = production_sku_items.production_sku_item_id
+file_type = plate_release_artwork
+```
+
+## ProductionPlateReleasePrintItem 非本体印刷品
+
+`production_plate_release_print_items` 保存 BOX、価格タグシール以及 OTHER 非本体印刷品的客户下版确认和邮件 / FAX 下单状态：
+
+```text
+production_plate_release_print_item_id
+package_id
+item_type
+item_name
+customer_confirmation_status
+order_method
+order_status
+ordered_date
+remark
+sort_order
+created_at
+updated_at
+```
+
+送信控え继续统一走 `business_files`：
+
+```text
+biz_type = production_plate_release_print_item
+biz_id = production_plate_release_print_items.production_plate_release_print_item_id
+file_type = order_transmission_evidence
+```
+
+资料包输出按目标控制价格可见性：`IN_HOUSE_FACTORY` 可包含制造单价 / 金额，`THIRD_PARTY` 不返回也不渲染制造单价 / 金额。
+
+## V10 納品書、ラベル、分納
+
+客户别納品先主数据继续使用 `platform_customer_addresses`。V10 起该表补充一地址一联系人字段：
+
+- `recipient_department`
+- `recipient_name`
+- `phone`
+
+正式生产资料包的分納继续使用现有 `production_delivery_addresses`、`production_delivery_plans`、`production_delivery_plan_items`。V10 起 `production_delivery_addresses.customer_address_id` 记录来源客户納品先主数据。
+
+V10 正式用途值：
+
+- `CUSTOMER_SAMPLE`: 客サンプル
+- `LICENSOR_SAMPLE`: 版元サンプル
+- `MASS_PRODUCTION`: 量産納品
+
+`production_delivery_document_confirmations.document_kind` 使用同一组用途值记录客サンプル納品書、版元サンプル納品書和量産納品書确认。V10 不自动拆分 `delivery_sales_posting_lines`；売上計上行拆分留给后续 delivery_finance 版本。
+
 ## Spec 仕様書
 
 ```text
@@ -114,6 +216,8 @@ reproof_comment
 ```
 
 再校正时会新建下一轮 `ProofRequest`，而不是只改当前状态。新轮次通过 `round_no` 表示第几回校正，通过 `previous_proof_id` / `parent_proof_no` 追溯上一轮；上一轮反馈原因记录在 `reproof_reason_types` 和 `reproof_comment`。
+
+校正阶段的明细对象使用 `production_proof_sample_items` 保存，但业务名称是 `パタン`，不是下版后的 `柄別`。`production_proof_sample_feedback_items.decision` 使用 `OK` / `NG` / `PARTIAL_OK`。再校正只复制非 OK パタン；`status = SAMPLE_NOT_REQUIRED` 的パタン表示本轮无需提交校正サンプル。
 
 ## DeliveryPlan 納品计划
 

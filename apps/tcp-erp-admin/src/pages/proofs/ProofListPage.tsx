@@ -67,7 +67,7 @@ export function ProofListPage({
     if (record.status === 'PROOF_REQUEST_CREATED') return '校正依頼書記入・制版送信';
     if (record.status === 'PLATEMAKING_IN_PROGRESS') return '制版資料補充';
     if (record.status === 'PROOF_SAMPLE_IN_PROGRESS') return '工場サンプル制作';
-    if (record.status === 'PROOF_SAMPLE_RECEIVING') return 'サンプル受入・顧客フィードバック';
+    if (record.status === 'PROOF_SAMPLE_RECEIVING') return 'サンプル受入・パタンフィードバック';
     if (record.status === 'REPROOF_REQUIRED') return '次回校正依頼作成';
     if (record.status === 'PROOF_APPROVED') return 'サンプル結果確認';
     return '校正依頼書確認';

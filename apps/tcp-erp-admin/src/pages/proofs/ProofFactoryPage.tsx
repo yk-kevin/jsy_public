@@ -38,6 +38,11 @@ const defaultShipmentRecipients: ShipmentRecipientDefaults = {
   SALES: '',
   CUSTOMER: ''
 };
+const SAMPLE_NOT_REQUIRED = 'SAMPLE_NOT_REQUIRED';
+
+function sampleRequiresProduction(item: ProofSampleItem) {
+  return item.status !== SAMPLE_NOT_REQUIRED;
+}
 
 function customerSampleFiles(item?: ProofSampleItem) {
   return (item?.files ?? []).filter((file) => ['customer_sample', 'customer_original', 'sample_jpg'].includes(file.fileType));
@@ -87,7 +92,7 @@ export function ProofFactoryPage() {
     };
     setShipmentRecipientDefaults(shipmentDefaults);
     productionForm.setFieldsValue({
-      items: loaded.sampleItems.map((item) => ({
+      items: loaded.sampleItems.filter(sampleRequiresProduction).map((item) => ({
         sampleItemId: item.sampleItemId,
         producedQuantity: item.productionResult?.producedQuantity ?? item.plannedQuantity ?? 0,
         discardedQuantity: item.productionResult?.discardedQuantity ?? 0,
@@ -138,6 +143,8 @@ export function ProofFactoryPage() {
   const user = currentUser();
   const isFactoryUser = hasRole(user, ['FACTORY']) && !hasRole(user, ['ADMIN', 'SALES', 'SALES_MANAGER', 'PREPRESS']);
   const canEditFactory = hasRole(user, ['ADMIN', 'FACTORY']) && !readonly && factoryWorking && handoff?.factoryShareStatus === '工場共有済み';
+  const productionSampleItems = (proof?.sampleItems ?? []).filter(sampleRequiresProduction);
+  const noSampleItems = (proof?.sampleItems ?? []).filter((item) => !sampleRequiresProduction(item));
 
   async function saveProductionResults() {
     if (!canEditFactory) return;
@@ -163,11 +170,11 @@ export function ProofFactoryPage() {
     const values = (await shipmentForm.validateFields()) as ShipmentFormValues;
     const quantity = Number(values.quantity ?? 0);
     if (!Number.isFinite(quantity) || quantity <= 0) {
-      message.error('スタイルごと発送数量を入力してください');
+      message.error('パタンごと発送数量を入力してください');
       return;
     }
-    if (!proof?.sampleItems.length) {
-      message.error('発送対象のスタイルがありません');
+    if (!productionSampleItems.length) {
+      message.error('発送対象のパタンがありません');
       return;
     }
     const updated = await platformClient.createProofSampleShipmentBatch(id, {
@@ -177,7 +184,7 @@ export function ProofFactoryPage() {
       trackingNo: values.trackingNo,
       deliveryCompany: values.deliveryCompany,
       remark: values.remark,
-      items: proof.sampleItems.map((item) => ({
+      items: productionSampleItems.map((item) => ({
         sampleItemId: item.sampleItemId,
         quantity
       }))
@@ -192,7 +199,7 @@ export function ProofFactoryPage() {
       remark: values.remark,
       quantity: 0
     });
-    message.success('スタイル別の発送記録を保存しました');
+    message.success('パタン別の発送記録を保存しました');
   }
 
   async function completeFactoryProduction() {
@@ -237,7 +244,7 @@ export function ProofFactoryPage() {
       content: (
         <Input.TextArea
           rows={4}
-          placeholder="例: 白版位置がずれているため、Aスタイルの白版データ再作成をお願いします。"
+          placeholder="例: 白版位置がずれているため、パタンAの白版データ再作成をお願いします。"
           onChange={(event) => {
             reason = event.target.value;
           }}
@@ -350,13 +357,13 @@ export function ProofFactoryPage() {
             {(proof?.sampleItems ?? []).map((item) => (
               <StyleMaterialCard key={item.sampleItemId} item={item} />
             ))}
-            {proof?.sampleItems?.length ? null : <Empty description="まだスタイル資料がありません" />}
+            {proof?.sampleItems?.length ? null : <Empty description="まだパタン資料がありません" />}
           </div>
         ) : null}
       </Card>
       <Card
         className="qf-card"
-        title="スタイル別生産結果"
+        title="パタン別生産結果"
         extra={<Button type="primary" icon={<SaveOutlined />} disabled={!canEditFactory} onClick={() => void saveProductionResults()}>保存生産数</Button>}
       >
         <Form form={productionForm} layout="vertical" disabled={!canEditFactory}>
@@ -364,12 +371,12 @@ export function ProofFactoryPage() {
             {(fields) => (
               <div className="proof-card-stack">
                 {fields.map((field) => {
-                  const item = proof?.sampleItems?.[field.name];
+                  const item = productionSampleItems[field.name];
                   return (
                     <div className="proof-production-row" key={field.key}>
                       <Form.Item name={[field.name, 'sampleItemId']} hidden><Input /></Form.Item>
                       <div className="proof-sample-name">
-                        <strong>{item?.itemName ?? `スタイル${field.name + 1}`}</strong>
+                        <strong>{item?.itemName ?? `パタン${field.name + 1}`}</strong>
                         <span>予定数量: {item?.plannedQuantity ?? '-'}</span>
                       </div>
                       <Form.Item label="生産数" name={[field.name, 'producedQuantity']}><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
@@ -440,7 +447,7 @@ export function ProofFactoryPage() {
             <Form.Item label="受取方" name="recipientName" rules={[{ required: true }]}>
               <Input />
             </Form.Item>
-            <Form.Item label="スタイルごと発送数量" name="quantity" rules={[{ required: true }]}>
+            <Form.Item label="パタンごと発送数量" name="quantity" rules={[{ required: true }]}>
               <InputNumber min={1} style={{ width: '100%' }} />
             </Form.Item>
             <Form.Item label="発送日" name="shippedDate"><Input type="date" /></Form.Item>
@@ -449,15 +456,24 @@ export function ProofFactoryPage() {
             <Form.Item label="備考" name="remark"><Input /></Form.Item>
           </div>
           <div className="proof-card-stack">
-            {(proof?.sampleItems ?? []).map((item, index) => (
+            {productionSampleItems.map((item, index) => (
               <div className="proof-production-row" key={item.sampleItemId}>
                 <div>
-                  <strong>{item.itemName ?? `スタイル${index + 1}`}</strong>
+                  <strong>{item.itemName ?? `パタン${index + 1}`}</strong>
                   <div className="muted">予定数量: {item.plannedQuantity ?? '-'}</div>
                   <div className="muted">生産数量: {item.productionResult?.producedQuantity ?? item.plannedQuantity ?? '-'}</div>
                 </div>
                 <div className="muted">今回の発送に含める</div>
               </div>
+            ))}
+            {noSampleItems.map((item) => (
+              <Alert
+                key={item.sampleItemId}
+                type="info"
+                showIcon
+                title={`${item.itemName} はサンプル提出不要`}
+                description={item.customerRequirement || '校正依頼書の変更点を確認してください。'}
+              />
             ))}
             <Button htmlType="submit" type="primary" disabled={!canEditFactory}>登録発送</Button>
           </div>
@@ -470,7 +486,7 @@ export function ProofFactoryPage() {
           dataSource={proof?.sampleShipments ?? []}
           pagination={false}
           columns={[
-            { title: 'スタイル', dataIndex: 'itemName' },
+            { title: 'パタン', dataIndex: 'itemName' },
             { title: '送付先', dataIndex: 'destinationType', render: (value: string) => value === 'CUSTOMER' ? '顧客' : '営業' },
             { title: '受取方', dataIndex: 'recipientName' },
             { title: '数量', dataIndex: 'quantity' },
@@ -561,12 +577,12 @@ function StyleMaterialCard({ item }: { item: ProofSampleItem }) {
     <div className="proof-sample-demand-card">
       <div className="proof-sample-demand-fields">
         <strong>{item.itemName}</strong>
-        <span>予定数量: {item.plannedQuantity ?? '-'}</span>
+        <span>{item.status === SAMPLE_NOT_REQUIRED ? 'サンプル提出不要' : `予定数量: ${item.plannedQuantity ?? '-'}`}</span>
         {item.customerRequirement ? <p>{item.customerRequirement}</p> : null}
       </div>
       <div className="proof-sample-demand-assets">
-        <strong>顧客サンプル資料</strong>
-        <FilePreviewGallery files={customerSampleFiles(item)} emptyText="未アップロード顧客サンプル資料" />
+        <strong>顧客原稿資料</strong>
+        <FilePreviewGallery files={customerSampleFiles(item)} emptyText="未アップロード顧客原稿資料" />
         <strong>制版デザイン資料</strong>
         <FilePreviewGallery files={prepressDesignFiles(item)} emptyText="未アップロード制版デザイン資料" />
       </div>

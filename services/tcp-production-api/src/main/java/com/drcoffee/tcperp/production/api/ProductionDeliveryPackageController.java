@@ -1,6 +1,8 @@
 package com.drcoffee.tcperp.production.api;
 
 import com.drcoffee.tcperp.common.security.CurrentUser;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import java.math.BigDecimal;
 import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -11,9 +13,9 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 import java.util.Set;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -25,8 +27,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.transaction.annotation.Transactional;
 
 @RestController
 @RequestMapping("/api/production/v1/production-delivery-packages")
@@ -35,6 +39,20 @@ class ProductionDeliveryPackageController {
   private static final Set<String> OUTSOURCED_DESTINATIONS =
       Set.of("IN_HOUSE_FACTORY", "SALES_OFFICE", "FINAL_CUSTOMER");
   private static final Set<String> IN_HOUSE_DESTINATIONS = Set.of("SALES_OFFICE");
+  private static final Set<String> REPRINT_SOURCE_STATUSES =
+      Set.of(
+          "PRODUCTION_COMPLETED",
+          "SHIPPED",
+          "RECEIVED",
+          "WAITING_FINAL_ESTIMATE",
+          "FINAL_ESTIMATE_PENDING_CUSTOMER_FEEDBACK",
+          "CUSTOMER_ORDER_NOT_RECEIVED",
+          "SALES_DATA_NOT_IMPORTED",
+          "WAITING_PURCHASE_POSTING",
+          "POSTED",
+          "COMPLETED");
+  private static final String OUTPUT_TARGET_IN_HOUSE_FACTORY = "IN_HOUSE_FACTORY";
+  private static final String OUTPUT_TARGET_THIRD_PARTY = "THIRD_PARTY";
 
   private final JdbcTemplate jdbcTemplate;
 
@@ -46,6 +64,60 @@ class ProductionDeliveryPackageController {
   ProductionDeliveryPackageDto byCase(@PathVariable("caseId") long caseId) {
     long packageId = currentPackageId(caseId);
     return aggregate(packageId);
+  }
+
+  @PostMapping("/reprints/from-case/{sourceCaseId}")
+  @Transactional
+  ReprintCaseDto createReprintCase(@PathVariable("sourceCaseId") long sourceCaseId, CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    SourceCase source = sourceCase(sourceCaseId);
+    if (!REPRINT_SOURCE_STATUSES.contains(source.status())) {
+      throw business(HttpStatus.BAD_REQUEST, "REPRINT_SOURCE_NOT_READY", "完成後の案件のみ再版作成できます。");
+    }
+    long sourcePackageId = currentPackageId(sourceCaseId);
+    long rootCaseId = source.reprintRootCaseId() == null ? source.caseId() : source.reprintRootCaseId();
+    String rootCaseNo = rootCaseNo(rootCaseId);
+    int reprintNo = nextReprintNo(rootCaseId);
+    String caseNo = uniqueReprintCaseNo(rootCaseNo, reprintNo);
+    long newCaseId = nextCaseId();
+    Long salesUserId = user == null ? source.salesUserId() : user.userId();
+    jdbcTemplate.update(
+        """
+        insert into core_cases
+          (case_id, case_no, customer_id, customer_name, customer_contact_id, sales_user_id,
+           case_type, source_case_id, reprint_root_case_id, reprint_no,
+           status, quote_status, quote_round_no, product_name, product_category,
+           expected_quantity, actual_quantity, expected_quantity_candidates, style_count,
+           expected_delivery_date, expected_delivery_start_date, expected_delivery_end_date, sales_group)
+        values (?, ?, ?, ?, ?, ?, 'REPRINT', ?, ?, ?, 'WAITING_PLATE_RELEASE', ?, ?,
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        newCaseId,
+        caseNo,
+        source.customerId(),
+        source.customerName(),
+        source.customerContactId(),
+        salesUserId,
+        source.caseId(),
+        rootCaseId,
+        reprintNo,
+        defaultString(source.quoteStatus(), "FINAL_QUOTE_IN_PROGRESS"),
+        source.quoteRoundNo(),
+        source.productName(),
+        source.productCategory(),
+        source.expectedQuantity(),
+        source.actualQuantity(),
+        source.expectedQuantityCandidates(),
+        source.styleCount(),
+        source.expectedDeliveryDate(),
+        source.expectedDeliveryStartDate(),
+        source.expectedDeliveryEndDate(),
+        source.salesGroup());
+    appendCaseHistory(newCaseId, salesUserId, "再版案件作成", "case", String.valueOf(source.caseId()),
+        "再版元案件: " + source.caseNo());
+    copyLatestQuoteInstruction(source.caseId(), newCaseId, salesUserId);
+    long newPackageId = copyProductionPackage(sourcePackageId, newCaseId);
+    return reprintCase(newCaseId, newPackageId);
   }
 
   @PostMapping("/{packageId}/initialize-skus")
@@ -64,17 +136,18 @@ class ProductionDeliveryPackageController {
     }
     jdbcTemplate.update(
         """
-        update production_delivery_packages
-        set production_note = ?, delivery_note = ?, delivery_address_text = ?,
-            release_type = ?, contact_filled_date = ?, manufacturing_owner = ?,
-            color_print_instruction = ?, contact_remark = ?, bundle_count = ?,
-            carton_inner_count = ?, delivery_note_type = ?, custom_carton_label_required = ?,
-            packing_instruction = ?, type_detail_text = ?
-        where production_delivery_package_id = ?
-        """,
-        input.productionNote(),
-        input.deliveryNote(),
-        input.deliveryAddressText(),
+	        update production_delivery_packages
+	        set label_title = ?, production_note = ?, delivery_note = ?, delivery_address_text = ?,
+	            release_type = ?, contact_filled_date = ?, manufacturing_owner = ?,
+	            color_print_instruction = ?, contact_remark = ?, bundle_count = ?,
+	            carton_inner_count = ?, delivery_note_type = ?, custom_carton_label_required = ?,
+	            packing_instruction = ?, type_detail_text = ?
+	        where production_delivery_package_id = ?
+	        """,
+	        input.labelTitle(),
+	        input.productionNote(),
+	        input.deliveryNote(),
+	        input.deliveryAddressText(),
         defaultString(input.releaseType(), "NEW"),
         sqlDate(input.contactFilledDate()),
         input.manufacturingOwner(),
@@ -85,10 +158,37 @@ class ProductionDeliveryPackageController {
         defaultString(input.deliveryNoteType(), "TEMPORARY"),
         Boolean.TRUE.equals(input.customCartonLabelRequired()),
         input.packingInstruction(),
-        input.typeDetailText(),
-        packageId);
-    return aggregate(packageId);
-  }
+	        input.typeDetailText(),
+	        packageId);
+	    return aggregate(packageId);
+	  }
+
+	  @GetMapping("/{packageId}/outputs")
+	  ProductionPackageOutputDto packageOutput(
+	      @PathVariable("packageId") long packageId,
+	      @RequestParam(value = "target", defaultValue = OUTPUT_TARGET_THIRD_PARTY) String target) {
+	    PackageIdentity identity = packageIdentity(packageId);
+	    initializePackageChildren(identity);
+	    identity = packageIdentity(packageId);
+	    String normalizedTarget = outputTarget(target);
+	    boolean showPrice = OUTPUT_TARGET_IN_HOUSE_FACTORY.equals(normalizedTarget);
+	    BigDecimal manufacturingUnitPrice = showPrice ? manufacturingUnitPrice(identity.caseId()) : null;
+	    List<ProductionPackageOutputItemDto> items =
+	        skuItems(packageId).stream()
+	            .filter(item -> !item.excludedFromProduction())
+	            .map(item -> outputItem(item, showPrice, manufacturingUnitPrice))
+	            .toList();
+	    return new ProductionPackageOutputDto(
+	        normalizedTarget,
+	        outputTargetLabel(normalizedTarget),
+	        showPrice,
+	        defaultString(identity.labelTitle(), identity.productName()),
+	        identity.caseNo(),
+	        identity.customerName(),
+	        identity.productName(),
+	        route(packageId).factoryName(),
+	        items);
+	  }
 
   @PostMapping("/{packageId}/status")
   ProductionDeliveryPackageDto updatePackageStatus(
@@ -107,9 +207,9 @@ class ProductionDeliveryPackageController {
   }
 
   @PostMapping("/{packageId}/delivery-document-confirmations")
-  ProductionDeliveryPackageDto confirmDeliveryDocument(
-      @PathVariable("packageId") long packageId,
-      @RequestBody DeliveryDocumentConfirmationInput input,
+	  ProductionDeliveryPackageDto confirmDeliveryDocument(
+	      @PathVariable("packageId") long packageId,
+	      @RequestBody DeliveryDocumentConfirmationInput input,
       CurrentUser user) {
     requirePackage(packageId);
     String documentKey = defaultString(input.documentKey(), input.documentKind());
@@ -137,7 +237,748 @@ class ProductionDeliveryPackageController {
         input.documentTitle(),
         sqlDate(input.deliveryDate()),
         user == null ? null : user.userId());
-    return aggregate(packageId);
+	    return aggregate(packageId);
+	  }
+
+	  @PutMapping("/{packageId}/plate-release-print-items")
+	  ProductionDeliveryPackageDto savePlateReleasePrintItems(
+	      @PathVariable("packageId") long packageId,
+	      @RequestBody PlateReleasePrintItemsInput input) {
+	    requirePackage(packageId);
+	    if (input.items() != null) {
+	      for (PlateReleasePrintItemInput item : input.items()) {
+	        savePlateReleasePrintItem(packageId, item);
+	      }
+	    }
+	    return aggregate(packageId);
+	  }
+
+  private SourceCase sourceCase(long caseId) {
+    return jdbcTemplate.queryForObject(
+        """
+        select c.case_id, c.case_no, c.customer_id, c.customer_name, c.customer_contact_id,
+               c.sales_user_id, c.status, c.quote_status, c.quote_round_no,
+               c.product_name, c.product_category, c.expected_quantity, c.actual_quantity,
+               c.expected_quantity_candidates, c.style_count, c.expected_delivery_date,
+               c.expected_delivery_start_date, c.expected_delivery_end_date, c.sales_group,
+               c.reprint_root_case_id
+        from core_cases c
+        where c.case_id = ?
+        """,
+        (rs, rowNum) ->
+            new SourceCase(
+                rs.getLong("case_id"),
+                rs.getString("case_no"),
+                rs.getObject("customer_id", Long.class),
+                rs.getString("customer_name"),
+                rs.getObject("customer_contact_id", Long.class),
+                rs.getObject("sales_user_id", Long.class),
+                rs.getString("status"),
+                rs.getString("quote_status"),
+                rs.getObject("quote_round_no", Integer.class),
+                rs.getString("product_name"),
+                rs.getString("product_category"),
+                rs.getObject("expected_quantity", Integer.class),
+                rs.getObject("actual_quantity", Integer.class),
+                rs.getString("expected_quantity_candidates"),
+                rs.getObject("style_count", Integer.class),
+                rs.getDate("expected_delivery_date"),
+                rs.getDate("expected_delivery_start_date"),
+                rs.getDate("expected_delivery_end_date"),
+                rs.getString("sales_group"),
+                rs.getObject("reprint_root_case_id", Long.class)),
+        caseId);
+  }
+
+  private String rootCaseNo(long rootCaseId) {
+    String caseNo = firstString("select case_no from core_cases where case_id = ?", rootCaseId);
+    if (!hasText(caseNo)) {
+      throw business(HttpStatus.BAD_REQUEST, "REPRINT_ROOT_NOT_FOUND", "再版元案件が見つかりません。");
+    }
+    return caseNo;
+  }
+
+  private int nextReprintNo(long rootCaseId) {
+    Integer value =
+        jdbcTemplate.queryForObject(
+            "select coalesce(max(reprint_no), 0) + 1 from core_cases where reprint_root_case_id = ?",
+            Integer.class,
+            rootCaseId);
+    return value == null ? 1 : value;
+  }
+
+  private String uniqueReprintCaseNo(String rootCaseNo, int startNo) {
+    int number = startNo;
+    String candidate = rootCaseNo + "-R" + number;
+    while (count("select count(*) from core_cases where case_no = ?", candidate) > 0) {
+      number++;
+      candidate = rootCaseNo + "-R" + number;
+    }
+    return candidate;
+  }
+
+  private long nextCaseId() {
+    return jdbcTemplate.queryForObject("select coalesce(max(case_id), 1000) + 1 from core_cases", Long.class);
+  }
+
+  private void appendCaseHistory(
+      long caseId, Long actorUserId, String reason, String relatedDocumentType, String relatedDocumentId, String remark) {
+    long historyId =
+        jdbcTemplate.queryForObject(
+            "select coalesce(max(history_id), 0) + 1 from core_case_status_history", Long.class);
+    jdbcTemplate.update(
+        """
+        insert into core_case_status_history
+          (history_id, case_id, actor_user_id, from_status, to_status, reason,
+           related_document_type, related_document_id, remark)
+        values (?, ?, ?, null, 'WAITING_PLATE_RELEASE', ?, ?, ?, ?)
+        """,
+        historyId,
+        caseId,
+        actorUserId,
+        reason,
+        relatedDocumentType,
+        relatedDocumentId,
+        remark);
+  }
+
+  private void copyLatestQuoteInstruction(long sourceCaseId, long newCaseId, Long salesUserId) {
+    jdbcTemplate.update(
+        """
+        insert into quote_instructions (case_id, requested_by, product_name, expected_quantity, remark)
+        select ?, ?, product_name, expected_quantity,
+               concat('再版元案件ID: ', ?, case when remark is null or remark = '' then '' else concat(' / ', remark) end)
+        from quote_instructions
+        where case_id = ?
+        order by quote_instruction_id desc
+        limit 1
+        """,
+        newCaseId,
+        salesUserId,
+        sourceCaseId,
+        sourceCaseId);
+  }
+
+  private long copyProductionPackage(long sourcePackageId, long newCaseId) {
+    long newPackageId = copyPackageHeader(sourcePackageId, newCaseId);
+    copySpecification(sourcePackageId, newPackageId);
+    copyRoute(sourcePackageId, newPackageId);
+    Map<Long, Long> skuMap = copySkuItems(sourcePackageId, newPackageId);
+    Map<Long, Long> addressMap = copyDeliveryAddresses(sourcePackageId, newPackageId);
+    Map<Long, Long> planMap = copyDeliveryPlans(sourcePackageId, newPackageId, addressMap);
+    copyDeliveryPlanItems(sourcePackageId, skuMap, planMap);
+    copyOverviewKeys(sourcePackageId, newPackageId);
+    copyDetailItems(sourcePackageId, newPackageId);
+    copyCustomerRequirements(sourcePackageId, newPackageId, newCaseId);
+	    copySuppliedMaterials(sourcePackageId, newPackageId);
+	    copyInspectionPlan(sourcePackageId, newPackageId);
+	    copyDeliveryDocumentConfirmations(sourcePackageId, newPackageId, addressMap);
+	    copyPlateReleasePrintItems(sourcePackageId, newPackageId, newCaseId);
+	    return newPackageId;
+	  }
+
+  private long copyPackageHeader(long sourcePackageId, long newCaseId) {
+    KeyHolder keyHolder = new GeneratedKeyHolder();
+    jdbcTemplate.update(
+        connection -> {
+          var statement =
+              connection.prepareStatement(
+                  """
+	                  insert into production_delivery_packages
+	                    (case_id, source_proof_request_id, package_status, label_title, production_note, delivery_note,
+	                     active_marker, created_by, delivery_address_text, release_type, contact_filled_date,
+	                     manufacturing_owner, color_print_instruction, contact_remark, bundle_count,
+	                     carton_inner_count, delivery_note_type, custom_carton_label_required,
+	                     packing_instruction, type_detail_text)
+	                  select ?, source_proof_request_id, 'DRAFT', label_title, production_note, delivery_note,
+	                         'CURRENT', created_by, delivery_address_text, 'REPRINT', current_date,
+	                         manufacturing_owner, color_print_instruction, contact_remark, bundle_count,
+	                         carton_inner_count, delivery_note_type, custom_carton_label_required,
+                         packing_instruction, type_detail_text
+                  from production_delivery_packages
+                  where production_delivery_package_id = ?
+                  """,
+                  Statement.RETURN_GENERATED_KEYS);
+          statement.setLong(1, newCaseId);
+          statement.setLong(2, sourcePackageId);
+          return statement;
+        },
+        keyHolder);
+    return generatedId(keyHolder, "production_delivery_package_id");
+  }
+
+  private void copySpecification(long sourcePackageId, long newPackageId) {
+    jdbcTemplate.update(
+        """
+        insert into production_product_specifications
+          (package_id, source_quote_version_id, source_proof_request_id, product_type, pattern_count,
+           size_spec, material, print_method, packing_method, supplied_materials, manufacturing_notes, final_spec_note)
+        select ?, null, source_proof_request_id, product_type, pattern_count,
+               size_spec, material, print_method, packing_method, supplied_materials, manufacturing_notes, final_spec_note
+        from production_product_specifications
+        where package_id = ?
+        """,
+        newPackageId,
+        sourcePackageId);
+  }
+
+  private void copyRoute(long sourcePackageId, long newPackageId) {
+    jdbcTemplate.update(
+        """
+        insert into production_routes
+          (package_id, production_route_type, factory_id, factory_name, production_responsibility_type,
+           shipment_destination_type, quotation_required, invoice_required, import_export_fee_required,
+           material_supply_required, assembly_required, production_note)
+        select ?, production_route_type, factory_id, factory_name, production_responsibility_type,
+               shipment_destination_type, quotation_required, invoice_required, import_export_fee_required,
+               material_supply_required, assembly_required, production_note
+        from production_routes
+        where package_id = ?
+        """,
+        newPackageId,
+        sourcePackageId);
+  }
+
+  private Map<Long, Long> copySkuItems(long sourcePackageId, long newPackageId) {
+    List<SkuCopyRow> rows =
+        jdbcTemplate.query(
+            """
+            select production_sku_item_id, source_sample_item_id, source_feedback_item_id, source_design_file_id,
+                   proof_sample_attempt_count, proof_produced_quantity,
+	                   sort_order, sku_code, jan_code, price_label_code, character_name, pattern_name,
+	                   product_name, mass_production_quantity, sample_tcp_quantity, sample_movic_quantity,
+                   sample_licensor_quantity, extra_quantity, manufacturing_total_quantity,
+                   manufacturing_total_override_reason, carton_packing_quantity, carton_label_name,
+                   is_added_after_proof, added_reason, excluded_from_production, excluded_reason, remark
+            from production_sku_items
+            where package_id = ?
+            order by sort_order, production_sku_item_id
+            """,
+            (rs, rowNum) ->
+                new SkuCopyRow(
+                    rs.getLong("production_sku_item_id"),
+                    rs.getObject("source_sample_item_id", Long.class),
+                    rs.getObject("source_feedback_item_id", Long.class),
+                    rs.getObject("source_design_file_id", Long.class),
+                    rs.getObject("proof_sample_attempt_count", Integer.class),
+                    rs.getObject("proof_produced_quantity", Integer.class),
+                    rs.getInt("sort_order"),
+                    rs.getString("sku_code"),
+                    rs.getString("jan_code"),
+	                    rs.getString("price_label_code"),
+	                    rs.getString("character_name"),
+                    rs.getString("pattern_name"),
+                    rs.getString("product_name"),
+                    rs.getObject("mass_production_quantity", Integer.class),
+                    rs.getObject("sample_tcp_quantity", Integer.class),
+                    rs.getObject("sample_movic_quantity", Integer.class),
+                    rs.getObject("sample_licensor_quantity", Integer.class),
+                    rs.getObject("extra_quantity", Integer.class),
+                    rs.getObject("manufacturing_total_quantity", Integer.class),
+                    rs.getString("manufacturing_total_override_reason"),
+                    rs.getObject("carton_packing_quantity", Integer.class),
+                    rs.getString("carton_label_name"),
+                    rs.getBoolean("is_added_after_proof"),
+                    rs.getString("added_reason"),
+                    rs.getBoolean("excluded_from_production"),
+                    rs.getString("excluded_reason"),
+                    rs.getString("remark")),
+            sourcePackageId);
+    Map<Long, Long> idMap = new HashMap<>();
+    for (SkuCopyRow row : rows) {
+      KeyHolder keyHolder = new GeneratedKeyHolder();
+      jdbcTemplate.update(
+          connection -> {
+            var statement =
+                connection.prepareStatement(
+                    """
+	                    insert into production_sku_items
+	                      (package_id, source_sample_item_id, source_feedback_item_id, source_design_file_id,
+	                       proof_sample_attempt_count, proof_produced_quantity,
+	                       sort_order, sku_code, jan_code, price_label_code, character_name, pattern_name,
+	                       product_name, mass_production_quantity, sample_tcp_quantity, sample_movic_quantity,
+	                       sample_licensor_quantity, extra_quantity, manufacturing_total_quantity,
+	                       manufacturing_total_override_reason, carton_packing_quantity, carton_label_name,
+	                       is_added_after_proof, added_reason, excluded_from_production, excluded_reason, remark)
+	                    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	                    """,
+	                    Statement.RETURN_GENERATED_KEYS);
+            statement.setLong(1, newPackageId);
+            statement.setObject(2, row.sourceSampleItemId());
+            statement.setObject(3, row.sourceFeedbackItemId());
+            statement.setObject(4, row.sourceDesignFileId());
+            statement.setObject(5, row.proofSampleAttemptCount());
+            statement.setObject(6, row.proofProducedQuantity());
+	            statement.setInt(7, row.sortOrder());
+	            statement.setString(8, row.skuCode());
+	            statement.setString(9, row.janCode());
+	            statement.setString(10, row.priceLabelCode());
+	            statement.setString(11, row.characterName());
+	            statement.setString(12, row.patternName());
+	            statement.setString(13, row.productName());
+	            statement.setObject(14, row.massProductionQuantity());
+	            statement.setObject(15, row.sampleTcpQuantity());
+	            statement.setObject(16, row.sampleMovicQuantity());
+	            statement.setObject(17, row.sampleLicensorQuantity());
+	            statement.setObject(18, row.extraQuantity());
+	            statement.setObject(19, row.manufacturingTotalQuantity());
+	            statement.setString(20, row.manufacturingTotalOverrideReason());
+	            statement.setObject(21, row.cartonPackingQuantity());
+	            statement.setString(22, row.cartonLabelName());
+	            statement.setBoolean(23, row.addedAfterProof());
+	            statement.setString(24, row.addedReason());
+	            statement.setBoolean(25, row.excludedFromProduction());
+	            statement.setString(26, row.excludedReason());
+	            statement.setString(27, row.remark());
+            return statement;
+          },
+          keyHolder);
+      idMap.put(row.skuItemId(), generatedId(keyHolder, "production_sku_item_id"));
+    }
+    return idMap;
+  }
+
+  private Map<Long, Long> copyDeliveryAddresses(long sourcePackageId, long newPackageId) {
+    List<DeliveryAddressCopyRow> rows =
+        jdbcTemplate.query(
+            """
+            select production_delivery_address_id, customer_address_id, address_type, recipient_company, recipient_department,
+                   recipient_name, postal_code, address, phone, delivery_start_date, delivery_end_date,
+                   delivery_quantity, source_stock_movement_id, desired_delivery_date, remark
+            from production_delivery_addresses
+            where package_id = ?
+            order by production_delivery_address_id
+            """,
+            (rs, rowNum) ->
+                new DeliveryAddressCopyRow(
+                    rs.getLong("production_delivery_address_id"),
+                    rs.getObject("customer_address_id", Long.class),
+                    rs.getString("address_type"),
+                    rs.getString("recipient_company"),
+                    rs.getString("recipient_department"),
+                    rs.getString("recipient_name"),
+                    rs.getString("postal_code"),
+                    rs.getString("address"),
+                    rs.getString("phone"),
+                    rs.getDate("delivery_start_date"),
+                    rs.getDate("delivery_end_date"),
+                    rs.getObject("delivery_quantity", Integer.class),
+                    rs.getObject("source_stock_movement_id", Long.class),
+                    rs.getDate("desired_delivery_date"),
+                    rs.getString("remark")),
+            sourcePackageId);
+    Map<Long, Long> idMap = new HashMap<>();
+    for (DeliveryAddressCopyRow row : rows) {
+      KeyHolder keyHolder = new GeneratedKeyHolder();
+      jdbcTemplate.update(
+          connection -> {
+            var statement =
+                connection.prepareStatement(
+                    """
+                    insert into production_delivery_addresses
+                      (package_id, customer_address_id, address_type, recipient_company, recipient_department, recipient_name,
+                       postal_code, address, phone, delivery_start_date, delivery_end_date, delivery_quantity,
+                       source_stock_movement_id, desired_delivery_date, remark)
+                    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    Statement.RETURN_GENERATED_KEYS);
+            statement.setLong(1, newPackageId);
+            statement.setObject(2, row.customerAddressId());
+            statement.setString(3, row.addressType());
+            statement.setString(4, row.recipientCompany());
+            statement.setString(5, row.recipientDepartment());
+            statement.setString(6, row.recipientName());
+            statement.setString(7, row.postalCode());
+            statement.setString(8, row.address());
+            statement.setString(9, row.phone());
+            statement.setDate(10, row.deliveryStartDate());
+            statement.setDate(11, row.deliveryEndDate());
+            statement.setObject(12, row.deliveryQuantity());
+            statement.setObject(13, row.sourceStockMovementId());
+            statement.setDate(14, row.desiredDeliveryDate());
+            statement.setString(15, row.remark());
+            return statement;
+          },
+          keyHolder);
+      idMap.put(row.addressId(), generatedId(keyHolder, "production_delivery_address_id"));
+    }
+    return idMap;
+  }
+
+  private Map<Long, Long> copyDeliveryPlans(
+      long sourcePackageId, long newPackageId, Map<Long, Long> addressMap) {
+    List<DeliveryPlanCopyRow> rows =
+        jdbcTemplate.query(
+            """
+            select production_delivery_plan_id, delivery_type, delivery_address_id, desired_delivery_date,
+                   planned_ship_date, planned_arrival_date, inspection_override_enabled,
+                   inspection_type, inspection_site, status, remark
+            from production_delivery_plans
+            where package_id = ?
+            order by production_delivery_plan_id
+            """,
+            (rs, rowNum) ->
+                new DeliveryPlanCopyRow(
+                    rs.getLong("production_delivery_plan_id"),
+                    rs.getString("delivery_type"),
+                    rs.getObject("delivery_address_id", Long.class),
+                    rs.getDate("desired_delivery_date"),
+                    rs.getDate("planned_ship_date"),
+                    rs.getDate("planned_arrival_date"),
+                    rs.getBoolean("inspection_override_enabled"),
+                    rs.getString("inspection_type"),
+                    rs.getString("inspection_site"),
+                    rs.getString("status"),
+                    rs.getString("remark")),
+            sourcePackageId);
+    Map<Long, Long> idMap = new HashMap<>();
+    for (DeliveryPlanCopyRow row : rows) {
+      KeyHolder keyHolder = new GeneratedKeyHolder();
+      Long newAddressId = row.deliveryAddressId() == null ? null : addressMap.get(row.deliveryAddressId());
+      jdbcTemplate.update(
+          connection -> {
+            var statement =
+                connection.prepareStatement(
+                    """
+                    insert into production_delivery_plans
+                      (package_id, delivery_type, delivery_address_id, desired_delivery_date,
+                       planned_ship_date, planned_arrival_date, inspection_override_enabled,
+                       inspection_type, inspection_site, status, remark)
+                    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    Statement.RETURN_GENERATED_KEYS);
+            statement.setLong(1, newPackageId);
+            statement.setString(2, row.deliveryType());
+            statement.setObject(3, newAddressId);
+            statement.setDate(4, row.desiredDeliveryDate());
+            statement.setDate(5, row.plannedShipDate());
+            statement.setDate(6, row.plannedArrivalDate());
+            statement.setBoolean(7, row.inspectionOverrideEnabled());
+            statement.setString(8, row.inspectionType());
+            statement.setString(9, row.inspectionSite());
+            statement.setString(10, defaultString(row.status(), "PLANNED"));
+            statement.setString(11, row.remark());
+            return statement;
+          },
+          keyHolder);
+      idMap.put(row.deliveryPlanId(), generatedId(keyHolder, "production_delivery_plan_id"));
+    }
+    return idMap;
+  }
+
+  private void copyDeliveryPlanItems(
+      long sourcePackageId, Map<Long, Long> skuMap, Map<Long, Long> planMap) {
+    jdbcTemplate
+        .query(
+            """
+            select i.delivery_plan_id, i.sku_item_id, i.quantity, i.carton_count, i.carton_no_from,
+                   i.carton_no_to, i.label_required, i.over_quantity_confirmed,
+                   i.over_quantity_reason, i.remark
+            from production_delivery_plan_items i
+            join production_delivery_plans p on p.production_delivery_plan_id = i.delivery_plan_id
+            where p.package_id = ?
+            order by i.production_delivery_plan_item_id
+            """,
+            (rs, rowNum) ->
+                new DeliveryPlanItemCopyRow(
+                    rs.getLong("delivery_plan_id"),
+                    rs.getLong("sku_item_id"),
+                    rs.getInt("quantity"),
+                    rs.getObject("carton_count", Integer.class),
+                    rs.getObject("carton_no_from", Integer.class),
+                    rs.getObject("carton_no_to", Integer.class),
+                    rs.getBoolean("label_required"),
+                    rs.getBoolean("over_quantity_confirmed"),
+                    rs.getString("over_quantity_reason"),
+                    rs.getString("remark")),
+            sourcePackageId)
+        .forEach(
+            row -> {
+              Long newPlanId = planMap.get(row.deliveryPlanId());
+              Long newSkuId = skuMap.get(row.skuItemId());
+              if (newPlanId == null || newSkuId == null) {
+                return;
+              }
+              jdbcTemplate.update(
+                  """
+                  insert into production_delivery_plan_items
+                    (delivery_plan_id, sku_item_id, quantity, carton_count, carton_no_from, carton_no_to,
+                     label_required, over_quantity_confirmed, over_quantity_reason, remark)
+                  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  """,
+                  newPlanId,
+                  newSkuId,
+                  row.quantity(),
+                  row.cartonCount(),
+                  row.cartonNoFrom(),
+                  row.cartonNoTo(),
+                  row.labelRequired(),
+                  row.overQuantityConfirmed(),
+                  row.overQuantityReason(),
+                  row.remark());
+            });
+  }
+
+  private void copyOverviewKeys(long sourcePackageId, long newPackageId) {
+    jdbcTemplate.update(
+        """
+        insert into production_delivery_overview_keys (package_id, key_label, key_value, sort_order)
+        select ?, key_label, key_value, sort_order
+        from production_delivery_overview_keys
+        where package_id = ?
+        order by sort_order, delivery_overview_key_id
+        """,
+        newPackageId,
+        sourcePackageId);
+  }
+
+  private void copyDetailItems(long sourcePackageId, long newPackageId) {
+    jdbcTemplate.update(
+        """
+        insert into production_delivery_detail_items
+          (package_id, goods_type, self_department, destination_address, quantity, purpose, remark, sort_order)
+        select ?, goods_type, self_department, destination_address, quantity, purpose, remark, sort_order
+        from production_delivery_detail_items
+        where package_id = ?
+        order by sort_order, delivery_detail_item_id
+        """,
+        newPackageId,
+        sourcePackageId);
+  }
+
+  private void copyCustomerRequirements(long sourcePackageId, long newPackageId, long newCaseId) {
+    List<CustomerRequirementCopyRow> rows =
+        jdbcTemplate.query(
+            """
+            select customer_delivery_requirement_id, requirement_type, title, description, sort_order
+            from production_customer_delivery_requirements
+            where package_id = ?
+            order by sort_order, customer_delivery_requirement_id
+            """,
+            (rs, rowNum) ->
+                new CustomerRequirementCopyRow(
+                    rs.getLong("customer_delivery_requirement_id"),
+                    rs.getString("requirement_type"),
+                    rs.getString("title"),
+                    rs.getString("description"),
+                    rs.getInt("sort_order")),
+            sourcePackageId);
+    for (CustomerRequirementCopyRow row : rows) {
+      KeyHolder keyHolder = new GeneratedKeyHolder();
+      jdbcTemplate.update(
+          connection -> {
+            var statement =
+                connection.prepareStatement(
+                    """
+                    insert into production_customer_delivery_requirements
+                      (package_id, requirement_type, title, description, sort_order)
+                    values (?, ?, ?, ?, ?)
+                    """,
+                    Statement.RETURN_GENERATED_KEYS);
+            statement.setLong(1, newPackageId);
+            statement.setString(2, row.requirementType());
+            statement.setString(3, row.title());
+            statement.setString(4, row.description());
+            statement.setInt(5, row.sortOrder());
+            return statement;
+          },
+          keyHolder);
+      long newRequirementId = generatedId(keyHolder, "customer_delivery_requirement_id");
+      jdbcTemplate.update(
+          """
+          insert into business_files
+            (biz_type, biz_id, case_id, file_type, file_name, file_url, file_size,
+             mime_type, storage_provider, storage_key, uploaded_by, remark)
+          select biz_type, ?, ?, file_type, file_name, file_url, file_size,
+                 mime_type, storage_provider, storage_key, uploaded_by, remark
+          from business_files
+          where biz_type = 'production_customer_requirement' and biz_id = ?
+          """,
+          String.valueOf(newRequirementId),
+          newCaseId,
+          String.valueOf(row.requirementId()));
+    }
+  }
+
+  private void copySuppliedMaterials(long sourcePackageId, long newPackageId) {
+    jdbcTemplate.update(
+        """
+        insert into production_package_supplied_materials
+          (package_id, source_supplied_material_id, formal_required_quantity, remark)
+        select ?, source_supplied_material_id, formal_required_quantity, remark
+        from production_package_supplied_materials
+        where package_id = ?
+        """,
+        newPackageId,
+        sourcePackageId);
+  }
+
+  private void copyInspectionPlan(long sourcePackageId, long newPackageId) {
+    jdbcTemplate.update(
+        """
+        insert into production_inspection_plans
+          (package_id, inspection_required, inspection_type, inspection_site, planned_inspection_date, inspection_note)
+        select ?, inspection_required, inspection_type, inspection_site, planned_inspection_date, inspection_note
+        from production_inspection_plans
+        where package_id = ?
+        """,
+        newPackageId,
+        sourcePackageId);
+  }
+
+	  private void copyDeliveryDocumentConfirmations(
+	      long sourcePackageId, long newPackageId, Map<Long, Long> addressMap) {
+    jdbcTemplate
+        .query(
+            """
+            select document_key, document_kind, delivery_address_id, document_title, delivery_date
+            from production_delivery_document_confirmations
+            where package_id = ?
+            order by delivery_document_confirmation_id
+            """,
+            (rs, rowNum) ->
+                new DeliveryDocumentConfirmationCopyRow(
+                    rs.getString("document_key"),
+                    rs.getString("document_kind"),
+                    rs.getObject("delivery_address_id", Long.class),
+                    rs.getString("document_title"),
+                    rs.getDate("delivery_date")),
+            sourcePackageId)
+        .forEach(
+            row -> {
+              Long newAddressId = row.deliveryAddressId() == null ? null : addressMap.get(row.deliveryAddressId());
+              jdbcTemplate.update(
+                  """
+                  insert into production_delivery_document_confirmations
+                    (package_id, document_key, document_kind, delivery_address_id, document_title,
+                     delivery_date, confirmed_by, status)
+                  values (?, ?, ?, ?, ?, ?, null, 'PENDING')
+                  """,
+                  newPackageId,
+                  row.documentKey(),
+                  row.documentKind(),
+                  newAddressId,
+                  row.documentTitle(),
+                  row.deliveryDate());
+	            });
+	  }
+
+	  private void copyPlateReleasePrintItems(long sourcePackageId, long newPackageId, long newCaseId) {
+	    List<PlateReleasePrintItemCopyRow> rows =
+	        jdbcTemplate.query(
+	            """
+	            select production_plate_release_print_item_id, item_type, item_name,
+	                   customer_confirmation_status, order_method, order_status, ordered_date,
+	                   remark, sort_order
+	            from production_plate_release_print_items
+	            where package_id = ?
+	            order by sort_order, production_plate_release_print_item_id
+	            """,
+	            (rs, rowNum) ->
+	                new PlateReleasePrintItemCopyRow(
+	                    rs.getLong("production_plate_release_print_item_id"),
+	                    rs.getString("item_type"),
+	                    rs.getString("item_name"),
+	                    rs.getString("customer_confirmation_status"),
+	                    rs.getString("order_method"),
+	                    rs.getString("order_status"),
+	                    rs.getDate("ordered_date"),
+	                    rs.getString("remark"),
+	                    rs.getInt("sort_order")),
+	            sourcePackageId);
+	    for (PlateReleasePrintItemCopyRow row : rows) {
+	      KeyHolder keyHolder = new GeneratedKeyHolder();
+	      jdbcTemplate.update(
+	          connection -> {
+	            var statement =
+	                connection.prepareStatement(
+	                    """
+	                    insert into production_plate_release_print_items
+	                      (package_id, item_type, item_name, customer_confirmation_status,
+	                       order_method, order_status, ordered_date, remark, sort_order)
+	                    values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	                    """,
+	                    Statement.RETURN_GENERATED_KEYS);
+	            statement.setLong(1, newPackageId);
+	            statement.setString(2, row.itemType());
+	            statement.setString(3, row.itemName());
+	            statement.setString(4, row.customerConfirmationStatus());
+	            statement.setString(5, row.orderMethod());
+	            statement.setString(6, row.orderStatus());
+	            statement.setDate(7, row.orderedDate());
+	            statement.setString(8, row.remark());
+	            statement.setInt(9, row.sortOrder());
+	            return statement;
+	          },
+	          keyHolder);
+	      long newPrintItemId = generatedId(keyHolder, "production_plate_release_print_item_id");
+	      jdbcTemplate.update(
+	          """
+	          insert into business_files
+	            (biz_type, biz_id, case_id, file_type, file_name, file_url, file_size,
+	             mime_type, storage_provider, storage_key, uploaded_by, remark)
+	          select biz_type, ?, ?, file_type, file_name, file_url, file_size,
+	                 mime_type, storage_provider, storage_key, uploaded_by, remark
+	          from business_files
+	          where biz_type = 'production_plate_release_print_item' and biz_id = ?
+	          """,
+	          String.valueOf(newPrintItemId),
+	          newCaseId,
+	          String.valueOf(row.printItemId()));
+	    }
+	  }
+
+  private ReprintCaseDto reprintCase(long caseId, long packageId) {
+    return jdbcTemplate.queryForObject(
+        """
+        select c.case_id, c.case_no, c.customer_id, c.customer_name, c.customer_contact_id,
+               c.sales_user_id, u.display_name as sales_user_name, c.case_type,
+               c.source_case_id, source_case.case_no as source_case_no,
+               c.reprint_root_case_id, reprint_root.case_no as reprint_root_case_no, c.reprint_no,
+               c.status, c.quote_status, c.quote_round_no, c.product_name, c.product_category,
+               c.expected_quantity, c.actual_quantity, c.expected_quantity_candidates, c.style_count,
+               c.expected_delivery_date, c.expected_delivery_start_date, c.expected_delivery_end_date,
+               c.sales_group, c.created_at, c.updated_at
+        from core_cases c
+        left join platform_users u on u.user_id = c.sales_user_id
+        left join core_cases source_case on source_case.case_id = c.source_case_id
+        left join core_cases reprint_root on reprint_root.case_id = c.reprint_root_case_id
+        where c.case_id = ?
+        """,
+        (rs, rowNum) ->
+            new ReprintCaseDto(
+                rs.getLong("case_id"),
+                rs.getString("case_no"),
+                rs.getObject("customer_id", Long.class),
+                rs.getString("customer_name"),
+                rs.getObject("customer_contact_id", Long.class),
+                rs.getObject("sales_user_id", Long.class),
+                rs.getString("sales_user_name"),
+                rs.getString("case_type"),
+                rs.getObject("source_case_id", Long.class),
+                rs.getString("source_case_no"),
+                rs.getObject("reprint_root_case_id", Long.class),
+                rs.getString("reprint_root_case_no"),
+                rs.getObject("reprint_no", Integer.class),
+                rs.getString("status"),
+                "下版待ち",
+                rs.getString("quote_status"),
+                "入稿",
+                rs.getObject("quote_round_no", Integer.class),
+                rs.getString("product_name"),
+                rs.getString("product_category"),
+                rs.getObject("expected_quantity", Integer.class),
+                rs.getObject("actual_quantity", Integer.class),
+                parseQuantityList(rs.getString("expected_quantity_candidates")),
+                rs.getObject("style_count", Integer.class),
+                date(rs, "expected_delivery_date"),
+                date(rs, "expected_delivery_start_date"),
+                date(rs, "expected_delivery_end_date"),
+                rs.getString("sales_group"),
+                packageId,
+                timestamp(rs, "created_at"),
+                timestamp(rs, "updated_at")),
+        caseId);
   }
 
   @PutMapping("/{packageId}/specification")
@@ -148,7 +989,7 @@ class ProductionDeliveryPackageController {
         """
         update production_product_specifications
         set product_type = ?, pattern_count = ?, size_spec = ?, material = ?, print_method = ?,
-            packing_method = ?, supplied_materials = ?, manufacturing_notes = ?, final_spec_note = ?
+            packing_method = ?, manufacturing_notes = ?, final_spec_note = ?
         where package_id = ?
         """,
         input.productType(),
@@ -157,7 +998,6 @@ class ProductionDeliveryPackageController {
         input.material(),
         input.printMethod(),
         input.packingMethod(),
-        input.suppliedMaterials(),
         input.manufacturingNotes(),
         input.finalSpecNote(),
         packageId);
@@ -170,8 +1010,8 @@ class ProductionDeliveryPackageController {
           """
           insert into production_product_specifications
             (package_id, product_type, pattern_count, size_spec, material, print_method,
-             packing_method, supplied_materials, manufacturing_notes, final_spec_note)
-          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             packing_method, manufacturing_notes, final_spec_note)
+          values (?, ?, ?, ?, ?, ?, ?, ?, ?)
           """,
           packageId,
           input.productType(),
@@ -180,7 +1020,6 @@ class ProductionDeliveryPackageController {
           input.material(),
           input.printMethod(),
           input.packingMethod(),
-          input.suppliedMaterials(),
           input.manufacturingNotes(),
           input.finalSpecNote());
     }
@@ -270,12 +1109,13 @@ class ProductionDeliveryPackageController {
           jdbcTemplate.update(
               """
               insert into production_delivery_addresses
-                (package_id, address_type, recipient_company, recipient_department, recipient_name,
+                (package_id, customer_address_id, address_type, recipient_company, recipient_department, recipient_name,
                  postal_code, address, phone, delivery_start_date, delivery_end_date,
                  delivery_quantity, desired_delivery_date, remark)
-              values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
               """,
               packageId,
+              address.customerAddressId(),
               defaultString(address.addressType(), "MASS_PRODUCTION"),
               address.recipientCompany(),
               address.recipientDepartment(),
@@ -292,11 +1132,12 @@ class ProductionDeliveryPackageController {
           jdbcTemplate.update(
               """
               update production_delivery_addresses
-              set address_type = ?, recipient_company = ?, recipient_department = ?, recipient_name = ?,
+              set customer_address_id = ?, address_type = ?, recipient_company = ?, recipient_department = ?, recipient_name = ?,
                   postal_code = ?, address = ?, phone = ?, delivery_start_date = ?,
                   delivery_end_date = ?, delivery_quantity = ?, desired_delivery_date = ?, remark = ?
               where production_delivery_address_id = ? and package_id = ?
               """,
+              address.customerAddressId(),
               defaultString(address.addressType(), "MASS_PRODUCTION"),
               address.recipientCompany(),
               address.recipientDepartment(),
@@ -507,21 +1348,23 @@ class ProductionDeliveryPackageController {
     requirePackage(packageId);
     if (input.items() != null) {
       for (SuppliedMaterialInput item : input.items()) {
-        if (item.sourceSuppliedMaterialId() == null) {
+        if (item.sourceGridWorkbookId() == null
+            || !hasText(item.sourceGridSheetName())
+            || !hasText(item.sourceRowKey())) {
           continue;
         }
         jdbcTemplate.update(
             """
-            insert into production_package_supplied_materials
-              (package_id, source_supplied_material_id, formal_required_quantity, remark)
-            values (?, ?, ?, ?)
+            insert into production_package_quote_supplied_materials
+              (package_id, source_grid_workbook_id, source_grid_sheet_name, source_row_key, remark)
+            values (?, ?, ?, ?, ?)
             on duplicate key update
-              formal_required_quantity = values(formal_required_quantity),
               remark = values(remark)
             """,
             packageId,
-            item.sourceSuppliedMaterialId(),
-            item.formalRequiredQuantity(),
+            item.sourceGridWorkbookId(),
+            item.sourceGridSheetName(),
+            item.sourceRowKey(),
             item.remark());
       }
     }
@@ -567,17 +1410,26 @@ class ProductionDeliveryPackageController {
     PackageIdentity identity = packageIdentity(packageId);
     initializePackageChildren(identity);
     identity = packageIdentity(packageId);
+    ProductSpecificationDto specification = specification(packageId);
     return new ProductionDeliveryPackageDto(
         identity.packageId(),
         identity.caseId(),
         identity.caseNo(),
         identity.customerOrderNo(),
+        identity.customerOrderStatus(),
+        identity.caseType(),
+        identity.sourceCaseId(),
+        identity.sourceCaseNo(),
+        identity.reprintRootCaseId(),
+        identity.reprintRootCaseNo(),
+        identity.reprintNo(),
         identity.customerName(),
         identity.productName(),
         identity.caseStatus(),
-        identity.sourceProofRequestId(),
-        identity.packageStatus(),
-        identity.productionNote(),
+	        identity.sourceProofRequestId(),
+	        identity.packageStatus(),
+	        identity.labelTitle(),
+	        identity.productionNote(),
         identity.deliveryNote(),
         identity.deliveryAddressText(),
         identity.releaseType(),
@@ -591,7 +1443,7 @@ class ProductionDeliveryPackageController {
         identity.customCartonLabelRequired(),
         identity.packingInstruction(),
         identity.typeDetailText(),
-        specification(packageId),
+        specification,
         skuItems(packageId),
         route(packageId),
         addresses(packageId),
@@ -599,17 +1451,29 @@ class ProductionDeliveryPackageController {
         deliveryOverviewKeys(packageId),
         deliveryDetails(packageId),
         customerRequirements(packageId),
-        suppliedMaterials(packageId, identity.sourceProofRequestId()),
-        inspectionPlan(packageId),
-        deliveryDocumentConfirmations(packageId));
-  }
+	        suppliedMaterials(packageId, identity.caseId(), specification.sourceQuoteVersionId()),
+	        inspectionPlan(packageId),
+	        deliveryDocumentConfirmations(packageId),
+	        plateReleasePrintItems(packageId));
+	  }
 
   private void initializePackageChildren(PackageIdentity identity) {
     jdbcTemplate.update(
         """
         insert into production_product_specifications
-          (package_id, source_proof_request_id, product_type, pattern_count)
-        select ?, ?, c.product_category, c.style_count
+          (package_id, source_quote_version_id, source_proof_request_id, product_type, pattern_count)
+        select ?,
+               (
+                 select qv.quote_version_id
+                 from quote_versions qv
+                 where qv.case_id = c.case_id
+                   and qv.status = '現行'
+                 order by qv.quote_version_id desc
+                 limit 1
+               ),
+               ?,
+               c.product_category,
+               c.style_count
         from core_cases c
         where c.case_id = ?
           and not exists (select 1 from production_product_specifications where package_id = ?)
@@ -638,15 +1502,43 @@ class ProductionDeliveryPackageController {
         where production_delivery_package_id = ?
         """,
         identity.packageId());
-    jdbcTemplate.update(
-        """
-        insert into production_inspection_plans (package_id, inspection_required)
-        select ?, false
-        where not exists (select 1 from production_inspection_plans where package_id = ?)
+	    jdbcTemplate.update(
+	        """
+	        insert into production_inspection_plans (package_id, inspection_required)
+	        select ?, false
+	        where not exists (select 1 from production_inspection_plans where package_id = ?)
         """,
-        identity.packageId(),
-        identity.packageId());
-  }
+	        identity.packageId(),
+	        identity.packageId());
+	    initializePlateReleasePrintItems(identity.packageId());
+	  }
+
+	  private void initializePlateReleasePrintItems(long packageId) {
+	    jdbcTemplate.update(
+	        """
+	        insert into production_plate_release_print_items
+	          (package_id, item_type, item_name, customer_confirmation_status, order_status, sort_order)
+	        select ?, 'BOX', 'BOX', '未確認', '未発注', 10
+	        where not exists (
+	          select 1 from production_plate_release_print_items
+	          where package_id = ? and item_type = 'BOX'
+	        )
+	        """,
+	        packageId,
+	        packageId);
+	    jdbcTemplate.update(
+	        """
+	        insert into production_plate_release_print_items
+	          (package_id, item_type, item_name, customer_confirmation_status, order_status, sort_order)
+	        select ?, 'PRICE_LABEL_STICKER', '価格タグシール', '未確認', '未発注', 20
+	        where not exists (
+	          select 1 from production_plate_release_print_items
+	          where package_id = ? and item_type = 'PRICE_LABEL_STICKER'
+	        )
+	        """,
+	        packageId,
+	        packageId);
+	  }
 
   private void initializeFactoryFromProof(PackageIdentity identity) {
     if (identity.sourceProofRequestId() == null) {
@@ -715,11 +1607,12 @@ class ProductionDeliveryPackageController {
         jdbcTemplate.query(
             """
             select pc.customer_name,
-                   contact.department as contact_department,
-                   contact.contact_name,
+                   addr.customer_address_id,
+                   coalesce(nullif(addr.recipient_department, ''), contact.department) as contact_department,
+                   coalesce(nullif(addr.recipient_name, ''), contact.contact_name) as contact_name,
                    addr.postal_code,
                    addr.address,
-                   contact.phone,
+                   coalesce(nullif(addr.phone, ''), contact.phone) as phone,
                    addr.address_name as delivery_destination_short_name
             from core_cases c
             join platform_customers pc
@@ -746,6 +1639,7 @@ class ProductionDeliveryPackageController {
             (rs, rowNum) ->
                 new CustomerAddressDefault(
                     rs.getString("customer_name"),
+                    rs.getObject("customer_address_id", Long.class),
                     rs.getString("contact_department"),
                     rs.getString("contact_name"),
                     rs.getString("postal_code"),
@@ -765,13 +1659,14 @@ class ProductionDeliveryPackageController {
     jdbcTemplate.update(
         """
         insert into production_delivery_addresses
-          (package_id, address_type, recipient_company, recipient_department, recipient_name,
+          (package_id, customer_address_id, address_type, recipient_company, recipient_department, recipient_name,
            postal_code, address, phone, delivery_start_date, delivery_end_date,
            desired_delivery_date, remark)
-        values (?, 'MASS_PRODUCTION', ?, ?, ?, ?, ?, ?, current_date, current_date,
+        values (?, ?, 'MASS_PRODUCTION', ?, ?, ?, ?, ?, ?, current_date, current_date,
                 current_date, '顧客マスタから自動反映')
         """,
         identity.packageId(),
+        address.customerAddressId(),
         hasText(address.deliveryDestinationShortName()) ? address.deliveryDestinationShortName() : address.customerName(),
         address.contactDepartment(),
         address.contactName(),
@@ -1004,7 +1899,7 @@ class ProductionDeliveryPackageController {
     int sortOrder = current == null ? 0 : current.sortOrder();
     return new ProofSkuChainAggregate(
         sortOrder,
-        defaultString(itemName, "スタイル"),
+        defaultString(itemName, "パタン"),
         customerFileId,
         latestFeedbackItemId(chainItemIds),
         sampleAttemptCount(chainItemIds),
@@ -1168,80 +2063,7 @@ class ProductionDeliveryPackageController {
     return String.join(",", Collections.nCopies(values.size(), "?"));
   }
 
-  static final class ProductionSuppliedMaterialAggregate {
-    private long sourceSuppliedMaterialId;
-    private long proofRequestId;
-    private long caseId;
-    private final String materialName;
-    private int consumedQuantity;
-    private String plannedFromDate;
-    private String plannedToDate;
-    private final Set<Long> proofRequestIds = new LinkedHashSet<>();
-    private final Set<String> detailTexts = new LinkedHashSet<>();
-    private boolean checked;
-    private int sortOrder;
-    private String updatedAt;
-    private Integer formalRequiredQuantity;
-    private String remark;
-
-    ProductionSuppliedMaterialAggregate(ProofSuppliedMaterialSource row) {
-      this.sourceSuppliedMaterialId = row.sourceSuppliedMaterialId();
-      this.proofRequestId = row.proofRequestId();
-      this.caseId = row.caseId();
-      this.materialName = defaultString(row.materialName(), "未命名支給資材");
-      this.sortOrder = row.sortOrder();
-    }
-
-    void add(ProofSuppliedMaterialSource row) {
-      if (row.sourceSuppliedMaterialId() < sourceSuppliedMaterialId) {
-        sourceSuppliedMaterialId = row.sourceSuppliedMaterialId();
-      }
-      proofRequestId = row.proofRequestId();
-      proofRequestIds.add(row.proofRequestId());
-      consumedQuantity += safe(row.quantity());
-      if (row.plannedFromDate() != null && (plannedFromDate == null || row.plannedFromDate().compareTo(plannedFromDate) < 0)) {
-        plannedFromDate = row.plannedFromDate();
-      }
-      if (row.plannedToDate() != null && (plannedToDate == null || row.plannedToDate().compareTo(plannedToDate) > 0)) {
-        plannedToDate = row.plannedToDate();
-      }
-      if (hasText(row.detailText())) {
-        detailTexts.add(row.detailText());
-      }
-      checked = checked || row.checked();
-      sortOrder = Math.min(sortOrder, row.sortOrder());
-      if (row.updatedAt() != null && (updatedAt == null || row.updatedAt().compareTo(updatedAt) > 0)) {
-        updatedAt = row.updatedAt();
-      }
-      if (formalRequiredQuantity == null && row.formalRequiredQuantity() != null) {
-        formalRequiredQuantity = row.formalRequiredQuantity();
-      }
-      if (!hasText(remark) && hasText(row.remark())) {
-        remark = row.remark();
-      }
-    }
-
-    ProductionSuppliedMaterialDto toDto() {
-      return new ProductionSuppliedMaterialDto(
-          sourceSuppliedMaterialId,
-          proofRequestId,
-          caseId,
-          materialName,
-          proofRequestIds.size(),
-          consumedQuantity,
-          plannedFromDate,
-          plannedToDate,
-          String.join(" / ", detailTexts),
-          checked,
-          sortOrder,
-          updatedAt,
-          formalRequiredQuantity,
-          consumedQuantity + safe(formalRequiredQuantity),
-          remark);
-    }
-  }
-
-  private void saveSkuItem(long packageId, SkuItemInput item, CurrentUser user) {
+	  private void saveSkuItem(long packageId, SkuItemInput item, CurrentUser user) {
     boolean addedAfterProof = Boolean.TRUE.equals(item.isAddedAfterProof()) || item.sourceSampleItemId() == null;
     if (addedAfterProof) {
       requireRole(user, "ADMIN", "SALES_MANAGER");
@@ -1263,22 +2085,23 @@ class ProductionDeliveryPackageController {
     }
     if (item.skuItemId() == null) {
       jdbcTemplate.update(
-          """
-          insert into production_sku_items
-            (package_id, source_sample_item_id, sort_order, sku_code, jan_code, character_name,
-             pattern_name, product_name, mass_production_quantity, sample_tcp_quantity,
-             sample_movic_quantity, sample_licensor_quantity, extra_quantity,
-             manufacturing_total_quantity, manufacturing_total_override_reason,
-             carton_packing_quantity, carton_label_name, is_added_after_proof, added_reason,
-             excluded_from_production, excluded_reason, remark)
-          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          """,
-          packageId,
-          item.sourceSampleItemId(),
-          item.sortOrder() == null ? 0 : item.sortOrder(),
-          item.skuCode(),
-          item.janCode(),
-          item.characterName(),
+	          """
+	          insert into production_sku_items
+	            (package_id, source_sample_item_id, sort_order, sku_code, jan_code, price_label_code, character_name,
+	             pattern_name, product_name, mass_production_quantity, sample_tcp_quantity,
+	             sample_movic_quantity, sample_licensor_quantity, extra_quantity,
+	             manufacturing_total_quantity, manufacturing_total_override_reason,
+	             carton_packing_quantity, carton_label_name, is_added_after_proof, added_reason,
+	             excluded_from_production, excluded_reason, remark)
+	          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	          """,
+	          packageId,
+	          item.sourceSampleItemId(),
+	          item.sortOrder() == null ? 0 : item.sortOrder(),
+	          item.skuCode(),
+	          item.janCode(),
+	          item.priceLabelCode(),
+	          item.characterName(),
           item.patternName(),
           item.productName(),
           item.massProductionQuantity(),
@@ -1297,10 +2120,10 @@ class ProductionDeliveryPackageController {
           item.remark());
     } else {
       jdbcTemplate.update(
-          """
-          update production_sku_items
-          set sort_order = ?, sku_code = ?, jan_code = ?, character_name = ?, pattern_name = ?,
-              product_name = ?, mass_production_quantity = ?, sample_tcp_quantity = ?,
+	          """
+	          update production_sku_items
+	          set sort_order = ?, sku_code = ?, jan_code = ?, price_label_code = ?, character_name = ?, pattern_name = ?,
+	              product_name = ?, mass_production_quantity = ?, sample_tcp_quantity = ?,
               sample_movic_quantity = ?, sample_licensor_quantity = ?, extra_quantity = ?,
               manufacturing_total_quantity = ?, manufacturing_total_override_reason = ?,
               carton_packing_quantity = ?, carton_label_name = ?, is_added_after_proof = ?,
@@ -1308,9 +2131,10 @@ class ProductionDeliveryPackageController {
           where production_sku_item_id = ? and package_id = ?
           """,
           item.sortOrder() == null ? 0 : item.sortOrder(),
-          item.skuCode(),
-          item.janCode(),
-          item.characterName(),
+	          item.skuCode(),
+	          item.janCode(),
+	          item.priceLabelCode(),
+	          item.characterName(),
           item.patternName(),
           item.productName(),
           item.massProductionQuantity(),
@@ -1329,10 +2153,61 @@ class ProductionDeliveryPackageController {
           item.remark(),
           item.skuItemId(),
           packageId);
-    }
-  }
+	    }
+	  }
 
-  private long insertDeliveryPlan(long packageId, DeliveryPlanInput plan) {
+	  private void savePlateReleasePrintItem(long packageId, PlateReleasePrintItemInput item) {
+	    String itemType = defaultString(item.itemType(), "OTHER");
+	    String itemName = defaultString(item.itemName(), printItemTypeLabel(itemType));
+	    String confirmationStatus = defaultString(item.customerConfirmationStatus(), "未確認");
+	    String orderStatus = defaultString(item.orderStatus(), "未発注");
+	    if (item.printItemId() == null || item.printItemId() <= 0) {
+	      jdbcTemplate.update(
+	          """
+	          insert into production_plate_release_print_items
+	            (package_id, item_type, item_name, customer_confirmation_status,
+	             order_method, order_status, ordered_date, remark, sort_order)
+	          values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	          """,
+	          packageId,
+	          itemType,
+	          itemName,
+	          confirmationStatus,
+	          item.orderMethod(),
+	          orderStatus,
+	          sqlDate(item.orderedDate()),
+	          item.remark(),
+	          item.sortOrder() == null ? 0 : item.sortOrder());
+	    } else {
+	      jdbcTemplate.update(
+	          """
+	          update production_plate_release_print_items
+	          set item_type = ?, item_name = ?, customer_confirmation_status = ?,
+	              order_method = ?, order_status = ?, ordered_date = ?, remark = ?, sort_order = ?
+	          where production_plate_release_print_item_id = ? and package_id = ?
+	          """,
+	          itemType,
+	          itemName,
+	          confirmationStatus,
+	          item.orderMethod(),
+	          orderStatus,
+	          sqlDate(item.orderedDate()),
+	          item.remark(),
+	          item.sortOrder() == null ? 0 : item.sortOrder(),
+	          item.printItemId(),
+	          packageId);
+	    }
+	  }
+
+	  private static String printItemTypeLabel(String itemType) {
+	    return switch (defaultString(itemType, "OTHER")) {
+	      case "BOX" -> "BOX";
+	      case "PRICE_LABEL_STICKER" -> "価格タグシール";
+	      default -> "その他印刷品";
+	    };
+	  }
+
+	  private long insertDeliveryPlan(long packageId, DeliveryPlanInput plan) {
     KeyHolder keyHolder = new GeneratedKeyHolder();
     jdbcTemplate.update(
         connection -> {
@@ -1360,17 +2235,20 @@ class ProductionDeliveryPackageController {
           return statement;
         },
         keyHolder);
-    return keyHolder.getKey().longValue();
+    return generatedId(keyHolder, "production_delivery_plan_id");
   }
 
   private ProductSpecificationDto specification(long packageId) {
     return jdbcTemplate.queryForObject(
         """
-        select production_product_specification_id, package_id, source_quote_version_id, source_proof_request_id,
-               product_type, pattern_count, size_spec, material, print_method, packing_method,
-               supplied_materials, manufacturing_notes, final_spec_note
-        from production_product_specifications
-        where package_id = ?
+        select s.production_product_specification_id, s.package_id, p.case_id,
+               s.source_quote_version_id, s.source_proof_request_id,
+               s.product_type, s.pattern_count, s.size_spec, s.material, s.print_method, s.packing_method,
+               s.manufacturing_notes, s.final_spec_note
+        from production_product_specifications s
+        join production_delivery_packages p
+          on p.production_delivery_package_id = s.package_id
+        where s.package_id = ?
         """,
         this::specification,
         packageId);
@@ -1379,8 +2257,9 @@ class ProductionDeliveryPackageController {
   private List<SkuItemDto> skuItems(long packageId) {
     return jdbcTemplate.query(
         """
-        select s.production_sku_item_id, s.package_id, s.source_sample_item_id, s.source_feedback_item_id,
-               s.source_design_file_id, s.sort_order, s.sku_code, s.jan_code, s.character_name, s.pattern_name,
+	        select s.production_sku_item_id, s.package_id, s.source_sample_item_id, s.source_feedback_item_id,
+	               s.source_design_file_id, s.sort_order, s.sku_code, s.jan_code, s.price_label_code,
+	               s.character_name, s.pattern_name,
                s.product_name, s.mass_production_quantity, s.sample_tcp_quantity, s.sample_movic_quantity,
                s.sample_licensor_quantity, s.extra_quantity, s.manufacturing_total_quantity,
                s.manufacturing_total_override_reason, s.carton_packing_quantity, s.carton_label_name,
@@ -1413,7 +2292,7 @@ class ProductionDeliveryPackageController {
   private List<DeliveryAddressDto> addresses(long packageId) {
     return jdbcTemplate.query(
         """
-        select production_delivery_address_id, package_id, address_type, recipient_company,
+        select production_delivery_address_id, package_id, customer_address_id, address_type, recipient_company,
                recipient_department, recipient_name, postal_code, address, phone,
                delivery_start_date, delivery_end_date, delivery_quantity,
                source_stock_movement_id, desired_delivery_date, remark
@@ -1524,51 +2403,235 @@ class ProductionDeliveryPackageController {
         .toList();
   }
 
-  private List<ProductionSuppliedMaterialDto> suppliedMaterials(long packageId, Long sourceProofRequestId) {
-    if (sourceProofRequestId == null) {
+  private List<ProductionSuppliedMaterialDto> suppliedMaterials(
+      long packageId, long caseId, Long sourceQuoteVersionId) {
+    Long quoteVersionId = quoteVersionIdForSuppliedMaterials(caseId, sourceQuoteVersionId);
+    if (quoteVersionId == null) {
       return List.of();
     }
-    List<ProofSuppliedMaterialSource> rows = jdbcTemplate.query(
+    GridSheetIdentity sheet = suppliedMaterialSourceSheet(caseId, quoteVersionId);
+    if (sheet == null) {
+      return List.of();
+    }
+    return jdbcTemplate.query(
         """
-        select m.supplied_material_id, m.proof_request_id, m.case_id, m.material_name,
-               m.quantity, m.planned_from_date, m.planned_to_date, m.detail_text,
-               m.checked_flag, m.sort_order, m.updated_at,
-               p.formal_required_quantity, p.remark
-        from production_proof_supplied_materials m
-        left join production_package_supplied_materials p
-          on p.package_id = ? and p.source_supplied_material_id = m.supplied_material_id
-        where m.case_id = (
-          select r.case_id
-          from production_proof_requests r
-          where r.proof_request_id = ?
-        )
-        order by m.material_name, m.detail_text, m.sort_order, m.supplied_material_id
+        select r.row_key,
+               r.row_no,
+               r.label,
+               r.sort_order,
+               max(case when c.source_field = 'suppliedMaterialFlag' or c.column_key = 'suppliedMaterialFlag'
+                        then coalesce(nullif(cell.raw_value, ''), nullif(cell.calculated_value, '')) end) as supplied_flag,
+               max(case when c.source_field = 'partName' or upper(c.column_ref) = 'B'
+                        then coalesce(nullif(cell.raw_value, ''), nullif(cell.calculated_value, '')) end) as material_name,
+               max(case when c.source_field = 'materialName' or upper(c.column_ref) = 'D'
+                        then coalesce(nullif(cell.raw_value, ''), nullif(cell.calculated_value, '')) end) as material,
+               max(case when c.source_field = 'size' or upper(c.column_ref) = 'G'
+                        then coalesce(nullif(cell.raw_value, ''), nullif(cell.calculated_value, '')) end) as size_text,
+               max(case when c.source_field = 'print' or upper(c.column_ref) = 'J'
+                        then coalesce(nullif(cell.raw_value, ''), nullif(cell.calculated_value, '')) end) as print_text,
+               max(case when c.source_field = 'process' or upper(c.column_ref) = 'Q'
+                        then coalesce(nullif(cell.raw_value, ''), nullif(cell.calculated_value, '')) end) as process_text,
+               max(case when c.source_field = 'processor' or upper(c.column_ref) = 'R'
+                        then coalesce(nullif(cell.raw_value, ''), nullif(cell.calculated_value, '')) end) as order_target,
+               max(case when c.source_field = 'orderQtyFormula' or upper(c.column_ref) = 'AC'
+                        then coalesce(nullif(cell.raw_value, ''), nullif(cell.calculated_value, '')) end) as quantity_text,
+               max(case when c.source_field = 'note' or upper(c.column_ref) = 'AJ'
+                        then coalesce(nullif(cell.raw_value, ''), nullif(cell.calculated_value, '')) end) as quote_note,
+               saved.remark
+        from quote_cost_grid_workbook_rows r
+        join quote_cost_grid_workbook_cells cell
+          on cell.workbook_sheet_id = r.workbook_sheet_id
+         and cell.row_key = r.row_key
+        join quote_cost_grid_workbook_columns c
+          on c.workbook_sheet_id = r.workbook_sheet_id
+         and c.column_key = cell.column_key
+        left join production_package_quote_supplied_materials saved
+          on saved.package_id = ?
+         and saved.source_grid_workbook_id = ?
+         and saved.source_grid_sheet_name = ?
+         and saved.source_row_key = r.row_key
+        where r.workbook_sheet_id = ?
+          and r.row_key <> 'summary'
+        group by r.row_key, r.row_no, r.label, r.sort_order, saved.remark
+        order by r.sort_order, r.row_no, r.row_key
         """,
         (rs, rowNum) ->
-            new ProofSuppliedMaterialSource(
-              rs.getLong("supplied_material_id"),
-              rs.getLong("proof_request_id"),
-              rs.getLong("case_id"),
-              rs.getString("material_name"),
-              rs.getObject("quantity", Integer.class),
-              rs.getDate("planned_from_date") == null ? null : rs.getDate("planned_from_date").toLocalDate().toString(),
-              rs.getDate("planned_to_date") == null ? null : rs.getDate("planned_to_date").toLocalDate().toString(),
-              rs.getString("detail_text"),
-              rs.getBoolean("checked_flag"),
-              rs.getInt("sort_order"),
-              rs.getTimestamp("updated_at") == null ? null : rs.getTimestamp("updated_at").toLocalDateTime().toString(),
-              rs.getObject("formal_required_quantity", Integer.class),
-              rs.getString("remark")),
+            new QuoteSuppliedMaterialSource(
+                sheet.workbookId(),
+                sheet.sheetName(),
+                rs.getString("row_key"),
+                rs.getInt("sort_order"),
+                rs.getString("supplied_flag"),
+                defaultString(rs.getString("material_name"), rs.getString("label")),
+                materialSpec(
+                    rs.getString("material"),
+                    rs.getString("size_text"),
+                    rs.getString("print_text"),
+                    rs.getString("process_text")),
+                decimalValue(rs.getString("quantity_text")),
+                rs.getString("order_target"),
+                rs.getString("quote_note"),
+                rs.getString("remark")),
         packageId,
-        sourceProofRequestId);
-    Map<String, ProductionSuppliedMaterialAggregate> grouped = new LinkedHashMap<>();
-    for (ProofSuppliedMaterialSource row : rows) {
-      String materialName = defaultString(row.materialName(), "未命名支給資材");
-      String detailText = defaultString(row.detailText(), "");
-      String key = materialName.trim() + "\n" + detailText.trim();
-      grouped.computeIfAbsent(key, ignored -> new ProductionSuppliedMaterialAggregate(row)).add(row);
+        sheet.workbookId(),
+        sheet.sheetName(),
+        sheet.sheetId())
+        .stream()
+        .filter(row -> truthy(row.suppliedFlag()))
+        .map(row -> row.toDto(caseId))
+        .toList();
+  }
+
+  private Long quoteVersionIdForSuppliedMaterials(long caseId, Long sourceQuoteVersionId) {
+    if (sourceQuoteVersionId != null) {
+      return sourceQuoteVersionId;
     }
-    return grouped.values().stream().map(ProductionSuppliedMaterialAggregate::toDto).toList();
+    List<Long> current =
+        jdbcTemplate.query(
+            """
+            select quote_version_id
+            from quote_versions
+            where case_id = ?
+              and status = '現行'
+            order by quote_version_id desc
+            limit 1
+            """,
+            (rs, rowNum) -> rs.getLong("quote_version_id"),
+            caseId);
+    if (!current.isEmpty()) {
+      return current.getFirst();
+    }
+    List<Long> latest =
+        jdbcTemplate.query(
+            """
+            select quote_version_id
+            from quote_versions
+            where case_id = ?
+            order by quote_version_id desc
+            limit 1
+            """,
+            (rs, rowNum) -> rs.getLong("quote_version_id"),
+            caseId);
+    return latest.isEmpty() ? null : latest.getFirst();
+  }
+
+  private GridSheetIdentity suppliedMaterialSourceSheet(long caseId, long quoteVersionId) {
+    List<GridSheetIdentity> sheets =
+        jdbcTemplate.query(
+            """
+            select w.grid_workbook_id, s.workbook_sheet_id, s.sheet_name
+            from quote_cost_grid_workbooks w
+            join quote_cost_grid_workbook_sheets s
+              on s.grid_workbook_id = w.grid_workbook_id
+            where w.case_id = ?
+              and w.quote_version_id = ?
+              and s.sheet_role = 'cost_quantity'
+            order by s.sort_order, s.workbook_sheet_id
+            """,
+            (rs, rowNum) ->
+                new GridSheetIdentity(
+                    rs.getLong("grid_workbook_id"),
+                    rs.getLong("workbook_sheet_id"),
+                    rs.getString("sheet_name")),
+            caseId,
+            quoteVersionId);
+    if (sheets.isEmpty()) {
+      return null;
+    }
+    QuantitySourceTargets targets =
+        jdbcTemplate.queryForObject(
+            "select actual_quantity, expected_quantity from core_cases where case_id = ?",
+            (rs, rowNum) ->
+                new QuantitySourceTargets(
+                    rs.getObject("actual_quantity", Integer.class),
+                    rs.getObject("expected_quantity", Integer.class)),
+            caseId);
+    Integer[] preferredQuantities = {targets.actualQuantity(), targets.expectedQuantity()};
+    for (Integer target : preferredQuantities) {
+      if (target == null || target <= 0) {
+        continue;
+      }
+      for (GridSheetIdentity sheet : sheets) {
+        if (Integer.valueOf(target).equals(parsePositiveInteger(sheet.sheetName()))) {
+          return sheet;
+        }
+      }
+    }
+    GridSheetIdentity best = sheets.getFirst();
+    Integer bestQuantity = parsePositiveInteger(best.sheetName());
+    for (GridSheetIdentity sheet : sheets) {
+      Integer quantity = parsePositiveInteger(sheet.sheetName());
+      if (quantity != null && (bestQuantity == null || quantity < bestQuantity)) {
+        best = sheet;
+        bestQuantity = quantity;
+      }
+    }
+    return best;
+  }
+
+  private static String materialSpec(String material, String size, String print, String process) {
+    List<String> parts = new ArrayList<>();
+    if (hasText(material)) parts.add(material);
+    if (hasText(size)) parts.add(size);
+    if (hasText(print)) parts.add(print);
+    if (hasText(process)) parts.add(process);
+    return parts.isEmpty() ? null : String.join(" / ", parts);
+  }
+
+  private static String suppliedMaterialsSummary(List<ProductionSuppliedMaterialDto> materials) {
+    if (materials.isEmpty()) {
+      return null;
+    }
+    List<String> lines = new ArrayList<>();
+    for (ProductionSuppliedMaterialDto material : materials) {
+      List<String> parts = new ArrayList<>();
+      parts.add(defaultString(material.materialName(), "未命名支給資材"));
+      if (hasText(material.materialSpec())) parts.add(material.materialSpec());
+      if (material.quantity() != null) parts.add("数量 " + stripTrailingZeros(material.quantity()));
+      if (hasText(material.orderTarget())) parts.add("発注先 / 加工方 " + material.orderTarget());
+      if (hasText(material.remark())) parts.add("備考 " + material.remark());
+      lines.add(String.join(" / ", parts));
+    }
+    return String.join("\n", lines);
+  }
+
+  private static BigDecimal decimalValue(String value) {
+    if (!hasText(value)) {
+      return null;
+    }
+    String normalized = value.replace(",", "").replaceAll("[^0-9.\\-]", "");
+    if (!hasText(normalized) || "-".equals(normalized) || ".".equals(normalized)) {
+      return null;
+    }
+    try {
+      return new BigDecimal(normalized);
+    } catch (NumberFormatException ignored) {
+      return null;
+    }
+  }
+
+  private static String stripTrailingZeros(BigDecimal value) {
+    return value.stripTrailingZeros().toPlainString();
+  }
+
+  private static boolean truthy(String value) {
+    if (!hasText(value)) {
+      return false;
+    }
+    String normalized = value.trim().toLowerCase(Locale.ROOT);
+    return Set.of("true", "1", "yes", "y", "on", "checked", "支給", "対象").contains(normalized);
+  }
+
+  private static Integer parsePositiveInteger(String value) {
+    if (!hasText(value)) {
+      return null;
+    }
+    try {
+      int parsed = Integer.parseInt(value.trim().replace(",", ""));
+      return parsed > 0 ? parsed : null;
+    } catch (NumberFormatException ignored) {
+      return null;
+    }
   }
 
   private InspectionPlanDto inspectionPlan(long packageId) {
@@ -1583,8 +2646,8 @@ class ProductionDeliveryPackageController {
         packageId);
   }
 
-  private List<DeliveryDocumentConfirmationDto> deliveryDocumentConfirmations(long packageId) {
-    return jdbcTemplate.query(
+	  private List<DeliveryDocumentConfirmationDto> deliveryDocumentConfirmations(long packageId) {
+	    return jdbcTemplate.query(
         """
         select delivery_document_confirmation_id, package_id, document_key, document_kind,
                delivery_address_id, document_title, delivery_date, confirmed_at, confirmed_by, status
@@ -1604,10 +2667,127 @@ class ProductionDeliveryPackageController {
                 timestamp(rs, "confirmed_at"),
                 rs.getObject("confirmed_by", Long.class),
                 rs.getString("status")),
-        packageId);
-  }
+	        packageId);
+	  }
 
-  private PackageIdentity packageIdentity(long packageId) {
+	  private List<PlateReleasePrintItemDto> plateReleasePrintItems(long packageId) {
+	    return jdbcTemplate
+	        .query(
+	            """
+	            select production_plate_release_print_item_id, package_id, item_type, item_name,
+	                   customer_confirmation_status, order_method, order_status, ordered_date,
+	                   remark, sort_order
+	            from production_plate_release_print_items
+	            where package_id = ?
+	            order by sort_order, production_plate_release_print_item_id
+	            """,
+	            (rs, rowNum) ->
+	                new PlateReleasePrintItemDto(
+	                    rs.getLong("production_plate_release_print_item_id"),
+	                    rs.getLong("package_id"),
+	                    rs.getString("item_type"),
+	                    rs.getString("item_name"),
+	                    rs.getString("customer_confirmation_status"),
+	                    rs.getString("order_method"),
+	                    rs.getString("order_status"),
+	                    date(rs, "ordered_date"),
+	                    rs.getString("remark"),
+	                    rs.getInt("sort_order"),
+	                    List.of()),
+	            packageId)
+	        .stream()
+	        .map(
+	            item ->
+	                new PlateReleasePrintItemDto(
+	                    item.printItemId(),
+	                    item.packageId(),
+	                    item.itemType(),
+	                    item.itemName(),
+	                    item.customerConfirmationStatus(),
+	                    item.orderMethod(),
+	                    item.orderStatus(),
+	                    item.orderedDate(),
+	                    item.remark(),
+	                    item.sortOrder(),
+	                    businessFiles(
+	                        "production_plate_release_print_item",
+	                        String.valueOf(item.printItemId()))))
+	        .toList();
+	  }
+
+	  private ProductionPackageOutputItemDto outputItem(
+	      SkuItemDto item, boolean showPrice, BigDecimal manufacturingUnitPrice) {
+	    BigDecimal manufacturingAmount = null;
+	    if (showPrice && manufacturingUnitPrice != null && item.manufacturingTotalQuantity() != null) {
+	      manufacturingAmount = manufacturingUnitPrice.multiply(BigDecimal.valueOf(item.manufacturingTotalQuantity()));
+	    }
+	    return new ProductionPackageOutputItemDto(
+	        item.skuItemId(),
+	        item.skuCode(),
+	        item.patternName(),
+	        item.productName(),
+	        item.priceLabelCode(),
+	        item.massProductionQuantity(),
+	        item.manufacturingTotalQuantity(),
+	        item.plateReleaseFiles(),
+	        showPrice ? manufacturingUnitPrice : null,
+	        showPrice ? manufacturingAmount : null);
+	  }
+
+	  private BigDecimal manufacturingUnitPrice(long caseId) {
+	    List<String> values =
+	        jdbcTemplate.query(
+	            """
+	            select coalesce(nullif(cell.raw_value, ''), nullif(cell.calculated_value, '')) as price_text
+	            from quote_versions qv
+	            join quote_cost_grid_workbooks wb
+	              on wb.quote_version_id = qv.quote_version_id
+	             and wb.case_id = qv.case_id
+	            join quote_cost_grid_workbook_sheets s
+	              on s.grid_workbook_id = wb.grid_workbook_id
+	             and s.sheet_role = 'cost_quantity'
+	            join quote_cost_grid_workbook_rows r
+	              on r.workbook_sheet_id = s.workbook_sheet_id
+	             and r.row_key <> 'summary'
+	            join quote_cost_grid_workbook_cells cell
+	              on cell.workbook_sheet_id = r.workbook_sheet_id
+	             and cell.row_key = r.row_key
+	            join quote_cost_grid_workbook_columns c
+	              on c.workbook_sheet_id = r.workbook_sheet_id
+	             and c.column_key = cell.column_key
+	            where qv.case_id = ?
+	              and qv.status = '現行'
+	              and (
+	                c.source_field = 'unitPrice'
+	                or c.column_key = 'unitPrice'
+	                or upper(c.column_ref) = 'AF'
+	              )
+	            order by s.sort_order, r.sort_order, r.row_no, r.row_key
+	            limit 1
+	            """,
+	            (rs, rowNum) -> rs.getString("price_text"),
+	            caseId);
+	    for (String value : values) {
+	      BigDecimal decimal = decimalValue(value);
+	      if (decimal != null) {
+	        return decimal;
+	      }
+	    }
+	    return null;
+	  }
+
+	  private static String outputTarget(String target) {
+	    if (OUTPUT_TARGET_IN_HOUSE_FACTORY.equals(target)) {
+	      return OUTPUT_TARGET_IN_HOUSE_FACTORY;
+	    }
+	    return OUTPUT_TARGET_THIRD_PARTY;
+	  }
+
+	  private static String outputTargetLabel(String target) {
+	    return OUTPUT_TARGET_IN_HOUSE_FACTORY.equals(target) ? "自社工場向け" : "外部委託先向け";
+	  }
+
+	  private PackageIdentity packageIdentity(long packageId) {
     return jdbcTemplate.queryForObject(
         """
         select p.production_delivery_package_id, p.case_id, c.case_no,
@@ -1616,14 +2796,23 @@ class ProductionDeliveryPackageController {
                 where o.case_id = p.case_id
                 order by o.customer_order_id desc
                 limit 1) as customer_order_no,
-               c.customer_name, c.product_name, c.status as case_status, p.source_proof_request_id,
-               p.package_status, p.production_note, p.delivery_note, p.delivery_address_text,
+               (select o.received_status
+                from delivery_customer_orders o
+                where o.case_id = p.case_id
+                order by o.customer_order_id desc
+                limit 1) as customer_order_status,
+               c.case_type, c.source_case_id, source_case.case_no as source_case_no,
+               c.reprint_root_case_id, reprint_root.case_no as reprint_root_case_no, c.reprint_no,
+	               c.customer_name, c.product_name, c.status as case_status, p.source_proof_request_id,
+	               p.package_status, p.label_title, p.production_note, p.delivery_note, p.delivery_address_text,
                p.release_type, p.contact_filled_date, p.manufacturing_owner,
                p.color_print_instruction, p.contact_remark, p.bundle_count,
                p.carton_inner_count, p.delivery_note_type, p.custom_carton_label_required,
                p.packing_instruction, p.type_detail_text
         from production_delivery_packages p
         join core_cases c on c.case_id = p.case_id
+        left join core_cases source_case on source_case.case_id = c.source_case_id
+        left join core_cases reprint_root on reprint_root.case_id = c.reprint_root_case_id
         where p.production_delivery_package_id = ?
         """,
         (rs, rowNum) ->
@@ -1632,12 +2821,20 @@ class ProductionDeliveryPackageController {
                 rs.getLong("case_id"),
                 rs.getString("case_no"),
                 rs.getString("customer_order_no"),
+                defaultString(rs.getString("customer_order_status"), "未受領"),
+                defaultString(rs.getString("case_type"), "NEW"),
+                rs.getObject("source_case_id", Long.class),
+                rs.getString("source_case_no"),
+                rs.getObject("reprint_root_case_id", Long.class),
+                rs.getString("reprint_root_case_no"),
+                rs.getObject("reprint_no", Integer.class),
                 rs.getString("customer_name"),
                 rs.getString("product_name"),
                 rs.getString("case_status"),
-                rs.getObject("source_proof_request_id", Long.class),
-                rs.getString("package_status"),
-                rs.getString("production_note"),
+	                rs.getObject("source_proof_request_id", Long.class),
+	                rs.getString("package_status"),
+	                rs.getString("label_title"),
+	                rs.getString("production_note"),
                 rs.getString("delivery_note"),
                 rs.getString("delivery_address_text"),
                 rs.getString("release_type"),
@@ -1790,10 +2987,13 @@ class ProductionDeliveryPackageController {
   }
 
   private ProductSpecificationDto specification(ResultSet rs, int rowNum) throws SQLException {
+    long packageId = rs.getLong("package_id");
+    long caseId = rs.getLong("case_id");
+    Long sourceQuoteVersionId = rs.getObject("source_quote_version_id", Long.class);
     return new ProductSpecificationDto(
         rs.getLong("production_product_specification_id"),
-        rs.getLong("package_id"),
-        rs.getObject("source_quote_version_id", Long.class),
+        packageId,
+        sourceQuoteVersionId,
         rs.getObject("source_proof_request_id", Long.class),
         rs.getString("product_type"),
         rs.getObject("pattern_count", Integer.class),
@@ -1801,7 +3001,7 @@ class ProductionDeliveryPackageController {
         rs.getString("material"),
         rs.getString("print_method"),
         rs.getString("packing_method"),
-        rs.getString("supplied_materials"),
+        suppliedMaterialsSummary(suppliedMaterials(packageId, caseId, sourceQuoteVersionId)),
         rs.getString("manufacturing_notes"),
         rs.getString("final_spec_note"));
   }
@@ -1817,10 +3017,11 @@ class ProductionDeliveryPackageController {
         rs.getObject("proof_produced_quantity", Integer.class),
         rs.getObject("proof_internal_distribution_quantity", Integer.class),
         rs.getObject("proof_customer_send_quantity", Integer.class),
-        rs.getInt("sort_order"),
-        rs.getString("sku_code"),
-        rs.getString("jan_code"),
-        rs.getString("character_name"),
+	        rs.getInt("sort_order"),
+	        rs.getString("sku_code"),
+	        rs.getString("jan_code"),
+	        rs.getString("price_label_code"),
+	        rs.getString("character_name"),
         rs.getString("pattern_name"),
         rs.getString("product_name"),
         rs.getObject("mass_production_quantity", Integer.class),
@@ -1834,10 +3035,11 @@ class ProductionDeliveryPackageController {
         rs.getString("carton_label_name"),
         rs.getBoolean("is_added_after_proof"),
         rs.getString("added_reason"),
-        rs.getBoolean("excluded_from_production"),
-        rs.getString("excluded_reason"),
-        rs.getString("remark"));
-  }
+	        rs.getBoolean("excluded_from_production"),
+	        rs.getString("excluded_reason"),
+	        rs.getString("remark"),
+	        businessFiles("production_sku_item", String.valueOf(rs.getLong("production_sku_item_id"))));
+	  }
 
   private ProductionRouteDto route(ResultSet rs, int rowNum) throws SQLException {
     return new ProductionRouteDto(
@@ -1860,6 +3062,7 @@ class ProductionDeliveryPackageController {
     return new DeliveryAddressDto(
         rs.getLong("production_delivery_address_id"),
         rs.getLong("package_id"),
+        rs.getObject("customer_address_id", Long.class),
         rs.getString("address_type"),
         rs.getString("recipient_company"),
         rs.getString("recipient_department"),
@@ -1956,6 +3159,18 @@ class ProductionDeliveryPackageController {
     return count == null ? 0 : count;
   }
 
+  private static long generatedId(KeyHolder keyHolder, String keyName) {
+    Map<String, Object> keys = keyHolder.getKeys();
+    if (keys != null && keys.get(keyName) instanceof Number value) {
+      return value.longValue();
+    }
+    Number key = keyHolder.getKey();
+    if (key == null) {
+      throw new IllegalStateException("Generated key not found: " + keyName);
+    }
+    return key.longValue();
+  }
+
   private String firstString(String sql, Object... args) {
     List<String> values = jdbcTemplate.query(sql, (rs, rowNum) -> rs.getString(1), args);
     return values.isEmpty() ? null : values.get(0);
@@ -2011,6 +3226,25 @@ class ProductionDeliveryPackageController {
     return rs.getTimestamp(column) == null ? null : rs.getTimestamp(column).toInstant().toString();
   }
 
+  private static List<Integer> parseQuantityList(String value) {
+    if (!hasText(value)) {
+      return List.of();
+    }
+    List<Integer> values = new ArrayList<>();
+    for (String token : value.split(",")) {
+      String trimmed = token.trim();
+      if (trimmed.isEmpty()) {
+        continue;
+      }
+      try {
+        values.add(Integer.parseInt(trimmed));
+      } catch (NumberFormatException ignored) {
+        // Historical quantity candidates are best-effort display data.
+      }
+    }
+    return values;
+  }
+
   private static String defaultString(String value, String fallback) {
     return hasText(value) ? value : fallback;
   }
@@ -2038,12 +3272,20 @@ class ProductionDeliveryPackageController {
       long caseId,
       String caseNo,
       String customerOrderNo,
+      String customerOrderStatus,
+      String caseType,
+      Long sourceCaseId,
+      String sourceCaseNo,
+      Long reprintRootCaseId,
+      String reprintRootCaseNo,
+      Integer reprintNo,
       String customerName,
-      String productName,
-      String caseStatus,
-      Long sourceProofRequestId,
-      String packageStatus,
-      String productionNote,
+	      String productName,
+	      String caseStatus,
+	      Long sourceProofRequestId,
+	      String packageStatus,
+	      String labelTitle,
+	      String productionNote,
       String deliveryNote,
       String deliveryAddressText,
       String releaseType,
@@ -2057,6 +3299,157 @@ class ProductionDeliveryPackageController {
       boolean customCartonLabelRequired,
       String packingInstruction,
       String typeDetailText) {}
+
+  record SourceCase(
+      long caseId,
+      String caseNo,
+      Long customerId,
+      String customerName,
+      Long customerContactId,
+      Long salesUserId,
+      String status,
+      String quoteStatus,
+      Integer quoteRoundNo,
+      String productName,
+      String productCategory,
+      Integer expectedQuantity,
+      Integer actualQuantity,
+      String expectedQuantityCandidates,
+      Integer styleCount,
+      Date expectedDeliveryDate,
+      Date expectedDeliveryStartDate,
+      Date expectedDeliveryEndDate,
+      String salesGroup,
+      Long reprintRootCaseId) {}
+
+  record ReprintCaseDto(
+      long caseId,
+      String caseNo,
+      Long customerId,
+      String customerName,
+      Long customerContactId,
+      Long salesUserId,
+      String salesUserName,
+      String caseType,
+      Long sourceCaseId,
+      String sourceCaseNo,
+      Long reprintRootCaseId,
+      String reprintRootCaseNo,
+      Integer reprintNo,
+      String status,
+      String statusLabel,
+      String quoteStatus,
+      String quoteStatusLabel,
+      Integer quoteRoundNo,
+      String productName,
+      String productCategory,
+      Integer expectedQuantity,
+      Integer actualQuantity,
+      List<Integer> expectedQuantityCandidates,
+      Integer styleCount,
+      String expectedDeliveryDate,
+      String expectedDeliveryStartDate,
+      String expectedDeliveryEndDate,
+      String salesGroup,
+      long packageId,
+      String createdAt,
+      String updatedAt) {}
+
+  record SkuCopyRow(
+      long skuItemId,
+      Long sourceSampleItemId,
+      Long sourceFeedbackItemId,
+      Long sourceDesignFileId,
+      Integer proofSampleAttemptCount,
+	      Integer proofProducedQuantity,
+	      int sortOrder,
+	      String skuCode,
+	      String janCode,
+	      String priceLabelCode,
+	      String characterName,
+      String patternName,
+      String productName,
+      Integer massProductionQuantity,
+      Integer sampleTcpQuantity,
+      Integer sampleMovicQuantity,
+      Integer sampleLicensorQuantity,
+      Integer extraQuantity,
+      Integer manufacturingTotalQuantity,
+      String manufacturingTotalOverrideReason,
+      Integer cartonPackingQuantity,
+      String cartonLabelName,
+      boolean addedAfterProof,
+      String addedReason,
+	      boolean excludedFromProduction,
+	      String excludedReason,
+	      String remark) {}
+
+  record DeliveryAddressCopyRow(
+      long addressId,
+      Long customerAddressId,
+      String addressType,
+      String recipientCompany,
+      String recipientDepartment,
+      String recipientName,
+      String postalCode,
+      String address,
+      String phone,
+      Date deliveryStartDate,
+      Date deliveryEndDate,
+      Integer deliveryQuantity,
+      Long sourceStockMovementId,
+      Date desiredDeliveryDate,
+      String remark) {}
+
+  record DeliveryPlanCopyRow(
+      long deliveryPlanId,
+      String deliveryType,
+      Long deliveryAddressId,
+      Date desiredDeliveryDate,
+      Date plannedShipDate,
+      Date plannedArrivalDate,
+      boolean inspectionOverrideEnabled,
+      String inspectionType,
+      String inspectionSite,
+      String status,
+      String remark) {}
+
+  record DeliveryPlanItemCopyRow(
+      long deliveryPlanId,
+      long skuItemId,
+      int quantity,
+      Integer cartonCount,
+      Integer cartonNoFrom,
+      Integer cartonNoTo,
+      boolean labelRequired,
+      boolean overQuantityConfirmed,
+      String overQuantityReason,
+      String remark) {}
+
+  record CustomerRequirementCopyRow(
+      long requirementId,
+      String requirementType,
+      String title,
+      String description,
+      int sortOrder) {}
+
+	  record DeliveryDocumentConfirmationCopyRow(
+	      String documentKey,
+	      String documentKind,
+	      Long deliveryAddressId,
+	      String documentTitle,
+	      Date deliveryDate) {}
+
+	  record PlateReleasePrintItemCopyRow(
+	      long printItemId,
+	      String itemType,
+	      String itemName,
+	      String customerConfirmationStatus,
+	      String orderMethod,
+	      String orderStatus,
+	      Date orderedDate,
+	      String remark,
+	      int sortOrder) {}
 
   record RouteState(String productionRouteType, Long factoryId, String factoryName, String shipmentDestinationType) {}
 
@@ -2114,6 +3507,7 @@ class ProductionDeliveryPackageController {
 
   record CustomerAddressDefault(
       String customerName,
+      Long customerAddressId,
       String contactDepartment,
       String contactName,
       String postalCode,
@@ -2135,12 +3529,20 @@ class ProductionDeliveryPackageController {
       long caseId,
       String caseNo,
       String customerOrderNo,
+      String customerOrderStatus,
+      String caseType,
+      Long sourceCaseId,
+      String sourceCaseNo,
+      Long reprintRootCaseId,
+      String reprintRootCaseNo,
+      Integer reprintNo,
       String customerName,
       String productName,
-      String caseStatus,
-      Long sourceProofRequestId,
-      String packageStatus,
-      String productionNote,
+	      String caseStatus,
+	      Long sourceProofRequestId,
+	      String packageStatus,
+	      String labelTitle,
+	      String productionNote,
       String deliveryNote,
       String deliveryAddressText,
       String releaseType,
@@ -2161,10 +3563,11 @@ class ProductionDeliveryPackageController {
       List<DeliveryPlanDto> deliveryPlans,
       List<DeliveryOverviewKeyDto> deliveryOverviewKeys,
       List<DeliveryDetailItemDto> deliveryDetails,
-      List<CustomerRequirementDto> customerRequirements,
-      List<ProductionSuppliedMaterialDto> suppliedMaterials,
-      InspectionPlanDto inspectionPlan,
-      List<DeliveryDocumentConfirmationDto> deliveryDocumentConfirmations) {}
+	      List<CustomerRequirementDto> customerRequirements,
+	      List<ProductionSuppliedMaterialDto> suppliedMaterials,
+	      InspectionPlanDto inspectionPlan,
+	      List<DeliveryDocumentConfirmationDto> deliveryDocumentConfirmations,
+	      List<PlateReleasePrintItemDto> plateReleasePrintItems) {}
 
   record ProductSpecificationDto(
       long specificationId,
@@ -2191,10 +3594,11 @@ class ProductionDeliveryPackageController {
       Integer proofProducedQuantity,
       Integer proofInternalDistributionQuantity,
       Integer proofCustomerSendQuantity,
-      int sortOrder,
-      String skuCode,
-      String janCode,
-      String characterName,
+	      int sortOrder,
+	      String skuCode,
+	      String janCode,
+	      String priceLabelCode,
+	      String characterName,
       String patternName,
       String productName,
       Integer massProductionQuantity,
@@ -2208,9 +3612,47 @@ class ProductionDeliveryPackageController {
       String cartonLabelName,
       boolean isAddedAfterProof,
       String addedReason,
-      boolean excludedFromProduction,
-      String excludedReason,
-      String remark) {}
+	      boolean excludedFromProduction,
+	      String excludedReason,
+	      String remark,
+	      List<BusinessFileDto> plateReleaseFiles) {}
+
+	  record PlateReleasePrintItemDto(
+	      long printItemId,
+	      long packageId,
+	      String itemType,
+	      String itemName,
+	      String customerConfirmationStatus,
+	      String orderMethod,
+	      String orderStatus,
+	      String orderedDate,
+	      String remark,
+	      int sortOrder,
+	      List<BusinessFileDto> evidenceFiles) {}
+
+	  record ProductionPackageOutputDto(
+	      String target,
+	      String targetLabel,
+	      boolean showManufacturingPrice,
+	      String labelTitle,
+	      String caseNo,
+	      String customerName,
+	      String productName,
+	      String factoryName,
+	      List<ProductionPackageOutputItemDto> items) {}
+
+	  @JsonInclude(JsonInclude.Include.NON_NULL)
+	  record ProductionPackageOutputItemDto(
+	      long skuItemId,
+	      String skuCode,
+	      String patternName,
+	      String productName,
+	      String priceLabelCode,
+	      Integer massProductionQuantity,
+	      Integer manufacturingTotalQuantity,
+	      List<BusinessFileDto> plateReleaseFiles,
+	      BigDecimal manufacturingUnitPrice,
+	      BigDecimal manufacturingAmount) {}
 
   record ProductionRouteDto(
       long routeId,
@@ -2230,6 +3672,7 @@ class ProductionDeliveryPackageController {
   record DeliveryAddressDto(
       long addressId,
       long packageId,
+      Long customerAddressId,
       String addressType,
       String recipientCompany,
       String recipientDepartment,
@@ -2295,36 +3738,49 @@ class ProductionDeliveryPackageController {
       List<BusinessFileDto> materials) {}
 
   record ProductionSuppliedMaterialDto(
-      long sourceSuppliedMaterialId,
-      long proofRequestId,
+      long sourceGridWorkbookId,
+      String sourceGridSheetName,
+      String sourceRowKey,
       long caseId,
       String materialName,
-      int proofRoundCount,
-      Integer consumedQuantity,
-      String plannedFromDate,
-      String plannedToDate,
-      String detailText,
-      boolean checked,
+      String materialSpec,
+      BigDecimal quantity,
+      String orderTarget,
+      String quoteNote,
       int sortOrder,
-      String updatedAt,
-      Integer formalRequiredQuantity,
-      int totalQuantity,
       String remark) {}
 
-  record ProofSuppliedMaterialSource(
-      long sourceSuppliedMaterialId,
-      long proofRequestId,
-      long caseId,
-      String materialName,
-      Integer quantity,
-      String plannedFromDate,
-      String plannedToDate,
-      String detailText,
-      boolean checked,
+  record QuoteSuppliedMaterialSource(
+      long sourceGridWorkbookId,
+      String sourceGridSheetName,
+      String sourceRowKey,
       int sortOrder,
-      String updatedAt,
-      Integer formalRequiredQuantity,
-      String remark) {}
+      String suppliedFlag,
+      String materialName,
+      String materialSpec,
+      BigDecimal quantity,
+      String orderTarget,
+      String quoteNote,
+      String remark) {
+    ProductionSuppliedMaterialDto toDto(long caseId) {
+      return new ProductionSuppliedMaterialDto(
+          sourceGridWorkbookId,
+          sourceGridSheetName,
+          sourceRowKey,
+          caseId,
+          defaultString(materialName, "未命名支給資材"),
+          materialSpec,
+          quantity,
+          orderTarget,
+          quoteNote,
+          sortOrder,
+          remark);
+    }
+  }
+
+  record GridSheetIdentity(long workbookId, long sheetId, String sheetName) {}
+
+  record QuantitySourceTargets(Integer actualQuantity, Integer expectedQuantity) {}
 
   record BusinessFileDto(
       long id,
@@ -2363,9 +3819,10 @@ class ProductionDeliveryPackageController {
       Long confirmedBy,
       String status) {}
 
-  record UpdatePackageInput(
-      String customerOrderNo,
-      String productionNote,
+	  record UpdatePackageInput(
+	      String customerOrderNo,
+	      String labelTitle,
+	      String productionNote,
       String deliveryNote,
       String deliveryAddressText,
       String releaseType,
@@ -2415,13 +3872,14 @@ class ProductionDeliveryPackageController {
 
   record SkuItemsInput(List<SkuItemInput> items) {}
 
-  record SkuItemInput(
-      Long skuItemId,
-      Long sourceSampleItemId,
-      Integer sortOrder,
-      String skuCode,
-      String janCode,
-      String characterName,
+	  record SkuItemInput(
+	      Long skuItemId,
+	      Long sourceSampleItemId,
+	      Integer sortOrder,
+	      String skuCode,
+	      String janCode,
+	      String priceLabelCode,
+	      String characterName,
       String patternName,
       String productName,
       Integer massProductionQuantity,
@@ -2435,14 +3893,28 @@ class ProductionDeliveryPackageController {
       String cartonLabelName,
       Boolean isAddedAfterProof,
       String addedReason,
-      Boolean excludedFromProduction,
-      String excludedReason,
-      String remark) {}
+	      Boolean excludedFromProduction,
+	      String excludedReason,
+	      String remark) {}
+
+	  record PlateReleasePrintItemsInput(List<PlateReleasePrintItemInput> items) {}
+
+	  record PlateReleasePrintItemInput(
+	      Long printItemId,
+	      String itemType,
+	      String itemName,
+	      String customerConfirmationStatus,
+	      String orderMethod,
+	      String orderStatus,
+	      String orderedDate,
+	      String remark,
+	      Integer sortOrder) {}
 
   record DeliveryAddressesInput(List<DeliveryAddressInput> addresses) {}
 
   record DeliveryAddressInput(
       Long addressId,
+      Long customerAddressId,
       String addressType,
       String recipientCompany,
       String recipientDepartment,
@@ -2509,7 +3981,11 @@ class ProductionDeliveryPackageController {
 
   record SuppliedMaterialsInput(List<SuppliedMaterialInput> items) {}
 
-  record SuppliedMaterialInput(Long sourceSuppliedMaterialId, Integer formalRequiredQuantity, String remark) {}
+  record SuppliedMaterialInput(
+      Long sourceGridWorkbookId,
+      String sourceGridSheetName,
+      String sourceRowKey,
+      String remark) {}
 
   record InspectionPlanInput(
       Boolean inspectionRequired,

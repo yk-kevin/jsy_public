@@ -39,6 +39,11 @@ quote:
 
 production:
   POST /proofs/{proofNo}/reproof
+  GET /production-delivery-packages/by-case/{caseId}
+  GET /production-delivery-packages/{packageId}/outputs?target={target}
+  PUT /production-delivery-packages/{packageId}
+  PUT /production-delivery-packages/{packageId}/plate-release-print-items
+  PUT /production-delivery-packages/{packageId}/supplied-materials
 
 platform:
   POST /auth/login
@@ -61,7 +66,7 @@ delivery_finance:
 
 `POST /api/production/v1/proofs/{proofNo}/reproof`
 
-客户样品反馈为再校正时，后端创建新的 `production_proof_requests` 轮次，并返回新的 `proofNo` / `roundNo`。请求包含：
+客户パタン反馈存在 `NG` 或 `PARTIAL_OK` 时，后端创建新的 `production_proof_requests` 轮次，并返回新的 `proofNo` / `roundNo`。下一轮只复制非 OK パタン。请求包含：
 
 - `reasonTypes`: 色 / 材質 / 印刷 / 工艺 / サイズ / その他
 - `comment`
@@ -69,6 +74,78 @@ delivery_finance:
 - `desiredDueDate`
 - `sampleCount`
 - `colorCount`
+
+## V8 支給資材来源
+
+`cost_quantity` grid 的列定义支持 `sourceField = suppliedMaterialFlag`，值类型为 boolean。原価計算页面只在当前可编辑 quote round 保存该 checkbox；历史 quote round 返回 `readonly = true`，前端必须只读展示。
+
+`ProductionSuppliedMaterial` 是正式下版・生産連絡和仕様書共用的 quote-derived DTO，只包含：
+
+- `sourceGridWorkbookId`
+- `sourceGridSheetName`
+- `sourceRowKey`
+- `caseId`
+- `materialName`
+- `materialSpec`
+- `quantity`
+- `orderTarget`
+- `quoteNote`
+- `sortOrder`
+- `remark`
+
+正式生产资料包不得在该 DTO 中暴露 `unitCost`、`amount`、原価、利润、proof round、校正消費数量、予定期間或量産追加数量。`PUT /production-delivery-packages/{packageId}/supplied-materials` 只保存 package-level `remark`，来源键为 `packageId + sourceGridWorkbookId + sourceGridSheetName + sourceRowKey`。
+
+## V9 下版・生産連絡资料与价格可见性
+
+`ProductionDeliveryPackage` 新增 `labelTitle`。该字段只作为下版阶段的 `ラベルタイトル` 使用，保存时不得同步修改 `core_cases.product_name`；未设置时前端可 fallback 为既有 `productName`。
+
+`ProductionSkuItem` 新增：
+
+- `priceLabelCode`: 柄別的 `価格タグコード`。
+- `plateReleaseFiles`: 下版后的每柄生产资料，文件归属为 `business_files.biz_type = production_sku_item`、`file_type = plate_release_artwork`。
+
+`PUT /api/production/v1/production-delivery-packages/{packageId}/plate-release-print-items`
+
+保存非本体印刷品确认与邮件 / FAX 下单记录。当前支持：
+
+- `itemType`: `BOX` / `PRICE_LABEL_STICKER` / `OTHER`
+- `customerConfirmationStatus`
+- `orderMethod`: `MAIL` / `FAX`
+- `orderStatus`
+- `orderedDate`
+- `remark`
+
+送信控え继续走 `business_files`，归属为 `biz_type = production_plate_release_print_item`。送信控え可上传，但不是完成状态的强制前置。
+
+`GET /api/production/v1/production-delivery-packages/{packageId}/outputs?target=IN_HOUSE_FACTORY|THIRD_PARTY`
+
+返回资料包输出预览 / 下载数据。`IN_HOUSE_FACTORY` 允许返回 `manufacturingUnitPrice` 和 `manufacturingAmount`；`THIRD_PARTY` 必须不返回制造单价和金额字段，前端也不得渲染对应列。
+
+## V10 納品書、ラベル、分納
+
+`CustomerAddress` 作为客户别納品先主数据，新增并返回：
+
+- `recipientDepartment`
+- `recipientName`
+- `phone`
+
+每条客户納品先仍表示一个收件组合；同一地址存在多个联系人时，以多条 `CustomerAddress` 记录表达。
+
+`ProductionDeliveryAddress` 新增：
+
+- `customerAddressId`: 来源客户納品先主数据 ID，可为空。
+
+`addressType` / `deliveryType` 在 V10 正式使用以下用途值：
+
+- `CUSTOMER_SAMPLE`: 客サンプル
+- `LICENSOR_SAMPLE`: 版元サンプル
+- `MASS_PRODUCTION`: 量産納品
+
+`POST /api/production/v1/production-delivery-packages/{packageId}/delivery-document-confirmations`
+
+`documentKind` 使用同一组三种用途值：`CUSTOMER_SAMPLE` / `LICENSOR_SAMPLE` / `MASS_PRODUCTION`。三种納品書共用同一版式，通过用途和納品先区分，不单独创建平行模板。
+
+ラベル在前端共用一套出力结构，通过 `labelPurpose = SAMPLE | MASS` 区分サンプル分ラベル和量産納品分ラベル。量産納品分ラベル继续使用 V9 的 `labelTitle`、柄名 / 商品名和 `priceLabelCode`。
 
 ## PDF 出力
 

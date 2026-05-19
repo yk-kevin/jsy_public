@@ -57,8 +57,8 @@ class SalesImportExportController {
     List<SalesImportCheckDto> checks = new ArrayList<>();
     addCheck(
         checks,
-        "顧客発注書受領済み",
-        "受領済み".equals(orderStatus),
+        "注文書確認済",
+        "受領済".equals(orderStatus) || "不要".equals(orderStatus),
         defaultString(orderStatus, "未受領"));
     addCheck(checks, "得意先コード存在", hasText(detail.get("得意先コード")), defaultString(string(detail.get("得意先コード")), "未設定"));
     addCheck(checks, "商品コード存在", hasText(detail.get("商品コード")), defaultString(string(detail.get("商品コード")), "未設定"));

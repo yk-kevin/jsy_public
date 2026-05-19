@@ -3,7 +3,9 @@ import type {
   CaseQuoteStatus,
   CaseStatus,
   CaseSummary,
+  CaseType,
   CostCalculation,
+  CustomerOrderReceivedStatus,
   ProofAsset,
   ProofConfirmation,
   ProofConfirmationDecision,
@@ -277,8 +279,11 @@ export type CustomerAddress = {
   customerId: number;
   addressCode?: string;
   addressName?: string;
+  recipientDepartment?: string;
+  recipientName?: string;
   postalCode?: string;
   address?: string;
+  phone?: string;
   isDefaultDelivery: boolean;
   status: string;
   remark?: string;
@@ -1161,10 +1166,11 @@ export type ProductionSkuItem = {
   proofProducedQuantity?: number;
   proofInternalDistributionQuantity?: number;
   proofCustomerSendQuantity?: number;
-  sortOrder: number;
-  skuCode?: string;
-  janCode?: string;
-  characterName?: string;
+	  sortOrder: number;
+	  skuCode?: string;
+	  janCode?: string;
+	  priceLabelCode?: string;
+	  characterName?: string;
   patternName?: string;
   productName?: string;
   massProductionQuantity?: number;
@@ -1178,10 +1184,50 @@ export type ProductionSkuItem = {
   cartonLabelName?: string;
   isAddedAfterProof: boolean;
   addedReason?: string;
-  excludedFromProduction: boolean;
-  excludedReason?: string;
-  remark?: string;
-};
+	  excludedFromProduction: boolean;
+	  excludedReason?: string;
+	  remark?: string;
+	  plateReleaseFiles?: BusinessFile[];
+	};
+
+	export type ProductionPlateReleasePrintItem = {
+	  printItemId: number;
+	  packageId: number;
+	  itemType: 'BOX' | 'PRICE_LABEL_STICKER' | 'OTHER' | string;
+	  itemName: string;
+	  customerConfirmationStatus: string;
+	  orderMethod?: 'メール' | 'FAX' | string;
+	  orderStatus: string;
+	  orderedDate?: string;
+	  remark?: string;
+	  sortOrder: number;
+	  evidenceFiles?: BusinessFile[];
+	};
+
+	export type ProductionPackageOutputItem = {
+	  skuItemId: number;
+	  skuCode?: string;
+	  patternName?: string;
+	  productName?: string;
+	  priceLabelCode?: string;
+	  massProductionQuantity?: number;
+	  manufacturingTotalQuantity?: number;
+	  plateReleaseFiles?: BusinessFile[];
+	  manufacturingUnitPrice?: number;
+	  manufacturingAmount?: number;
+	};
+
+	export type ProductionPackageOutput = {
+	  target: 'IN_HOUSE_FACTORY' | 'THIRD_PARTY' | string;
+	  targetLabel: string;
+	  showManufacturingPrice: boolean;
+	  labelTitle: string;
+	  caseNo: string;
+	  customerName: string;
+	  productName: string;
+	  factoryName?: string;
+	  items: ProductionPackageOutputItem[];
+	};
 
 export type ProductionRoute = {
   routeId: number;
@@ -1202,6 +1248,7 @@ export type ProductionRoute = {
 export type ProductionDeliveryAddress = {
   addressId: number;
   packageId: number;
+  customerAddressId?: number;
   addressType: string;
   recipientCompany?: string;
   recipientDepartment?: string;
@@ -1288,20 +1335,16 @@ export type ProductionInspectionPlan = {
 };
 
 export type ProductionSuppliedMaterial = {
-  sourceSuppliedMaterialId: number;
-  proofRequestId: number;
+  sourceGridWorkbookId: number;
+  sourceGridSheetName: string;
+  sourceRowKey: string;
   caseId: number;
   materialName: string;
-  proofRoundCount?: number;
-  consumedQuantity?: number;
-  plannedFromDate?: string;
-  plannedToDate?: string;
-  detailText?: string;
-  checked: boolean;
+  materialSpec?: string;
+  quantity?: number;
+  orderTarget?: string;
+  quoteNote?: string;
   sortOrder: number;
-  updatedAt?: string;
-  formalRequiredQuantity?: number;
-  totalQuantity: number;
   remark?: string;
 };
 
@@ -1310,12 +1353,20 @@ export type ProductionDeliveryPackage = {
   caseId: number;
   caseNo: string;
   customerOrderNo?: string;
+  customerOrderStatus: CustomerOrderReceivedStatus;
+  caseType?: CaseType;
+  sourceCaseId?: number;
+  sourceCaseNo?: string;
+  reprintRootCaseId?: number;
+  reprintRootCaseNo?: string;
+  reprintNo?: number;
   customerName: string;
   productName: string;
   caseStatus: string;
-  sourceProofRequestId?: number;
-  packageStatus: string;
-  productionNote?: string;
+	  sourceProofRequestId?: number;
+	  packageStatus: string;
+	  labelTitle?: string;
+	  productionNote?: string;
   deliveryNote?: string;
   deliveryAddressText?: string;
   releaseType?: string;
@@ -1338,9 +1389,10 @@ export type ProductionDeliveryPackage = {
   deliveryDetails: ProductionDeliveryDetailItem[];
   customerRequirements: ProductionCustomerRequirement[];
   suppliedMaterials: ProductionSuppliedMaterial[];
-  inspectionPlan: ProductionInspectionPlan;
-  deliveryDocumentConfirmations: ProductionDeliveryDocumentConfirmation[];
-};
+	  inspectionPlan: ProductionInspectionPlan;
+	  deliveryDocumentConfirmations: ProductionDeliveryDocumentConfirmation[];
+	  plateReleasePrintItems?: ProductionPlateReleasePrintItem[];
+	};
 
 export type ProductionDeliveryDocumentConfirmation = {
   confirmationId: number;
@@ -1400,7 +1452,8 @@ export type PurchaseReceiving = {
   purchaseOrderConfirmedAt?: string;
   purchaseOrderConfirmationStatus?: string;
 };
-export type CustomerOrder = { customerOrderId: number; caseId: number; caseNo: string; customerName: string; finalTotalAmount?: number; orderNo?: string; receivedStatus: string; receivedDate?: string; customerContactName?: string; amountChecked: boolean; quantityChecked: boolean; fileId?: number; remark?: string };
+export type CustomerOrder = { customerOrderId: number; caseId: number; caseNo: string; customerName: string; finalTotalAmount?: number; orderNo?: string; receivedStatus: CustomerOrderReceivedStatus; receivedDate?: string; customerContactName?: string; amountChecked: boolean; quantityChecked: boolean; fileId?: number; remark?: string };
+export type CustomerOrderStatusInput = { orderNo?: string; receivedStatus?: CustomerOrderReceivedStatus; receivedDate?: string; customerContactName?: string; amountChecked?: boolean; quantityChecked?: boolean; fileId?: number; remark?: string };
 export type SalesImport = { salesImportId: number; caseId: number; caseNo: string; customerName: string; customerOrderNo?: string; finalTotalAmount?: number; salesVoucherNo?: string; importStatus: string; aladdinPostingStatus?: string; importedAt?: string };
 export type SalesPostingLine = {
   salesPostingLineId?: number;
@@ -2596,13 +2649,18 @@ export class TcpApiClient {
     return this.request(`/api/production/v1/production-delivery-packages/by-case/${caseId}`);
   }
 
+  async createReprintCase(sourceCaseId: number): Promise<CaseSummary> {
+    return this.request(`/api/production/v1/production-delivery-packages/reprints/from-case/${sourceCaseId}`, { method: 'POST' });
+  }
+
   async initializeProductionSkus(packageId: number): Promise<ProductionDeliveryPackage> {
     return this.request(`/api/production/v1/production-delivery-packages/${packageId}/initialize-skus`, { method: 'POST' });
   }
 
-  async updateProductionDeliveryPackage(packageId: number, input: {
-    customerOrderNo?: string;
-    productionNote?: string;
+	  async updateProductionDeliveryPackage(packageId: number, input: {
+	    customerOrderNo?: string;
+	    labelTitle?: string;
+	    productionNote?: string;
     deliveryNote?: string;
     deliveryAddressText?: string;
     releaseType?: string;
@@ -2621,8 +2679,15 @@ export class TcpApiClient {
       method: 'PUT',
       headers: jsonHeaders,
       body: JSON.stringify(input)
-    });
-  }
+	    });
+	  }
+
+	  async getProductionPackageOutput(
+	    packageId: number,
+	    target: 'IN_HOUSE_FACTORY' | 'THIRD_PARTY'
+	  ): Promise<ProductionPackageOutput> {
+	    return this.request(`/api/production/v1/production-delivery-packages/${packageId}/outputs?target=${encodeURIComponent(target)}`);
+	  }
 
   async updateProductionDeliveryPackageStatus(packageId: number, status: string): Promise<ProductionDeliveryPackage> {
     return this.request(`/api/production/v1/production-delivery-packages/${packageId}/status`, {
@@ -2634,7 +2699,7 @@ export class TcpApiClient {
 
   async confirmProductionDeliveryDocument(packageId: number, input: {
     documentKey: string;
-    documentKind: 'sample' | 'mass';
+    documentKind: 'CUSTOMER_SAMPLE' | 'LICENSOR_SAMPLE' | 'MASS_PRODUCTION' | string;
     deliveryAddressId?: number;
     documentTitle?: string;
     deliveryDate?: string;
@@ -2662,13 +2727,24 @@ export class TcpApiClient {
     });
   }
 
-  async saveProductionSkuItems(packageId: number, items: Array<Partial<ProductionSkuItem>>): Promise<ProductionDeliveryPackage> {
-    return this.request(`/api/production/v1/production-delivery-packages/${packageId}/sku-items`, {
+	  async saveProductionSkuItems(packageId: number, items: Array<Partial<ProductionSkuItem>>): Promise<ProductionDeliveryPackage> {
+	    return this.request(`/api/production/v1/production-delivery-packages/${packageId}/sku-items`, {
       method: 'PUT',
       headers: jsonHeaders,
       body: JSON.stringify({ items })
-    });
-  }
+	    });
+	  }
+
+	  async saveProductionPlateReleasePrintItems(
+	    packageId: number,
+	    items: Array<Partial<ProductionPlateReleasePrintItem>>
+	  ): Promise<ProductionDeliveryPackage> {
+	    return this.request(`/api/production/v1/production-delivery-packages/${packageId}/plate-release-print-items`, {
+	      method: 'PUT',
+	      headers: jsonHeaders,
+	      body: JSON.stringify({ items })
+	    });
+	  }
 
   async saveProductionDeliveryAddresses(packageId: number, addresses: Array<Partial<ProductionDeliveryAddress>>): Promise<ProductionDeliveryPackage> {
     return this.request(`/api/production/v1/production-delivery-packages/${packageId}/addresses`, {
@@ -2759,7 +2835,15 @@ export class TcpApiClient {
     return this.request(`/api/delivery-finance/v1/customer-orders/${caseId}`);
   }
 
-  async receiveCustomerOrder(caseId: number, input: { orderNo?: string; receivedDate?: string; customerContactName?: string; amountChecked?: boolean; quantityChecked?: boolean; fileId?: number; remark?: string }): Promise<CustomerOrder> {
+  async saveCustomerOrderStatus(caseId: number, input: CustomerOrderStatusInput): Promise<CustomerOrder> {
+    return this.request(`/api/delivery-finance/v1/customer-orders/${caseId}`, {
+      method: 'PUT',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async receiveCustomerOrder(caseId: number, input: CustomerOrderStatusInput): Promise<CustomerOrder> {
     return this.request(`/api/delivery-finance/v1/customer-orders/${caseId}/receive`, {
       method: 'POST',
       headers: jsonHeaders,

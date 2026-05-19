@@ -14,6 +14,19 @@ type EstimateFilters = CaseListFilters & {
   deliveryRange?: [string, string];
 };
 
+const REPRINT_SOURCE_STATUSES = new Set([
+  'PRODUCTION_COMPLETED',
+  'SHIPPED',
+  'RECEIVED',
+  'WAITING_FINAL_ESTIMATE',
+  'FINAL_ESTIMATE_PENDING_CUSTOMER_FEEDBACK',
+  'CUSTOMER_ORDER_NOT_RECEIVED',
+  'SALES_DATA_NOT_IMPORTED',
+  'WAITING_PURCHASE_POSTING',
+  'POSTED',
+  'COMPLETED'
+]);
+
 function storageKey() {
   return `salesone.estimateFilters.${loadSession()?.user?.loginId ?? 'guest'}`;
 }
@@ -114,6 +127,16 @@ export function EstimateListPage() {
     }
   }
 
+  async function createReprintCase(record: CaseSummary) {
+    try {
+      const created = await platformClient.createReprintCase(record.caseId);
+      message.success('再版案件を作成しました');
+      navigate(`/production/${encodeURIComponent(created.caseNo)}/instruction`);
+    } catch (caught) {
+      message.error(caught instanceof Error ? caught.message : '再版案件の作成に失敗しました');
+    }
+  }
+
   const columns = [
     { title: '案件番号', dataIndex: 'caseNo', render: (id: string) => <Link to={`/estimates/${id}/calculation`}>{id}</Link> },
     { title: '顧客名', dataIndex: 'customerName' },
@@ -126,21 +149,24 @@ export function EstimateListPage() {
           ? record.quoteRoundNo === 1 ? '初回見積' : `第${record.quoteRoundNo}回見積`
           : '-'
     },
-    { title: '見積状態', dataIndex: 'quoteStatusLabel', render: (status?: string) => status ? <StatusTag status={status} /> : '-' },
+    { title: '案件状態', dataIndex: 'quoteStatusLabel', render: (status?: string) => status ? <StatusTag status={status} /> : '-' },
     { title: '更新日', dataIndex: 'updatedAt', render: (value?: string) => value?.slice(0, 10) ?? '-' },
     ...(canSearchSalesOwner ? [{ title: '担当', dataIndex: 'salesUserName', render: (value?: string) => value ?? '—' }] : []),
     {
       title: 'アクション',
       render: (_: unknown, record: CaseSummary) => (
         <Dropdown
+          trigger={['click']}
           menu={{
             items: [
               { key: 'open', label: '詳細を開く' },
               { key: 'edit', label: '案件更新' },
-              { key: 'copy', label: '複製' }
+              { key: 'copy', label: '複製' },
+              { key: 'reprint', label: '再版作成', disabled: !REPRINT_SOURCE_STATUSES.has(record.status) }
             ],
             onClick: ({ key }) => {
               if (key === 'copy') void copyCase(record);
+              if (key === 'reprint') void createReprintCase(record);
               if (key === 'edit') navigate(`/estimates/${encodeURIComponent(record.caseNo)}/edit`);
               if (key === 'open') navigate(`/estimates/${encodeURIComponent(record.caseNo)}/calculation`);
             }
@@ -166,7 +192,7 @@ export function EstimateListPage() {
       />
       <Card className="qf-card filter-card">
         <Form layout="inline">
-          <Form.Item label="見積状態">
+          <Form.Item label="案件状態">
             <Select
               allowClear
               style={{ width: 180 }}

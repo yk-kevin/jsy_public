@@ -31,7 +31,7 @@ class CaseCompletionController {
             check("発注書内容最終確認済み", purchaseOrderFinalConfirmed(caseId), "発注書内容の最終確認が完了していること"),
             check("仕入側完成", purchaseDone(caseId), "仕入データ取込が完了していること"),
             check("売上側完成", salesDone(caseId), "売上データ取込が完了していること"),
-            check("顧客発注書受領済み", customerOrderReceived(caseId), "顧客発注書が受領済みであること"),
+            check("注文書確認済", customerOrderReceived(caseId), "注文書受領状況が受領済または不要であること"),
             check("最終見積確認済み", finalEstimateConfirmed(caseId), "最終見積の顧客確認が登録済みであること"),
             check("必要書類関連付け済み", requiredFilesLinked(caseId), "仕様書、発注書、顧客発注書、売上取込ファイルが関連付け済みであること"));
     boolean canComplete = checks.stream().allMatch(CaseCompletionCheckDto::passed);
@@ -107,7 +107,9 @@ class CaseCompletionController {
   }
 
   private boolean customerOrderReceived(long caseId) {
-    return exists("select count(*) from delivery_customer_orders where case_id = ? and received_status = '受領済み'", caseId);
+    return exists(
+        "select count(*) from delivery_customer_orders where case_id = ? and received_status in ('受領済', '不要')",
+        caseId);
   }
 
   private boolean finalEstimateConfirmed(long caseId) {

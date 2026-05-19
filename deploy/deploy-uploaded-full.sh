@@ -110,10 +110,26 @@ ENV
 fi
 
 touch "${RUNTIME_DIR}/.env"
-grep -q '^TCP_ERP_MINIO_ENDPOINT=' "${RUNTIME_DIR}/.env" || echo 'TCP_ERP_MINIO_ENDPOINT=http://160.16.56.58:9000' >> "${RUNTIME_DIR}/.env"
-grep -q '^TCP_ERP_MINIO_ACCESS_KEY=' "${RUNTIME_DIR}/.env" || echo 'TCP_ERP_MINIO_ACCESS_KEY=minioadmin' >> "${RUNTIME_DIR}/.env"
-grep -q '^TCP_ERP_MINIO_SECRET_KEY=' "${RUNTIME_DIR}/.env" || echo 'TCP_ERP_MINIO_SECRET_KEY=minioadmin' >> "${RUNTIME_DIR}/.env"
-grep -q '^TCP_ERP_MINIO_BUCKET=' "${RUNTIME_DIR}/.env" || echo 'TCP_ERP_MINIO_BUCKET=tcp-erp' >> "${RUNTIME_DIR}/.env"
+if grep -q '^TCP_ERP_MINIO_ENDPOINT=' "${RUNTIME_DIR}/.env"; then
+  sed -i 's|^TCP_ERP_MINIO_ENDPOINT=.*|TCP_ERP_MINIO_ENDPOINT=http://minio:9000|' "${RUNTIME_DIR}/.env"
+else
+  echo 'TCP_ERP_MINIO_ENDPOINT=http://minio:9000' >> "${RUNTIME_DIR}/.env"
+fi
+if grep -q '^TCP_ERP_MINIO_ACCESS_KEY=' "${RUNTIME_DIR}/.env"; then
+  sed -i 's|^TCP_ERP_MINIO_ACCESS_KEY=.*|TCP_ERP_MINIO_ACCESS_KEY=minioadmin|' "${RUNTIME_DIR}/.env"
+else
+  echo 'TCP_ERP_MINIO_ACCESS_KEY=minioadmin' >> "${RUNTIME_DIR}/.env"
+fi
+if grep -q '^TCP_ERP_MINIO_SECRET_KEY=' "${RUNTIME_DIR}/.env"; then
+  sed -i 's|^TCP_ERP_MINIO_SECRET_KEY=.*|TCP_ERP_MINIO_SECRET_KEY=minioadmin|' "${RUNTIME_DIR}/.env"
+else
+  echo 'TCP_ERP_MINIO_SECRET_KEY=minioadmin' >> "${RUNTIME_DIR}/.env"
+fi
+if grep -q '^TCP_ERP_MINIO_BUCKET=' "${RUNTIME_DIR}/.env"; then
+  sed -i 's|^TCP_ERP_MINIO_BUCKET=.*|TCP_ERP_MINIO_BUCKET=tcp-erp|' "${RUNTIME_DIR}/.env"
+else
+  echo 'TCP_ERP_MINIO_BUCKET=tcp-erp' >> "${RUNTIME_DIR}/.env"
+fi
 
 if ! grep -q '^TCP_ERP_JWT_SECRET=' "${RUNTIME_DIR}/.env"; then
   if command -v openssl >/dev/null 2>&1; then
@@ -127,6 +143,16 @@ cat > "${RUNTIME_DIR}/compose.yml" <<YAML
 version: "3.9"
 
 services:
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: \${TCP_ERP_MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: \${TCP_ERP_MINIO_SECRET_KEY:-minioadmin}
+    volumes:
+      - tcp-erp-minio-data:/data
+
   tcp-core-api:
     image: tcp-erp-core-api:${IMAGE_TAG}
     build:
@@ -195,6 +221,8 @@ services:
       args:
         SERVICE_MODULE: tcp-platform-api
     restart: unless-stopped
+    depends_on:
+      - minio
     env_file: .env
     environment:
       SERVER_PORT: 3007
@@ -216,6 +244,9 @@ services:
       - tcp-platform-api
     ports:
       - "${APP_PORT}:80"
+
+volumes:
+  tcp-erp-minio-data:
 YAML
 
 echo "Stopping old backend containers only; keeping old 3008 and 3009 containers untouched."

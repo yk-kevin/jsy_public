@@ -79,13 +79,14 @@ export function FinalEstimateOrderPage() {
     }
     setCustomerOrder(await platformClient.receiveCustomerOrder(caseId, {
       orderNo: orderNo || undefined,
+      receivedStatus: '受領済',
       customerContactName: customerOrder?.customerContactName,
       amountChecked,
       quantityChecked,
       fileId
     }));
     await load();
-    message.success('発注書を受領済みにしました');
+    message.success('発注書を受領済として保存しました');
   }
 
   async function completeCase() {
@@ -109,8 +110,8 @@ export function FinalEstimateOrderPage() {
 
       <ActionStatusPanel
         title="案件完結ステータス"
-        status={caseCompletion?.caseStatus === '完了' ? '完了' : customerOrder?.receivedStatus === '受領済み' ? '進行中' : finalEstimate?.status ?? '未着手'}
-        nextAction={caseCompletion?.caseStatus === '完了' ? '案件完了' : customerOrder?.receivedStatus === '受領済み' ? '売上データ取込' : '顧客発注書受領'}
+        status={caseCompletion?.caseStatus === '完了' ? '完了' : customerOrder?.receivedStatus === '受領済' || customerOrder?.receivedStatus === '不要' ? '進行中' : finalEstimate?.status ?? '未着手'}
+        nextAction={caseCompletion?.caseStatus === '完了' ? '案件完了' : customerOrder?.receivedStatus === '受領済' || customerOrder?.receivedStatus === '不要' ? '売上データ取込' : '顧客発注書受領'}
         owner="—"
         actions={
           <>
@@ -157,7 +158,7 @@ export function FinalEstimateOrderPage() {
           <p>発注書をアップロード</p>
         </Dragger>
         <Space wrap style={{ marginTop: 12 }}>
-          <PermissionButton permission="receiveCustomerOrder" type="primary" onClick={() => void receiveOrder()}>受領済みにする</PermissionButton>
+          <PermissionButton permission="receiveCustomerOrder" type="primary" onClick={() => void receiveOrder()}>受領済として保存</PermissionButton>
         </Space>
         <DataRows rows={[
           { label: '受領ステータス', value: <StatusTag status={customerOrder?.receivedStatus ?? '未受領'} /> },
