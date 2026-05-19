@@ -553,6 +553,138 @@ class PlatformMasterController {
     jdbcTemplate.update("delete from platform_products where product_id = ?", productId);
   }
 
+  @GetMapping("/spec-templates")
+  List<SpecTemplateDto> specTemplates() {
+    return jdbcTemplate.query(specTemplateSelect() + " order by case when t.status = 'ACTIVE' then 0 else 1 end, t.sort_order, t.spec_template_id desc", this::specTemplate);
+  }
+
+  @GetMapping("/spec-templates/match")
+  SpecTemplateDto matchSpecTemplate(
+      @RequestParam("customerId") long customerId,
+      @RequestParam("productId") long productId) {
+    List<SpecTemplateDto> templates =
+        jdbcTemplate.query(
+            specTemplateSelect()
+                + """
+                 where t.customer_id = ?
+                   and t.product_id = ?
+                   and t.status = 'ACTIVE'
+                 order by t.sort_order, t.spec_template_id
+                 limit 1
+                """,
+            this::specTemplate,
+            customerId,
+            productId);
+    if (templates.isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "該当する仕様テンプレートがありません。");
+    }
+    return templates.getFirst();
+  }
+
+  @GetMapping("/spec-templates/{specTemplateId}")
+  SpecTemplateDto specTemplateDetail(@PathVariable("specTemplateId") long specTemplateId) {
+    return getSpecTemplate(specTemplateId);
+  }
+
+  @PostMapping("/spec-templates")
+  @ResponseStatus(HttpStatus.CREATED)
+  SpecTemplateDto createSpecTemplate(@RequestBody SpecTemplateInput input) {
+    if (input.customerId() == null || input.productId() == null) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "顧客と商品を選択してください。");
+    }
+    KeyHolder keyHolder = new GeneratedKeyHolder();
+    jdbcTemplate.update(
+        connection -> {
+          var statement =
+              connection.prepareStatement(
+                  """
+                  insert into platform_spec_templates
+                    (template_code, template_name, customer_id, product_id, cost_grid_template_version_id,
+                     size_spec, material, print_method, packing_method, supplied_materials, manufacturing_notes,
+                     final_spec_note, label_title, production_note, delivery_note, delivery_address_text,
+                     delivery_note_type, custom_carton_label_required, packing_instruction, type_detail_text,
+                     status, sort_order)
+                  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  """,
+                  Statement.RETURN_GENERATED_KEYS);
+          statement.setString(1, requiredValue(input.templateCode(), "templateCode"));
+          statement.setString(2, requiredValue(input.templateName(), "templateName"));
+          statement.setLong(3, input.customerId());
+          statement.setLong(4, input.productId());
+          statement.setObject(5, input.costGridTemplateVersionId());
+          statement.setString(6, blankToNull(input.sizeSpec()));
+          statement.setString(7, blankToNull(input.material()));
+          statement.setString(8, blankToNull(input.printMethod()));
+          statement.setString(9, blankToNull(input.packingMethod()));
+          statement.setString(10, blankToNull(input.suppliedMaterials()));
+          statement.setString(11, blankToNull(input.manufacturingNotes()));
+          statement.setString(12, blankToNull(input.finalSpecNote()));
+          statement.setString(13, blankToNull(input.labelTitle()));
+          statement.setString(14, blankToNull(input.productionNote()));
+          statement.setString(15, blankToNull(input.deliveryNote()));
+          statement.setString(16, blankToNull(input.deliveryAddressText()));
+          statement.setString(17, blankToNull(input.deliveryNoteType()));
+          statement.setBoolean(18, Boolean.TRUE.equals(input.customCartonLabelRequired()));
+          statement.setString(19, blankToNull(input.packingInstruction()));
+          statement.setString(20, blankToNull(input.typeDetailText()));
+          statement.setString(21, defaultValue(input.status(), "ACTIVE"));
+          statement.setInt(22, input.sortOrder() == null ? nextTableSort("platform_spec_templates", null, null) : input.sortOrder());
+          return statement;
+        },
+        keyHolder);
+    return getSpecTemplate(keyHolder.getKey().longValue());
+  }
+
+  @PatchMapping("/spec-templates/{specTemplateId}")
+  SpecTemplateDto updateSpecTemplate(
+      @PathVariable("specTemplateId") long specTemplateId,
+      @RequestBody SpecTemplateInput input) {
+    SpecTemplateDto current = getSpecTemplate(specTemplateId);
+    jdbcTemplate.update(
+        """
+        update platform_spec_templates
+        set template_code = ?, template_name = ?, customer_id = ?, product_id = ?,
+            cost_grid_template_version_id = ?, size_spec = ?, material = ?, print_method = ?,
+            packing_method = ?, supplied_materials = ?, manufacturing_notes = ?, final_spec_note = ?,
+            label_title = ?, production_note = ?, delivery_note = ?, delivery_address_text = ?,
+            delivery_note_type = ?, custom_carton_label_required = ?, packing_instruction = ?,
+            type_detail_text = ?, status = ?, sort_order = ?
+        where spec_template_id = ?
+        """,
+        defaultValue(input.templateCode(), current.templateCode()),
+        defaultValue(input.templateName(), current.templateName()),
+        input.customerId() == null ? current.customerId() : input.customerId(),
+        input.productId() == null ? current.productId() : input.productId(),
+        input.costGridTemplateVersionId() == null ? current.costGridTemplateVersionId() : input.costGridTemplateVersionId(),
+        input.sizeSpec() == null ? current.sizeSpec() : blankToNull(input.sizeSpec()),
+        input.material() == null ? current.material() : blankToNull(input.material()),
+        input.printMethod() == null ? current.printMethod() : blankToNull(input.printMethod()),
+        input.packingMethod() == null ? current.packingMethod() : blankToNull(input.packingMethod()),
+        input.suppliedMaterials() == null ? current.suppliedMaterials() : blankToNull(input.suppliedMaterials()),
+        input.manufacturingNotes() == null ? current.manufacturingNotes() : blankToNull(input.manufacturingNotes()),
+        input.finalSpecNote() == null ? current.finalSpecNote() : blankToNull(input.finalSpecNote()),
+        input.labelTitle() == null ? current.labelTitle() : blankToNull(input.labelTitle()),
+        input.productionNote() == null ? current.productionNote() : blankToNull(input.productionNote()),
+        input.deliveryNote() == null ? current.deliveryNote() : blankToNull(input.deliveryNote()),
+        input.deliveryAddressText() == null ? current.deliveryAddressText() : blankToNull(input.deliveryAddressText()),
+        input.deliveryNoteType() == null ? current.deliveryNoteType() : blankToNull(input.deliveryNoteType()),
+        input.customCartonLabelRequired() == null ? current.customCartonLabelRequired() : input.customCartonLabelRequired(),
+        input.packingInstruction() == null ? current.packingInstruction() : blankToNull(input.packingInstruction()),
+        input.typeDetailText() == null ? current.typeDetailText() : blankToNull(input.typeDetailText()),
+        defaultValue(input.status(), current.status()),
+        input.sortOrder() == null ? current.sortOrder() : input.sortOrder(),
+        specTemplateId);
+    return getSpecTemplate(specTemplateId);
+  }
+
+  @DeleteMapping("/spec-templates/{specTemplateId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void deleteSpecTemplate(@PathVariable("specTemplateId") long specTemplateId) {
+    jdbcTemplate.update(
+        "update platform_spec_templates set status = 'ARCHIVED' where spec_template_id = ?",
+        specTemplateId);
+  }
+
   @GetMapping("/factories")
   List<FactoryDto> factories() {
     return jdbcTemplate.query(
@@ -1345,6 +1477,32 @@ class PlatformMasterController {
         id);
   }
 
+  private SpecTemplateDto getSpecTemplate(long id) {
+    return jdbcTemplate.queryForObject(
+        specTemplateSelect() + " where t.spec_template_id = ?",
+        this::specTemplate,
+        id);
+  }
+
+  private String specTemplateSelect() {
+    return """
+        select t.spec_template_id, t.template_code, t.template_name,
+               t.customer_id, c.customer_name,
+               t.product_id, p.product_code, p.product_name, p.product_category,
+               t.cost_grid_template_version_id, g.template_name as cost_grid_template_name,
+               t.size_spec, t.material, t.print_method, t.packing_method, t.supplied_materials,
+               t.manufacturing_notes, t.final_spec_note, t.label_title, t.production_note,
+               t.delivery_note, t.delivery_address_text, t.delivery_note_type,
+               t.custom_carton_label_required, t.packing_instruction, t.type_detail_text,
+               t.status, t.sort_order
+        from platform_spec_templates t
+        join platform_customers c on c.customer_id = t.customer_id
+        join platform_products p on p.product_id = t.product_id
+        left join quote_cost_grid_template_versions g
+          on g.template_version_id = t.cost_grid_template_version_id
+        """;
+  }
+
   private CustomerAddressDto getCustomerAddress(long id) {
     return jdbcTemplate.queryForObject(
         """
@@ -1597,6 +1755,38 @@ class PlatformMasterController {
         rs.getString("default_packing_type"),
         rs.getObject("qty_per_case", Integer.class),
         rs.getString("status"));
+  }
+
+  private SpecTemplateDto specTemplate(ResultSet rs, int rowNum) throws SQLException {
+    return new SpecTemplateDto(
+        rs.getLong("spec_template_id"),
+        rs.getString("template_code"),
+        rs.getString("template_name"),
+        rs.getLong("customer_id"),
+        rs.getString("customer_name"),
+        rs.getLong("product_id"),
+        rs.getString("product_code"),
+        rs.getString("product_name"),
+        rs.getString("product_category"),
+        rs.getObject("cost_grid_template_version_id", Long.class),
+        rs.getString("cost_grid_template_name"),
+        rs.getString("size_spec"),
+        rs.getString("material"),
+        rs.getString("print_method"),
+        rs.getString("packing_method"),
+        rs.getString("supplied_materials"),
+        rs.getString("manufacturing_notes"),
+        rs.getString("final_spec_note"),
+        rs.getString("label_title"),
+        rs.getString("production_note"),
+        rs.getString("delivery_note"),
+        rs.getString("delivery_address_text"),
+        rs.getString("delivery_note_type"),
+        rs.getBoolean("custom_carton_label_required"),
+        rs.getString("packing_instruction"),
+        rs.getString("type_detail_text"),
+        rs.getString("status"),
+        rs.getInt("sort_order"));
   }
 
   private FactoryDto factory(ResultSet rs, int rowNum) throws SQLException {
@@ -2585,6 +2775,30 @@ class PlatformMasterController {
       Integer qtyPerCase,
       String status) {}
 
+  record SpecTemplateInput(
+      String templateCode,
+      String templateName,
+      Long customerId,
+      Long productId,
+      Long costGridTemplateVersionId,
+      String sizeSpec,
+      String material,
+      String printMethod,
+      String packingMethod,
+      String suppliedMaterials,
+      String manufacturingNotes,
+      String finalSpecNote,
+      String labelTitle,
+      String productionNote,
+      String deliveryNote,
+      String deliveryAddressText,
+      String deliveryNoteType,
+      Boolean customCartonLabelRequired,
+      String packingInstruction,
+      String typeDetailText,
+      String status,
+      Integer sortOrder) {}
+
   record FactoryInput(
       String factoryCode,
       String factoryName,
@@ -2683,6 +2897,36 @@ class PlatformMasterController {
       String defaultPackingType,
       Integer qtyPerCase,
       String status) {}
+
+  record SpecTemplateDto(
+      long specTemplateId,
+      String templateCode,
+      String templateName,
+      long customerId,
+      String customerName,
+      long productId,
+      String productCode,
+      String productName,
+      String productCategory,
+      Long costGridTemplateVersionId,
+      String costGridTemplateName,
+      String sizeSpec,
+      String material,
+      String printMethod,
+      String packingMethod,
+      String suppliedMaterials,
+      String manufacturingNotes,
+      String finalSpecNote,
+      String labelTitle,
+      String productionNote,
+      String deliveryNote,
+      String deliveryAddressText,
+      String deliveryNoteType,
+      boolean customCartonLabelRequired,
+      String packingInstruction,
+      String typeDetailText,
+      String status,
+      int sortOrder) {}
 
   record DropdownOptionDto(
       long dropdownOptionId,

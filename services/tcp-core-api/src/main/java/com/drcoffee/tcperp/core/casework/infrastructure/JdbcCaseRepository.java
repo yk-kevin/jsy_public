@@ -31,6 +31,8 @@ public class JdbcCaseRepository {
       Long customerId,
       String customerName,
       Long customerContactId,
+      Long productId,
+      Long specTemplateId,
       Long salesUserId,
       String productName,
       String productCategory,
@@ -49,16 +51,18 @@ public class JdbcCaseRepository {
     jdbcTemplate.update(
         """
         insert into core_cases
-          (case_id, case_no, customer_id, customer_name, customer_contact_id, sales_user_id, case_type, status, quote_status, quote_round_no,
+          (case_id, case_no, customer_id, customer_name, customer_contact_id, product_id, spec_template_id, sales_user_id, case_type, status, quote_status, quote_round_no,
            product_name, product_category, expected_quantity, actual_quantity, expected_quantity_candidates, style_count, expected_delivery_date,
            expected_delivery_start_date, expected_delivery_end_date, sales_group)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         id,
         caseNo,
         customerId,
         customerName,
         customerContactId,
+        productId,
+        specTemplateId,
         salesUserId,
         "NEW",
         status.name(),
@@ -130,7 +134,7 @@ public class JdbcCaseRepository {
         """
         update core_cases
         set case_no = ?, customer_id = ?, customer_name = ?, customer_contact_id = ?,
-            sales_user_id = ?, product_name = ?, product_category = ?, expected_quantity = ?, actual_quantity = ?,
+            product_id = ?, spec_template_id = ?, sales_user_id = ?, product_name = ?, product_category = ?, expected_quantity = ?, actual_quantity = ?,
             expected_quantity_candidates = ?, style_count = ?, expected_delivery_date = ?,
             expected_delivery_start_date = ?, expected_delivery_end_date = ?, sales_group = ?,
             updated_at = current_timestamp
@@ -140,6 +144,8 @@ public class JdbcCaseRepository {
         request.customerId(),
         request.customerName(),
         request.customerContactId(),
+        request.productId(),
+        request.specTemplateId(),
         request.salesUserId(),
         request.productName(),
         request.productCategory(),
@@ -219,16 +225,18 @@ public class JdbcCaseRepository {
     jdbcTemplate.update(
         """
         insert into core_cases
-          (case_id, case_no, customer_id, customer_name, customer_contact_id, sales_user_id, case_type, status, quote_status, quote_round_no,
+          (case_id, case_no, customer_id, customer_name, customer_contact_id, product_id, spec_template_id, sales_user_id, case_type, status, quote_status, quote_round_no,
            product_name, product_category, expected_quantity, actual_quantity, expected_quantity_candidates, style_count,
            expected_delivery_date, expected_delivery_start_date, expected_delivery_end_date, sales_group)
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         id,
         caseNo,
         source.customerId(),
         source.customerName(),
         source.customerContactId(),
+        source.productId(),
+        source.specTemplateId(),
         salesUserId,
         "NEW",
         CaseStatus.INQUIRY_DRAFT.name(),
@@ -298,6 +306,8 @@ public class JdbcCaseRepository {
         nullableLong(rs, "customer_id"),
         rs.getString("customer_name"),
         nullableLong(rs, "customer_contact_id"),
+        nullableLong(rs, "product_id"),
+        nullableLong(rs, "spec_template_id"),
         nullableLong(rs, "sales_user_id"),
         rs.getString("sales_user_name"),
         rs.getString("case_type"),
@@ -334,6 +344,7 @@ public class JdbcCaseRepository {
   private String caseSelect() {
     return """
         select c.case_id, c.case_no, c.customer_id, c.customer_name, c.customer_contact_id,
+               c.product_id, c.spec_template_id,
                c.sales_user_id, u.display_name as sales_user_name,
                coalesce(c.case_type, 'NEW') as case_type,
                c.source_case_id,

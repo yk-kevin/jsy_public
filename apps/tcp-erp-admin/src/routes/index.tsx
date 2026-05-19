@@ -18,6 +18,7 @@ import { FactoryMasterPage } from '../pages/masters/FactoryMasterPage';
 import { PartMaterialDetailPage, PartMaterialMasterPage } from '../pages/masters/PartMaterialMasterPage';
 import { ProductMasterPage } from '../pages/masters/ProductMasterPage';
 import { ProductTypeMasterPage } from '../pages/masters/ProductTypeMasterPage';
+import { SpecTemplateMasterPage } from '../pages/masters/SpecTemplateMasterPage';
 import { ProductionPurchaseListPage } from '../pages/production/ProductionPurchaseListPage';
 import { ProofRequestTemplateDetailPage, ProofRequestTemplateMasterPage } from '../pages/masters/ProofRequestTemplateMasterPage';
 import { ProofDetailPage } from '../pages/proofs/ProofDetailPage';
@@ -55,6 +56,7 @@ export function AppRoutes() {
           <Route path="/masters/customers/new" element={<CustomerDetailPage />} />
           <Route path="/masters/customers/:customerId" element={<CustomerDetailPage />} />
           <Route path="/masters/products" element={<ProductMasterPage />} />
+          <Route path="/masters/spec-templates" element={<SpecTemplateMasterPage />} />
           <Route path="/masters/cost-grid-templates" element={<CostGridTemplateMasterPage />} />
           <Route path="/masters/cost-grid-templates/:templateVersionId" element={<CostGridTemplateDetailPage />} />
           <Route path="/masters/parts-materials" element={<PartMaterialMasterPage />} />

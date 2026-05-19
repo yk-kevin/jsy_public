@@ -1980,6 +1980,14 @@ body {
   font-weight: 700;
 }
 
+.grid-cell-readonly {
+  align-items: center;
+  display: grid;
+  gap: 4px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-height: 46px;
+}
+
 .grid-cell-input {
   min-height: 40px;
   width: 100%;

@@ -28,6 +28,8 @@ export type CreateCaseInput = {
   customerId?: number;
   customerName: string;
   customerContactId?: number;
+  productId?: number;
+  specTemplateId?: number;
   salesUserId?: number;
   productName: string;
   productCategory?: string;
@@ -313,6 +315,37 @@ export type PlatformProduct = {
   defaultPackingType?: string;
   qtyPerCase?: number;
   status: string;
+};
+
+export type PlatformSpecTemplate = {
+  specTemplateId: number;
+  templateCode: string;
+  templateName: string;
+  customerId: number;
+  customerName: string;
+  productId: number;
+  productCode: string;
+  productName: string;
+  productCategory?: string;
+  costGridTemplateVersionId?: number;
+  costGridTemplateName?: string;
+  sizeSpec?: string;
+  material?: string;
+  printMethod?: string;
+  packingMethod?: string;
+  suppliedMaterials?: string;
+  manufacturingNotes?: string;
+  finalSpecNote?: string;
+  labelTitle?: string;
+  productionNote?: string;
+  deliveryNote?: string;
+  deliveryAddressText?: string;
+  deliveryNoteType?: string;
+  customCartonLabelRequired: boolean;
+  packingInstruction?: string;
+  typeDetailText?: string;
+  status: string;
+  sortOrder: number;
 };
 
 export type PlatformFactory = {
@@ -1145,6 +1178,7 @@ export type ProductionProductSpecification = {
   packageId: number;
   sourceQuoteVersionId?: number;
   sourceProofRequestId?: number;
+  specTemplateId?: number;
   productType?: string;
   patternCount?: number;
   sizeSpec?: string;
@@ -1363,8 +1397,9 @@ export type ProductionDeliveryPackage = {
   customerName: string;
   productName: string;
   caseStatus: string;
-	  sourceProofRequestId?: number;
-	  packageStatus: string;
+  sourceProofRequestId?: number;
+  specTemplateId?: number;
+  packageStatus: string;
 	  labelTitle?: string;
 	  productionNote?: string;
   deliveryNote?: string;
@@ -1870,6 +1905,38 @@ export class TcpApiClient {
 
   async deleteProduct(productId: number): Promise<void> {
     await this.requestNoContent(`/api/platform/v1/masters/products/${productId}`, { method: 'DELETE' });
+  }
+
+  async listSpecTemplates(): Promise<PlatformSpecTemplate[]> {
+    return this.request('/api/platform/v1/masters/spec-templates');
+  }
+
+  async matchSpecTemplate(customerId: number, productId: number): Promise<PlatformSpecTemplate> {
+    return this.request(`/api/platform/v1/masters/spec-templates/match?customerId=${encodeURIComponent(customerId)}&productId=${encodeURIComponent(productId)}`);
+  }
+
+  async getSpecTemplate(specTemplateId: number): Promise<PlatformSpecTemplate> {
+    return this.request(`/api/platform/v1/masters/spec-templates/${specTemplateId}`);
+  }
+
+  async createSpecTemplate(input: Partial<PlatformSpecTemplate> & { templateCode: string; templateName: string; customerId: number; productId: number }): Promise<PlatformSpecTemplate> {
+    return this.request('/api/platform/v1/masters/spec-templates', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async updateSpecTemplate(specTemplateId: number, input: Partial<PlatformSpecTemplate>): Promise<PlatformSpecTemplate> {
+    return this.request(`/api/platform/v1/masters/spec-templates/${specTemplateId}`, {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async deleteSpecTemplate(specTemplateId: number): Promise<void> {
+    await this.requestNoContent(`/api/platform/v1/masters/spec-templates/${specTemplateId}`, { method: 'DELETE' });
   }
 
   async listProductTypes(): Promise<PlatformProductType[]> {

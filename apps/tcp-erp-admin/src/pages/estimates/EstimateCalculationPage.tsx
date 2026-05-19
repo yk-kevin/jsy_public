@@ -2,6 +2,7 @@ import {
   CheckCircleOutlined,
   CopyOutlined,
   DeleteOutlined,
+  EditOutlined,
   FileExcelOutlined,
   FilePdfOutlined,
   InboxOutlined,
@@ -44,6 +45,7 @@ type LoadingAction =
   | 'round';
 
 type EditableCostRowField = keyof Pick<CostRow, 'orderQuantity' | 'unitCost' | 'partId' | 'part' | 'materialId' | 'material' | 'size' | 'printColor' | 'processId' | 'process' | 'supplierId' | 'supplier' | 'note'>;
+type GridCellDraft = { cell: GridCell; rawValue?: string; formulaText?: string };
 
 function displayValue(value: string | number | null | undefined) {
   if (value === null || value === undefined || value === '') {
@@ -176,6 +178,7 @@ export function EstimateCalculationPage() {
   const [quoteDraft, setQuoteDraft] = useState<QuoteDocumentDraft>();
   const [selectedGridSheetName, setSelectedGridSheetName] = useState<string>();
   const [selectedGridCell, setSelectedGridCell] = useState<GridCell>();
+  const [formulaEditor, setFormulaEditor] = useState<{ sheetName: string; cell: GridCell }>();
   const [activeSheetKeys, setActiveSheetKeys] = useState<string[]>([]);
   const [invalidCells, setInvalidCells] = useState<Record<string, boolean>>({});
   const [loadingAction, setLoadingAction] = useState<LoadingAction>();
@@ -188,6 +191,7 @@ export function EstimateCalculationPage() {
   const [partMaterialOptions, setPartMaterialOptions] = useState<PlatformPartSourceOption[]>([]);
   const [quickMaster, setQuickMaster] = useState<{ kind: 'part' | 'material' | 'process'; sheetId: number; rowId: number }>();
   const [quickMasterForm] = Form.useForm();
+  const [formulaForm] = Form.useForm<{ formulaText: string }>();
 
   const user = currentUser();
   const role = roleOf(user);
@@ -471,13 +475,20 @@ export function EstimateCalculationPage() {
     setSelectedGridCell(cell);
   };
 
+  const openFormulaEditor = (sheetName: string, cell: GridCell) => {
+    setSelectedGridSheetName(sheetName);
+    selectGridCell(cell);
+    setFormulaEditor({ sheetName, cell });
+    formulaForm.setFieldsValue({ formulaText: cell.formulaText ?? '' });
+  };
+
   const saveGridCellValue = async (
     sheetName: string,
     cell: GridCell,
     draft: { rawValue?: string; formulaText?: string }
-  ) => {
+  ): Promise<GridCell | undefined> => {
     if (!gridWorkbook) {
-      return;
+      return undefined;
     }
     setLoadingAction('gridSave');
     try {
@@ -498,8 +509,44 @@ export function EstimateCalculationPage() {
       if (selectedGridCell?.id === cell.id && nextCell) {
         selectGridCell(nextCell);
       }
+      return nextCell;
     } catch (caught) {
       message.error(caught instanceof Error ? caught.message : 'セルの保存に失敗しました');
+      return undefined;
+    } finally {
+      setLoadingAction(undefined);
+    }
+  };
+
+  const saveGridCellValues = async (sheetName: string, drafts: GridCellDraft[]): Promise<GridWorkbook | undefined> => {
+    if (!gridWorkbook || !drafts.length) {
+      return undefined;
+    }
+    setLoadingAction('gridSave');
+    try {
+      const updated = await platformClient.updateGridWorkbookCells(
+        gridWorkbook.id,
+        drafts.map((draft) => ({
+          sheetName,
+          cellRef: draft.cell.cellRef,
+          rawValue: draft.rawValue,
+          formulaText: draft.formulaText
+        }))
+      );
+      setGridWorkbook(updated);
+      const sheet = updated.sheets.find((item) => item.sheetName === sheetName) ?? updated.sheets[0];
+      if (sheet) {
+        setSelectedGridSheetName(sheet.sheetName);
+      }
+      const selectedDraft = drafts.find((draft) => draft.cell.id === selectedGridCell?.id) ?? drafts[0];
+      const nextCell = selectedDraft && sheet ? sheet.cells.find((item) => item.cellRef === selectedDraft.cell.cellRef) : undefined;
+      if (nextCell) {
+        selectGridCell(nextCell);
+      }
+      return updated;
+    } catch (caught) {
+      message.error(caught instanceof Error ? caught.message : 'セルの保存に失敗しました');
+      return undefined;
     } finally {
       setLoadingAction(undefined);
     }
@@ -1072,8 +1119,10 @@ export function EstimateCalculationPage() {
                 }}
                 onSelectCell={selectGridCell}
                 onCommitCell={(sheetName, cell, draft) => void saveGridCellValue(sheetName, cell, draft)}
+                onCommitCells={(sheetName, drafts) => void saveGridCellValues(sheetName, drafts)}
                 onAddRow={(sheetName) => void addGridWorkbookRow(sheetName)}
                 onDeleteRow={(sheetName, rowKey) => void deleteGridWorkbookRow(sheetName, rowKey)}
+                onEditFormula={openFormulaEditor}
                 partMaterialOptions={partMaterialOptions}
               />
             ) : (
@@ -1100,7 +1149,7 @@ export function EstimateCalculationPage() {
             quickMasterForm.resetFields();
             setQuickMaster(undefined);
           }}
-          destroyOnClose
+          destroyOnHidden
         >
           <Form form={quickMasterForm} layout="vertical" initialValues={{ unit: 'pcs', currency: 'JPY' }}>
             <Form.Item label="名称" name="name" rules={[{ required: true }]}><Input /></Form.Item>
@@ -1119,11 +1168,61 @@ export function EstimateCalculationPage() {
           onSelectSheet={setSelectedGridSheetName}
           onSelectCell={selectGridCell}
           onCommitCell={(sheetName, cell, draft) => void saveGridCellValue(sheetName, cell, draft)}
+          onCommitCells={(sheetName, drafts) => void saveGridCellValues(sheetName, drafts)}
+          onAddRow={(sheetName) => void addGridWorkbookRow(sheetName)}
+          onDeleteRow={(sheetName, rowKey) => void deleteGridWorkbookRow(sheetName, rowKey)}
+          onEditFormula={openFormulaEditor}
           onAddQuantity={(quantity) => void addQuantityCandidate(quantity)}
           onDeleteQuantity={(quantity) => void deleteQuantityCandidate(quantity)}
           onUseActualQuantity={() => void useActualQuantityOnly()}
           partMaterialOptions={partMaterialOptions}
         />
+
+        <Modal
+          title="公式編集"
+          open={Boolean(formulaEditor)}
+          okText="保存して検証"
+          cancelText="キャンセル"
+          confirmLoading={loadingAction === 'gridSave'}
+          onCancel={() => setFormulaEditor(undefined)}
+          onOk={() => void formulaForm.submit()}
+          destroyOnHidden
+        >
+          {formulaEditor ? (
+            <Space direction="vertical" size={12} style={{ width: '100%' }}>
+              <Descriptions bordered size="small" column={1}>
+                <Descriptions.Item label="シート">{formulaEditor.sheetName}</Descriptions.Item>
+                <Descriptions.Item label="セル">{formulaEditor.cell.cellRef}</Descriptions.Item>
+                <Descriptions.Item label="現在値">{gridCellDisplay(formulaEditor.cell)}</Descriptions.Item>
+                <Descriptions.Item label="検証結果">
+                  {formulaEditor.cell.errorMessage ? <Tag color="error">{formulaEditor.cell.errorMessage}</Tag> : <Tag color="success">OK</Tag>}
+                </Descriptions.Item>
+              </Descriptions>
+              <Form
+                form={formulaForm}
+                layout="vertical"
+                onFinish={async (values) => {
+                  const updatedCell = await saveGridCellValue(formulaEditor.sheetName, formulaEditor.cell, {
+                    rawValue: '',
+                    formulaText: values.formulaText ?? ''
+                  });
+                  if (updatedCell?.errorMessage) {
+                    setFormulaEditor({ sheetName: formulaEditor.sheetName, cell: updatedCell });
+                    formulaForm.setFieldsValue({ formulaText: updatedCell.formulaText ?? values.formulaText ?? '' });
+                    return;
+                  }
+                  if (updatedCell) {
+                    setFormulaEditor(undefined);
+                  }
+                }}
+              >
+                <Form.Item label="公式" name="formulaText">
+                  <Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} placeholder="例: =AC12*AF12" />
+                </Form.Item>
+              </Form>
+            </Space>
+          ) : null}
+        </Modal>
 
       </Spin>
     </div>
@@ -1495,8 +1594,10 @@ function BusinessGridTable({
   partMaterialOptions,
   onSelectCell,
   onCommitCell,
+  onCommitCells,
   onAddRow,
-  onDeleteRow
+  onDeleteRow,
+  onEditFormula
 }: {
   workbook: GridWorkbook;
   sheet?: GridSheet;
@@ -1505,14 +1606,26 @@ function BusinessGridTable({
   partMaterialOptions?: PlatformPartSourceOption[];
   onSelectCell: (cell: GridCell) => void;
   onCommitCell: (sheetName: string, cell: GridCell, draft: { rawValue?: string; formulaText?: string }) => void;
+  onCommitCells?: (sheetName: string, drafts: GridCellDraft[]) => void;
   onAddRow?: (sheetName: string) => void;
   onDeleteRow?: (sheetName: string, rowKey: string) => void;
+  onEditFormula?: (sheetName: string, cell: GridCell) => void;
 }) {
   if (!sheet) {
     return <Empty description="テンプレート明細がありません" />;
   }
   const visibleRows = isCostQuantitySheet(sheet) ? sheet.rows.filter((row) => !isSummaryGridRow(row)) : sheet.rows;
   const cellMap = new Map(sheet.cells.map((cell) => [`${cell.rowKey}:${cell.columnKey}`, cell]));
+  const commitCell = (sheetName: string, cell: GridCell, draft: { rawValue?: string; formulaText?: string }) => {
+    const column = sheet.columns.find((item) => item.columnKey === cell.columnKey);
+    const row = sheet.rows.find((item) => item.rowKey === cell.rowKey);
+    const prefilled = row && column ? partSourcePrefillDrafts(sheet, row, column, cell, draft, partMaterialOptions ?? []) : [];
+    if (prefilled.length > 1 && onCommitCells) {
+      onCommitCells(sheetName, prefilled);
+      return;
+    }
+    onCommitCell(sheetName, cell, draft);
+  };
   const columns: TableColumnsType<GridRow> = sheet.columns.map((column) => {
     const columnWidth = column.sourceField === 'suppliedMaterialFlag' || column.columnKey === 'suppliedMaterialFlag' ? 108 : 160;
     return {
@@ -1548,7 +1661,8 @@ function BusinessGridTable({
             selectOptions={gridWorkbookCellOptions(sheet, row, column, partMaterialOptions ?? [])}
             manualFormulaOverride={isOrderQuantityColumn(column)}
             onSelect={onSelectCell}
-            onCommit={onCommitCell}
+            onCommit={commitCell}
+            onEditFormula={onEditFormula}
           />
         );
       }
@@ -1641,6 +1755,51 @@ function gridWorkbookCellOptions(sheet: GridSheet, row: GridRow, column: GridCol
   return undefined;
 }
 
+function partSourcePrefillDrafts(
+  sheet: GridSheet,
+  row: GridRow,
+  column: GridColumn,
+  cell: GridCell,
+  draft: { rawValue?: string; formulaText?: string },
+  options: PlatformPartSourceOption[]
+): GridCellDraft[] {
+  if (!isCostQuantitySheet(sheet) || column.sourceField !== 'partName' || !draft.rawValue || !options.length) {
+    return [{ cell, ...draft }];
+  }
+  const option = options.find((candidate) => candidate.partName === draft.rawValue);
+  if (!option) {
+    return [{ cell, ...draft }];
+  }
+  const cellBySourceField = (sourceField: string) => {
+    const sourceColumn = sheet.columns.find((item) => item.sourceField === sourceField);
+    return sourceColumn ? sheet.cells.find((candidate) => candidate.rowKey === row.rowKey && candidate.columnKey === sourceColumn.columnKey) : undefined;
+  };
+  const drafts = new Map<number, GridCellDraft>();
+  const addRaw = (sourceField: string, value?: string | number) => {
+    const target = cellBySourceField(sourceField);
+    if (!target || value === undefined || value === null || value === '') {
+      return;
+    }
+    drafts.set(target.id, { cell: target, rawValue: String(value), formulaText: '' });
+  };
+  const addFormula = (sourceField: string, formulaText?: string) => {
+    const target = cellBySourceField(sourceField);
+    if (!target || !formulaText) {
+      return;
+    }
+    drafts.set(target.id, { cell: target, rawValue: '', formulaText });
+  };
+  drafts.set(cell.id, { cell, ...draft });
+  addRaw('materialName', option.defaultMaterialName);
+  addRaw('size', option.defaultSizeText);
+  addRaw('print', option.defaultPrintSpecText);
+  addRaw('process', option.processOptions[0]?.processName);
+  addRaw('processor', option.defaultProcessorName ?? option.processorOptions[0]?.processorName);
+  addRaw('unitPrice', option.defaultUnitPrice);
+  addFormula('orderQtyFormula', option.defaultOrderQtyFormula);
+  return Array.from(drafts.values());
+}
+
 function uniqueSelectOptions(values: Array<string | undefined>) {
   const unique = Array.from(new Set(values.map((value) => value?.trim()).filter((value): value is string => Boolean(value))));
   return unique.map((value) => ({ value, label: value }));
@@ -1652,16 +1811,20 @@ function StyleDetailModule({
   loadingAction,
   onSelectCell,
   onCommitCell,
+  onCommitCells,
   onAddRow,
-  onDeleteRow
+  onDeleteRow,
+  onEditFormula
 }: {
   workbook: GridWorkbook;
   sheet?: GridSheet;
   loadingAction?: LoadingAction;
   onSelectCell: (cell: GridCell) => void;
   onCommitCell: (sheetName: string, cell: GridCell, draft: { rawValue?: string; formulaText?: string }) => void;
+  onCommitCells?: (sheetName: string, drafts: GridCellDraft[]) => void;
   onAddRow?: (sheetName: string) => void;
   onDeleteRow?: (sheetName: string, rowKey: string) => void;
+  onEditFormula?: (sheetName: string, cell: GridCell) => void;
 }) {
   if (!sheet) {
     return <Empty description="柄別内訳がありません" />;
@@ -2317,8 +2480,10 @@ function GridWorkbookPanel({
   onSelectSheet,
   onSelectCell,
   onCommitCell,
+  onCommitCells,
   onAddRow,
-  onDeleteRow
+  onDeleteRow,
+  onEditFormula
 }: {
   workbook: GridWorkbook;
   selectedSheetName?: string;
@@ -2328,8 +2493,10 @@ function GridWorkbookPanel({
   onSelectSheet: (sheetName: string) => void;
   onSelectCell: (cell: GridCell) => void;
   onCommitCell: (sheetName: string, cell: GridCell, draft: { rawValue?: string; formulaText?: string }) => void;
+  onCommitCells?: (sheetName: string, drafts: GridCellDraft[]) => void;
   onAddRow?: (sheetName: string) => void;
   onDeleteRow?: (sheetName: string, rowKey: string) => void;
+  onEditFormula?: (sheetName: string, cell: GridCell) => void;
 }) {
   const quantitySheets = workbook.sheets.filter((sheet) => sheet.sheetRole === 'cost_quantity');
   return quantitySheets.length ? null : <Empty description="計算ルールがありません" />;
@@ -2346,6 +2513,10 @@ function GridQuantityWorkbookPanel({
   onSelectSheet,
   onSelectCell,
   onCommitCell,
+  onCommitCells,
+  onAddRow,
+  onDeleteRow,
+  onEditFormula,
   onAddQuantity,
   onDeleteQuantity,
   onUseActualQuantity
@@ -2360,6 +2531,10 @@ function GridQuantityWorkbookPanel({
   onSelectSheet: (sheetName: string) => void;
   onSelectCell: (cell: GridCell) => void;
   onCommitCell: (sheetName: string, cell: GridCell, draft: { rawValue?: string; formulaText?: string }) => void;
+  onCommitCells: (sheetName: string, drafts: GridCellDraft[]) => void;
+  onAddRow: (sheetName: string) => void;
+  onDeleteRow: (sheetName: string, rowKey: string) => void;
+  onEditFormula: (sheetName: string, cell: GridCell) => void;
   onAddQuantity: (quantity: number) => void;
   onDeleteQuantity: (quantity: number) => void;
   onUseActualQuantity: () => void;
@@ -2390,6 +2565,10 @@ function GridQuantityWorkbookPanel({
           onSelectCell(cell);
         }}
         onCommitCell={onCommitCell}
+        onCommitCells={onCommitCells}
+        onAddRow={onAddRow}
+        onDeleteRow={onDeleteRow}
+        onEditFormula={onEditFormula}
       />
     ) : null
   }));
@@ -2540,7 +2719,8 @@ function WorkbookGridCell({
   selectOptions,
   manualFormulaOverride = false,
   onSelect,
-  onCommit
+  onCommit,
+  onEditFormula
 }: {
   sheetName: string;
   cell: GridCell;
@@ -2552,6 +2732,7 @@ function WorkbookGridCell({
   manualFormulaOverride?: boolean;
   onSelect: (cell: GridCell) => void;
   onCommit: (sheetName: string, cell: GridCell, draft: { rawValue?: string; formulaText?: string }) => void;
+  onEditFormula?: (sheetName: string, cell: GridCell) => void;
 }) {
   const formulaCell = Boolean(cell.formulaText) || cell.cellRole === 'formula';
   const manualOverrideCell = formulaCell && manualFormulaOverride;
@@ -2579,11 +2760,23 @@ function WorkbookGridCell({
 
   if (!editable || (formulaCell && !manualOverrideCell)) {
     return (
-      <button type="button" className={active ? 'grid-cell grid-cell-active' : 'grid-cell'} onClick={() => onSelect(cell)}>
-        <span>{display}</span>
-        {cell.formulaText ? <small>fx</small> : null}
-        {cell.errorMessage ? <Tag color="error">ERR</Tag> : null}
-      </button>
+      <div className="grid-cell-readonly">
+        <button type="button" className={active ? 'grid-cell grid-cell-active' : 'grid-cell'} onClick={() => onSelect(cell)}>
+          <span>{display}</span>
+          {cell.formulaText ? <small>fx</small> : null}
+          {cell.errorMessage ? <Tag color="error">ERR</Tag> : null}
+        </button>
+        {cell.formulaText && !readonly && onEditFormula ? (
+          <Button
+            size="small"
+            type="text"
+            icon={<EditOutlined />}
+            aria-label={`${cell.cellRef} 公式編集`}
+            disabled={saving}
+            onClick={() => onEditFormula(sheetName, cell)}
+          />
+        ) : null}
+      </div>
     );
   }
 
