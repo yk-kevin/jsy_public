@@ -61,6 +61,7 @@ const MENU_PATHS: Record<RoleCode, string[]> = {
     '/finance/sales-postings',
     '/masters/customers',
     '/masters/products',
+    '/masters/spec-templates',
     '/masters/cost-grid-templates',
     '/masters/proof-request-templates'
   ],

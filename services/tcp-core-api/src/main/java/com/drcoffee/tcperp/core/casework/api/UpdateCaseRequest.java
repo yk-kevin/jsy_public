@@ -10,6 +10,8 @@ public record UpdateCaseRequest(
     Long customerId,
     @NotBlank String customerName,
     Long customerContactId,
+    Long productId,
+    Long specTemplateId,
     Long salesUserId,
     @NotBlank String productName,
     String productCategory,

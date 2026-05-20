@@ -1,9 +1,9 @@
 # Master Plan：TCP ERP 客户反馈后路线图
 
-状态：V10 納品書、ラベル、分納和客户别納品先主数据已完成，V11 待确认
+状态：客户反馈后 V6-V11 功能收尾完成
 负责人：Codex
 创建日期：2026-05-16
-最后更新：2026-05-19
+最后更新：2026-05-20
 
 ## 目的
 
@@ -39,6 +39,7 @@ plan.v<version>-<slug>.md
   - `plan.v8-quote-supplied-material-spec-source.md`
   - `plan.v9-plate-release-production-files-price-visibility.md`
   - `plan.v10-delivery-notes-labels-split-shipments.md`
+  - `plan.v11-cost-flexibility-spec-templates.md`
 
 ## 客户反馈摘要
 
@@ -60,7 +61,7 @@ plan.v<version>-<slug>.md
 
 ## 活跃 ExecPlan
 
-当前进入 `In Progress` 的实现版本：无。
+当前没有进行中的 version ExecPlan。V11 已完成，V6-V11 客户反馈后功能收尾路线图全部 Done。
 
 待确认计划：无。
 
@@ -79,7 +80,7 @@ plan.v<version>-<slug>.md
 | V8 | 見積明细、支給資材、仕様書来源统一 | Done | `plan.v8-quote-supplied-material-spec-source.md` | quote / production |
 | V9 | 下版・生産連絡、柄別上传、BOX/价格标签贴纸确认和价格隐藏 | Done | `plan.v9-plate-release-production-files-price-visibility.md` | production / platform |
 | V10 | 納品書、ラベル、分納和客户别納品先主数据 | Done | `plan.v10-delivery-notes-labels-split-shipments.md` | delivery_finance / platform |
-| V11 | 原価計算灵活化和商品/客户别仕様テンプレート | Proposed | 待创建 | quote / platform / production |
+| V11 | 原価計算灵活化和商品/客户别仕様テンプレート | Done | `plan.v11-cost-flexibility-spec-templates.md` | quote / platform / production |
 
 ## 待实现功能路线图
 
@@ -163,3 +164,5 @@ Master plan 保持简洁。若某个主题需要实现切片、文件清单、�
 - 2026-05-19：V9 完成本地实施和验证；V88 / V89 已应用到本地 dev MySQL，固定 `http://localhost:5173` 浏览器验收通过。
 - 2026-05-19：启动 V10，新增 `plan.v10-delivery-notes-labels-split-shipments.md`；范围锁定为三种納品書、两种ラベル、客户别納品先联系人字段和多场地 / 多納期 / 多数量分納。
 - 2026-05-19：完成 V10 本地实施与验证；V90 已应用到本地 dev MySQL，顧客マスタ `納品先`、下版・生産連絡 `納品住所`、三用途納品書和两用途ラベル在固定 `http://localhost:5173` 浏览器验收通过。
+- 2026-05-20：启动 V11，新增 `plan.v11-cost-flexibility-spec-templates.md`；范围锁定为原価計算 `cost_quantity` 明细灵活化、正式公式 UI 和客户+商品精确匹配 `仕様テンプレート`，首个模板为 `アクリル_MOVIC`。
+- 2026-05-20：完成 V11 实现和验证；V6-V11 客户反馈后功能路线图全部进入 Done。

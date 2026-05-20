@@ -26,6 +26,7 @@
 | 环节 | 权威对象 | 说明 |
 | --- | --- | --- |
 | 案件 | `core_cases` | 案件状态只存统一枚举码。 |
+| 仕様テンプレート | `platform_spec_templates` | V11 起按 `customer_id + product_id` 精确匹配，为案件、原価計算 workbook 和生产资料包提供预填来源。 |
 | 报价版本 | `quote_versions` | 每一轮报价必须有版本。 |
 | 原価計算数量明细 | `quote_cost_grid_workbook_*` | `cost_quantity` 明细行的 `suppliedMaterialFlag` 是正式支給資材的唯一勾选来源。 |
 | 概算报价书 | `quote_documents` | 给客户的报价书由结构化数据生成。 |
@@ -80,6 +81,15 @@ bash scripts/check-quote-proof-flow.sh QF-TEST-20260501-75245
 - `production_proof_supplied_materials` 只服务校正工厂阶段，不再作为正式生产资料包来源，也不得作为无 quote source 时的 fallback。
 - 正式支給資材输出只保留 `品目`、`材料/规格`、`数量`、`発注先 / 加工方`、`備考`。不得输出 `単価`、`金額`、原価、利润或 proof round / 校正消費数量 / 予定期間。
 - 下版页只能保存 quote-derived 行的 package-level `備考`；品目、材料、数量和加工方必须回到原価計算 grid 修改。
+
+## V11 原価計算和仕様テンプレート边界
+
+- `cost_quantity` workbook 明细行可以按当前案件新增、删除和手动覆盖；所有数量 sheet 必须同步明细结构，并移动 summary 行与公式引用。
+- 部材选择只负责从部材/材料主数据预填当前行的部材名、材料、规格、印刷、加工、加工方和単価；预填后仍允许在当前案件内手动覆盖。
+- 公式维护复用 `GridFormulaEvaluator` 与 `formula_text`，不引入另一套公式语言。模板管理页面维护模板公式，案件原価計算页面维护当前 workbook 公式覆盖。
+- `仕様テンプレート` 自动匹配只接受 `customer_id + product_id` 精确命中。无精确命中时不自动套用，营业可手动选择。
+- 如果模板绑定 `cost_grid_template_version_id`，首次创建原価計算 workbook 时优先使用该模板版本。
+- 进入下版・生産連絡资料包时，模板只填充空白的仕様、梱包、ラベル、納品書和生产注意事项字段；已有人工填写内容不被自动覆盖。
 
 ## 页面边界
 

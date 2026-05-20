@@ -80,6 +80,59 @@ const platformCustomers = [
   }
 ];
 
+const platformProducts = [
+  {
+    productId: 1,
+    productCode: 'ACRYLIC-STAND',
+    productCategory: 'アクリル',
+    productName: 'アクリルスタンド',
+    sizeText: '案件別指定',
+    material: '透明アクリル',
+    printMethod: 'UV印刷',
+    processMethod: 'カット・組立',
+    defaultProductionRoute: 'OUTSOURCED_FACTORY',
+    itemName1: 'アクリルスタンド',
+    itemName2: '',
+    defaultPackingType: 'CARTON',
+    qtyPerCase: 100,
+    status: 'ACTIVE',
+    remark: ''
+  }
+];
+
+const platformSpecTemplates = [
+  {
+    specTemplateId: 1,
+    templateCode: 'ACRYLIC_MOVIC',
+    templateName: 'アクリル_MOVIC',
+    customerId: 1,
+    customerName: '株式会社山田商事',
+    productId: 1,
+    productCode: 'ACRYLIC-STAND',
+    productName: 'アクリルスタンド',
+    productCategory: 'アクリル',
+    costGridTemplateVersionId: 1,
+    costGridTemplateName: 'アクリルスタンド原価計算',
+    sizeSpec: '案件別サイズ指定',
+    material: '透明アクリル',
+    printMethod: 'UV印刷',
+    packingMethod: 'OPP袋入れ / 台紙同梱',
+    suppliedMaterials: '支給資材は原価計算の支給資材明細を確認',
+    manufacturingNotes: 'MOVIC向けアクリル商品の標準仕様',
+    finalSpecNote: 'アクリル_MOVIC 標準仕様テンプレートから反映',
+    labelTitle: 'MOVIC アクリル',
+    productionNote: 'MOVIC向け標準生産注意事項を確認',
+    deliveryNote: '用途別納品書を作成',
+    deliveryAddressText: '',
+    deliveryNoteType: 'TEMPORARY',
+    customCartonLabelRequired: true,
+    packingInstruction: '数量別に梱包数とラベル用途を確認',
+    typeDetailText: 'アクリル / MOVIC 標準',
+    status: 'ACTIVE',
+    sortOrder: 10
+  }
+];
+
 const platformCustomerContacts = [
   {
     contactId: 1,
@@ -1328,6 +1381,21 @@ beforeEach(() => {
       if (url.endsWith('/api/platform/v1/masters/parts')) {
         return jsonResponse(partsApi);
       }
+      if (parsedUrl.pathname === '/api/platform/v1/masters/products') {
+        return jsonResponse(platformProducts);
+      }
+      if (parsedUrl.pathname === '/api/platform/v1/masters/spec-templates/match') {
+        const customerId = Number(parsedUrl.searchParams.get('customerId'));
+        const productId = Number(parsedUrl.searchParams.get('productId'));
+        const matched = platformSpecTemplates.find((template) => template.customerId === customerId && template.productId === productId);
+        return matched ? jsonResponse(matched) : jsonResponse({ message: 'not found' }, 404);
+      }
+      if (parsedUrl.pathname === '/api/platform/v1/masters/spec-templates') {
+        if (init?.method === 'POST') {
+          return jsonResponse({ ...platformSpecTemplates[0], specTemplateId: 2, ...JSON.parse(String(init.body ?? '{}')) }, 201);
+        }
+        return jsonResponse(platformSpecTemplates);
+      }
       if (parsedUrl.pathname === '/api/platform/v1/masters/dropdown-options') {
         const categoryKey = parsedUrl.searchParams.get('categoryKey');
         if (categoryKey === 'factory.type') {
@@ -1922,12 +1990,26 @@ describe('App', () => {
     ['/masters/customers/new', '顧客マスタ新規作成'],
     ['/masters/customers/1', '顧客マスタ詳細'],
     ['/masters/product-types', '商品区分マスタ'],
+    ['/masters/spec-templates', '仕様テンプレート'],
     ['/masters/factories', '工場・仕入先マスタ'],
     ['/settings/users', 'ユーザー・権限管理']
   ])('renders route %s', (path, title) => {
     window.history.pushState({}, '', path);
     render(<App />);
     expect(screen.getAllByText(title).length).toBeGreaterThan(0);
+  });
+
+  it('shows flexible cost quantity row and formula edit controls', async () => {
+    saveTestSession(testUser('ADMIN'));
+    window.history.pushState({}, '', '/estimates/QF-2025-00568/calculation');
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('数量別原価計算')).toBeTruthy());
+    expect(screen.getByRole('button', { name: /明細行を追加/ })).toBeTruthy();
+    const formulaButtons = screen.getAllByRole('button', { name: /公式編集/ });
+    expect(formulaButtons.length).toBeGreaterThan(0);
+    fireEvent.click(formulaButtons[0]);
+    await waitFor(() => expect(screen.getByText('公式編集')).toBeTruthy());
+    expect(screen.getByDisplayValue('=AC13*AF13')).toBeTruthy();
   });
 
   it('moves from customer quote feedback to proof list when sample is confirmed', () => {

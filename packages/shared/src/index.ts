@@ -66,6 +66,8 @@ export type CaseSummary = {
   customerId?: number;
   customerName: string;
   customerContactId?: number;
+  productId?: number;
+  specTemplateId?: number;
   salesUserId?: number;
   salesUserName?: string;
   caseType?: CaseType;

@@ -1,5 +1,5 @@
 import { SaveOutlined } from '@ant-design/icons';
-import type { PlatformCustomer, PlatformCustomerContact, PlatformProduct } from '@tcp/api-client';
+import type { PlatformCustomer, PlatformCustomerContact, PlatformProduct, PlatformSpecTemplate } from '@tcp/api-client';
 import { Button, Card, Form, Input, InputNumber, Select, Space, message } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -30,17 +30,21 @@ export function EstimateEditPage() {
   const [customers, setCustomers] = useState<PlatformCustomer[]>([]);
   const [contacts, setContacts] = useState<PlatformCustomerContact[]>([]);
   const [products, setProducts] = useState<PlatformProduct[]>([]);
+  const [specTemplates, setSpecTemplates] = useState<PlatformSpecTemplate[]>([]);
   const { options: salesGroupOptions } = useDropdownOptions('sales.group');
 
   async function load() {
-    const [caseRecord, customerRows, contactRows, productRows] = await Promise.all([
+    const [caseRecord, customerRows, contactRows, productRows, specTemplateRows] = await Promise.all([
       platformClient.getCaseByNo(id),
       platformClient.listCustomers(),
       platformClient.listCustomerContacts(),
-      platformClient.listProducts()
+      platformClient.listProducts(),
+      platformClient.listSpecTemplates()
     ]);
     const activeProducts = (Array.isArray(productRows) ? productRows : []).filter((item) => item.status === 'ACTIVE');
-    const matchedProduct = activeProducts.find(
+    const matchedProduct = caseRecord.productId
+      ? activeProducts.find((product) => product.productId === caseRecord.productId)
+      : activeProducts.find(
       (product) =>
         product.productName === caseRecord.productName &&
         (!caseRecord.productCategory || product.productCategory === caseRecord.productCategory)
@@ -49,12 +53,14 @@ export function EstimateEditPage() {
     setCustomers(Array.isArray(customerRows) ? customerRows : []);
     setContacts(Array.isArray(contactRows) ? contactRows : []);
     setProducts(activeProducts);
+    setSpecTemplates((Array.isArray(specTemplateRows) ? specTemplateRows : []).filter((item) => item.status === 'ACTIVE'));
     form.setFieldsValue({
       caseNo: caseRecord.caseNo,
       customerId: caseRecord.customerId,
       customerName: caseRecord.customerName,
       customerContactId: caseRecord.customerContactId,
       productId: matchedProduct?.productId,
+      specTemplateId: caseRecord.specTemplateId,
       productName: caseRecord.productName,
       productCategory: caseRecord.productCategory,
       expectedQuantity: caseRecord.expectedQuantity,
@@ -73,10 +79,34 @@ export function EstimateEditPage() {
   }, [id]);
 
   const selectedCustomerId = Form.useWatch('customerId', form);
+  const selectedProductId = Form.useWatch('productId', form);
   const contactsForCustomer = useMemo(
     () => contacts.filter((contact) => !selectedCustomerId || contact.customerId === selectedCustomerId),
     [contacts, selectedCustomerId]
   );
+
+  useEffect(() => {
+    if (!selectedCustomerId || !selectedProductId) {
+      form.setFieldsValue({ specTemplateId: undefined });
+      return;
+    }
+    let mounted = true;
+    platformClient
+      .matchSpecTemplate(Number(selectedCustomerId), Number(selectedProductId))
+      .then((template) => {
+        if (mounted) {
+          form.setFieldsValue({ specTemplateId: template.specTemplateId });
+        }
+      })
+      .catch(() => {
+        if (mounted) {
+          form.setFieldsValue({ specTemplateId: undefined });
+        }
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [form, selectedCustomerId, selectedProductId]);
 
   function applyProduct(product?: PlatformProduct) {
     form.setFieldsValue({
@@ -110,6 +140,8 @@ export function EstimateEditPage() {
               customerId: values.customerId,
               customerName: values.customerName,
               customerContactId: values.customerContactId,
+              productId: values.productId,
+              specTemplateId: values.specTemplateId,
               salesUserId: values.salesUserId,
               productName: values.productName,
               productCategory: values.productCategory,
@@ -148,6 +180,18 @@ export function EstimateEditPage() {
                 </Form.Item>
                 <Form.Item label="商品タイプ" name="productCategory" rules={[{ required: true }]}><Input disabled /></Form.Item>
                 <Form.Item label="商品名" name="productName" rules={[{ required: true }]}><Input disabled /></Form.Item>
+                <Form.Item label="仕様テンプレート" name="specTemplateId">
+                  <Select
+                    allowClear
+                    showSearch
+                    optionFilterProp="label"
+                    placeholder="顧客と商品から自動選択"
+                    options={specTemplates.map((template) => ({
+                      value: template.specTemplateId,
+                      label: `${template.templateName} / ${template.customerName} / ${template.productName}`
+                    }))}
+                  />
+                </Form.Item>
               </div>
             </Card>
             <Card className="qf-card" title="顧客情報">

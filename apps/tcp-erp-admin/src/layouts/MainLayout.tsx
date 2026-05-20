@@ -65,6 +65,7 @@ const menuItems: MenuProps['items'] = [
     children: [
       { key: '/masters/customers', label: '顧客マスタ' },
       { key: '/masters/products', label: '商品マスタ' },
+      { key: '/masters/spec-templates', label: '仕様テンプレート' },
       { key: '/masters/product-types', label: '商品区分マスタ' },
       { key: '/masters/proof-request-templates', label: '校正依頼書テンプレート' },
       {
@@ -141,6 +142,9 @@ function selectedKey(pathname: string, search = '') {
   }
   if (pathname.startsWith('/masters/cost-grid-templates/')) {
     return '/masters/cost-grid-templates';
+  }
+  if (pathname.startsWith('/masters/spec-templates')) {
+    return '/masters/spec-templates';
   }
   if (pathname.startsWith('/masters/customers/')) {
     return '/masters/customers';

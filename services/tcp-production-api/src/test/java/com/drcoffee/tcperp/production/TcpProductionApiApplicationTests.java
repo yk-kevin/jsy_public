@@ -259,6 +259,8 @@ class TcpProductionApiApplicationTests {
           status varchar(80),
           quote_status varchar(80),
           quote_round_no int,
+          product_id bigint,
+          spec_template_id bigint,
           product_name varchar(200),
           product_category varchar(120),
           expected_quantity int,
@@ -271,6 +273,34 @@ class TcpProductionApiApplicationTests {
           sales_group varchar(120),
           created_at timestamp default current_timestamp,
           updated_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists platform_spec_templates (
+          spec_template_id bigint primary key,
+          template_code varchar(80),
+          template_name varchar(200),
+          customer_id bigint,
+          product_id bigint,
+          cost_grid_template_version_id bigint,
+          size_spec varchar(500),
+          material varchar(500),
+          print_method varchar(500),
+          packing_method varchar(500),
+          supplied_materials varchar(1000),
+          manufacturing_notes varchar(1000),
+          final_spec_note varchar(1000),
+          label_title varchar(300),
+          production_note varchar(1000),
+          delivery_note varchar(1000),
+          delivery_address_text varchar(2000),
+          delivery_note_type varchar(40),
+          custom_carton_label_required boolean default false,
+          packing_instruction varchar(2000),
+          type_detail_text varchar(4000),
+          status varchar(40),
+          sort_order int default 0
         )
         """);
     jdbcTemplate.execute(
@@ -831,6 +861,7 @@ class TcpProductionApiApplicationTests {
           production_delivery_package_id bigint auto_increment primary key,
           case_id bigint not null,
           source_proof_request_id bigint,
+          spec_template_id bigint,
 	          package_status varchar(80) not null default 'DRAFT',
 	          label_title varchar(300),
 	          production_note varchar(1000),
@@ -1039,6 +1070,7 @@ class TcpProductionApiApplicationTests {
           package_id bigint not null,
           source_quote_version_id bigint,
           source_proof_request_id bigint,
+          spec_template_id bigint,
           product_type varchar(120),
           pattern_count int,
           size_spec varchar(500),

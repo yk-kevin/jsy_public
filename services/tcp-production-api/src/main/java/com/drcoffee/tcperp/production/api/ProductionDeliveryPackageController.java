@@ -85,11 +85,12 @@ class ProductionDeliveryPackageController {
         """
         insert into core_cases
           (case_id, case_no, customer_id, customer_name, customer_contact_id, sales_user_id,
+           product_id, spec_template_id,
            case_type, source_case_id, reprint_root_case_id, reprint_no,
            status, quote_status, quote_round_no, product_name, product_category,
            expected_quantity, actual_quantity, expected_quantity_candidates, style_count,
            expected_delivery_date, expected_delivery_start_date, expected_delivery_end_date, sales_group)
-        values (?, ?, ?, ?, ?, ?, 'REPRINT', ?, ?, ?, 'WAITING_PLATE_RELEASE', ?, ?,
+        values (?, ?, ?, ?, ?, ?, ?, ?, 'REPRINT', ?, ?, ?, 'WAITING_PLATE_RELEASE', ?, ?,
                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         newCaseId,
@@ -98,6 +99,8 @@ class ProductionDeliveryPackageController {
         source.customerName(),
         source.customerContactId(),
         salesUserId,
+        source.productId(),
+        source.specTemplateId(),
         source.caseId(),
         rootCaseId,
         reprintNo,
@@ -258,6 +261,7 @@ class ProductionDeliveryPackageController {
         """
         select c.case_id, c.case_no, c.customer_id, c.customer_name, c.customer_contact_id,
                c.sales_user_id, c.status, c.quote_status, c.quote_round_no,
+               c.product_id, c.spec_template_id,
                c.product_name, c.product_category, c.expected_quantity, c.actual_quantity,
                c.expected_quantity_candidates, c.style_count, c.expected_delivery_date,
                c.expected_delivery_start_date, c.expected_delivery_end_date, c.sales_group,
@@ -276,6 +280,8 @@ class ProductionDeliveryPackageController {
                 rs.getString("status"),
                 rs.getString("quote_status"),
                 rs.getObject("quote_round_no", Integer.class),
+                rs.getObject("product_id", Long.class),
+                rs.getObject("spec_template_id", Long.class),
                 rs.getString("product_name"),
                 rs.getString("product_category"),
                 rs.getObject("expected_quantity", Integer.class),
@@ -384,14 +390,14 @@ class ProductionDeliveryPackageController {
           var statement =
               connection.prepareStatement(
                   """
-	                  insert into production_delivery_packages
-	                    (case_id, source_proof_request_id, package_status, label_title, production_note, delivery_note,
-	                     active_marker, created_by, delivery_address_text, release_type, contact_filled_date,
-	                     manufacturing_owner, color_print_instruction, contact_remark, bundle_count,
-	                     carton_inner_count, delivery_note_type, custom_carton_label_required,
-	                     packing_instruction, type_detail_text)
-	                  select ?, source_proof_request_id, 'DRAFT', label_title, production_note, delivery_note,
-	                         'CURRENT', created_by, delivery_address_text, 'REPRINT', current_date,
+                    insert into production_delivery_packages
+                      (case_id, source_proof_request_id, spec_template_id, package_status, label_title, production_note, delivery_note,
+                       active_marker, created_by, delivery_address_text, release_type, contact_filled_date,
+                       manufacturing_owner, color_print_instruction, contact_remark, bundle_count,
+                       carton_inner_count, delivery_note_type, custom_carton_label_required,
+                       packing_instruction, type_detail_text)
+                    select ?, source_proof_request_id, spec_template_id, 'DRAFT', label_title, production_note, delivery_note,
+                           'CURRENT', created_by, delivery_address_text, 'REPRINT', current_date,
 	                         manufacturing_owner, color_print_instruction, contact_remark, bundle_count,
 	                         carton_inner_count, delivery_note_type, custom_carton_label_required,
                          packing_instruction, type_detail_text
@@ -411,9 +417,9 @@ class ProductionDeliveryPackageController {
     jdbcTemplate.update(
         """
         insert into production_product_specifications
-          (package_id, source_quote_version_id, source_proof_request_id, product_type, pattern_count,
+          (package_id, source_quote_version_id, source_proof_request_id, spec_template_id, product_type, pattern_count,
            size_spec, material, print_method, packing_method, supplied_materials, manufacturing_notes, final_spec_note)
-        select ?, null, source_proof_request_id, product_type, pattern_count,
+        select ?, null, source_proof_request_id, spec_template_id, product_type, pattern_count,
                size_spec, material, print_method, packing_method, supplied_materials, manufacturing_notes, final_spec_note
         from production_product_specifications
         where package_id = ?
@@ -989,7 +995,7 @@ class ProductionDeliveryPackageController {
         """
         update production_product_specifications
         set product_type = ?, pattern_count = ?, size_spec = ?, material = ?, print_method = ?,
-            packing_method = ?, manufacturing_notes = ?, final_spec_note = ?
+            packing_method = ?, supplied_materials = ?, manufacturing_notes = ?, final_spec_note = ?
         where package_id = ?
         """,
         input.productType(),
@@ -998,6 +1004,7 @@ class ProductionDeliveryPackageController {
         input.material(),
         input.printMethod(),
         input.packingMethod(),
+        input.suppliedMaterials(),
         input.manufacturingNotes(),
         input.finalSpecNote(),
         packageId);
@@ -1010,8 +1017,8 @@ class ProductionDeliveryPackageController {
           """
           insert into production_product_specifications
             (package_id, product_type, pattern_count, size_spec, material, print_method,
-             packing_method, manufacturing_notes, final_spec_note)
-          values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+             packing_method, supplied_materials, manufacturing_notes, final_spec_note)
+          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           """,
           packageId,
           input.productType(),
@@ -1020,6 +1027,7 @@ class ProductionDeliveryPackageController {
           input.material(),
           input.printMethod(),
           input.packingMethod(),
+          input.suppliedMaterials(),
           input.manufacturingNotes(),
           input.finalSpecNote());
     }
@@ -1426,8 +1434,9 @@ class ProductionDeliveryPackageController {
         identity.customerName(),
         identity.productName(),
         identity.caseStatus(),
-	        identity.sourceProofRequestId(),
-	        identity.packageStatus(),
+        identity.sourceProofRequestId(),
+        identity.specTemplateId(),
+        identity.packageStatus(),
 	        identity.labelTitle(),
 	        identity.productionNote(),
         identity.deliveryNote(),
@@ -1461,7 +1470,7 @@ class ProductionDeliveryPackageController {
     jdbcTemplate.update(
         """
         insert into production_product_specifications
-          (package_id, source_quote_version_id, source_proof_request_id, product_type, pattern_count)
+          (package_id, source_quote_version_id, source_proof_request_id, spec_template_id, product_type, pattern_count)
         select ?,
                (
                  select qv.quote_version_id
@@ -1472,6 +1481,7 @@ class ProductionDeliveryPackageController {
                  limit 1
                ),
                ?,
+               c.spec_template_id,
                c.product_category,
                c.style_count
         from core_cases c
@@ -1482,6 +1492,7 @@ class ProductionDeliveryPackageController {
         identity.sourceProofRequestId(),
         identity.caseId(),
         identity.packageId());
+    applySpecTemplateDefaults(identity);
     jdbcTemplate.update(
         """
         insert into production_routes (package_id)
@@ -1510,8 +1521,93 @@ class ProductionDeliveryPackageController {
         """,
 	        identity.packageId(),
 	        identity.packageId());
-	    initializePlateReleasePrintItems(identity.packageId());
-	  }
+    initializePlateReleasePrintItems(identity.packageId());
+  }
+
+  private void applySpecTemplateDefaults(PackageIdentity identity) {
+    List<SpecTemplateDefaults> templates =
+        jdbcTemplate.query(
+            """
+            select t.spec_template_id, t.size_spec, t.material, t.print_method, t.packing_method,
+                   t.supplied_materials, t.manufacturing_notes, t.final_spec_note,
+                   t.label_title, t.production_note, t.delivery_note, t.delivery_address_text,
+                   t.delivery_note_type, t.custom_carton_label_required, t.packing_instruction, t.type_detail_text
+            from core_cases c
+            join platform_spec_templates t on t.spec_template_id = c.spec_template_id
+            where c.case_id = ?
+              and t.status = 'ACTIVE'
+            limit 1
+            """,
+            (rs, rowNum) ->
+                new SpecTemplateDefaults(
+                    rs.getLong("spec_template_id"),
+                    rs.getString("size_spec"),
+                    rs.getString("material"),
+                    rs.getString("print_method"),
+                    rs.getString("packing_method"),
+                    rs.getString("supplied_materials"),
+                    rs.getString("manufacturing_notes"),
+                    rs.getString("final_spec_note"),
+                    rs.getString("label_title"),
+                    rs.getString("production_note"),
+                    rs.getString("delivery_note"),
+                    rs.getString("delivery_address_text"),
+                    rs.getString("delivery_note_type"),
+                    rs.getBoolean("custom_carton_label_required"),
+                    rs.getString("packing_instruction"),
+                    rs.getString("type_detail_text")),
+            identity.caseId());
+    if (templates.isEmpty()) {
+      return;
+    }
+    SpecTemplateDefaults template = templates.getFirst();
+    jdbcTemplate.update(
+        """
+        update production_delivery_packages
+        set spec_template_id = coalesce(spec_template_id, ?),
+            label_title = case when label_title is null or label_title = '' then ? else label_title end,
+            production_note = case when production_note is null or production_note = '' then ? else production_note end,
+            delivery_note = case when delivery_note is null or delivery_note = '' then ? else delivery_note end,
+            delivery_address_text = case when delivery_address_text is null or delivery_address_text = '' then ? else delivery_address_text end,
+            delivery_note_type = case when delivery_note_type is null or delivery_note_type = '' then ? else delivery_note_type end,
+            custom_carton_label_required = case when spec_template_id is null then ? else custom_carton_label_required end,
+            packing_instruction = case when packing_instruction is null or packing_instruction = '' then ? else packing_instruction end,
+            type_detail_text = case when type_detail_text is null or type_detail_text = '' then ? else type_detail_text end
+        where production_delivery_package_id = ?
+        """,
+        template.specTemplateId(),
+        template.labelTitle(),
+        template.productionNote(),
+        template.deliveryNote(),
+        template.deliveryAddressText(),
+        template.deliveryNoteType(),
+        template.customCartonLabelRequired(),
+        template.packingInstruction(),
+        template.typeDetailText(),
+        identity.packageId());
+    jdbcTemplate.update(
+        """
+        update production_product_specifications
+        set spec_template_id = coalesce(spec_template_id, ?),
+            size_spec = case when size_spec is null or size_spec = '' then ? else size_spec end,
+            material = case when material is null or material = '' then ? else material end,
+            print_method = case when print_method is null or print_method = '' then ? else print_method end,
+            packing_method = case when packing_method is null or packing_method = '' then ? else packing_method end,
+            supplied_materials = case when supplied_materials is null or supplied_materials = '' then ? else supplied_materials end,
+            manufacturing_notes = case when manufacturing_notes is null or manufacturing_notes = '' then ? else manufacturing_notes end,
+            final_spec_note = case when final_spec_note is null or final_spec_note = '' then ? else final_spec_note end
+        where package_id = ?
+        """,
+        template.specTemplateId(),
+        template.sizeSpec(),
+        template.material(),
+        template.printMethod(),
+        template.packingMethod(),
+        template.suppliedMaterials(),
+        template.manufacturingNotes(),
+        template.finalSpecNote(),
+        identity.packageId());
+  }
 
 	  private void initializePlateReleasePrintItems(long packageId) {
 	    jdbcTemplate.update(
@@ -2242,9 +2338,9 @@ class ProductionDeliveryPackageController {
     return jdbcTemplate.queryForObject(
         """
         select s.production_product_specification_id, s.package_id, p.case_id,
-               s.source_quote_version_id, s.source_proof_request_id,
+               s.source_quote_version_id, s.source_proof_request_id, s.spec_template_id,
                s.product_type, s.pattern_count, s.size_spec, s.material, s.print_method, s.packing_method,
-               s.manufacturing_notes, s.final_spec_note
+               s.supplied_materials, s.manufacturing_notes, s.final_spec_note
         from production_product_specifications s
         join production_delivery_packages p
           on p.production_delivery_package_id = s.package_id
@@ -2803,8 +2899,8 @@ class ProductionDeliveryPackageController {
                 limit 1) as customer_order_status,
                c.case_type, c.source_case_id, source_case.case_no as source_case_no,
                c.reprint_root_case_id, reprint_root.case_no as reprint_root_case_no, c.reprint_no,
-	               c.customer_name, c.product_name, c.status as case_status, p.source_proof_request_id,
-	               p.package_status, p.label_title, p.production_note, p.delivery_note, p.delivery_address_text,
+               c.customer_name, c.product_name, c.status as case_status, p.source_proof_request_id,
+               p.spec_template_id, p.package_status, p.label_title, p.production_note, p.delivery_note, p.delivery_address_text,
                p.release_type, p.contact_filled_date, p.manufacturing_owner,
                p.color_print_instruction, p.contact_remark, p.bundle_count,
                p.carton_inner_count, p.delivery_note_type, p.custom_carton_label_required,
@@ -2831,8 +2927,9 @@ class ProductionDeliveryPackageController {
                 rs.getString("customer_name"),
                 rs.getString("product_name"),
                 rs.getString("case_status"),
-	                rs.getObject("source_proof_request_id", Long.class),
-	                rs.getString("package_status"),
+                rs.getObject("source_proof_request_id", Long.class),
+                rs.getObject("spec_template_id", Long.class),
+                rs.getString("package_status"),
 	                rs.getString("label_title"),
 	                rs.getString("production_note"),
                 rs.getString("delivery_note"),
@@ -2995,13 +3092,14 @@ class ProductionDeliveryPackageController {
         packageId,
         sourceQuoteVersionId,
         rs.getObject("source_proof_request_id", Long.class),
+        rs.getObject("spec_template_id", Long.class),
         rs.getString("product_type"),
         rs.getObject("pattern_count", Integer.class),
         rs.getString("size_spec"),
         rs.getString("material"),
         rs.getString("print_method"),
         rs.getString("packing_method"),
-        suppliedMaterialsSummary(suppliedMaterials(packageId, caseId, sourceQuoteVersionId)),
+        defaultString(suppliedMaterialsSummary(suppliedMaterials(packageId, caseId, sourceQuoteVersionId)), rs.getString("supplied_materials")),
         rs.getString("manufacturing_notes"),
         rs.getString("final_spec_note"));
   }
@@ -3280,10 +3378,11 @@ class ProductionDeliveryPackageController {
       String reprintRootCaseNo,
       Integer reprintNo,
       String customerName,
-	      String productName,
-	      String caseStatus,
-	      Long sourceProofRequestId,
-	      String packageStatus,
+      String productName,
+      String caseStatus,
+      Long sourceProofRequestId,
+      Long specTemplateId,
+      String packageStatus,
 	      String labelTitle,
 	      String productionNote,
       String deliveryNote,
@@ -3310,6 +3409,8 @@ class ProductionDeliveryPackageController {
       String status,
       String quoteStatus,
       Integer quoteRoundNo,
+      Long productId,
+      Long specTemplateId,
       String productName,
       String productCategory,
       Integer expectedQuantity,
@@ -3321,6 +3422,24 @@ class ProductionDeliveryPackageController {
       Date expectedDeliveryEndDate,
       String salesGroup,
       Long reprintRootCaseId) {}
+
+  record SpecTemplateDefaults(
+      long specTemplateId,
+      String sizeSpec,
+      String material,
+      String printMethod,
+      String packingMethod,
+      String suppliedMaterials,
+      String manufacturingNotes,
+      String finalSpecNote,
+      String labelTitle,
+      String productionNote,
+      String deliveryNote,
+      String deliveryAddressText,
+      String deliveryNoteType,
+      boolean customCartonLabelRequired,
+      String packingInstruction,
+      String typeDetailText) {}
 
   record ReprintCaseDto(
       long caseId,
@@ -3538,9 +3657,10 @@ class ProductionDeliveryPackageController {
       Integer reprintNo,
       String customerName,
       String productName,
-	      String caseStatus,
-	      Long sourceProofRequestId,
-	      String packageStatus,
+      String caseStatus,
+      Long sourceProofRequestId,
+      Long specTemplateId,
+      String packageStatus,
 	      String labelTitle,
 	      String productionNote,
       String deliveryNote,
@@ -3574,6 +3694,7 @@ class ProductionDeliveryPackageController {
       long packageId,
       Long sourceQuoteVersionId,
       Long sourceProofRequestId,
+      Long specTemplateId,
       String productType,
       Integer patternCount,
       String sizeSpec,

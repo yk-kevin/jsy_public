@@ -1,5 +1,5 @@
 import { PlusOutlined } from '@ant-design/icons';
-import type { PlatformCustomer, PlatformCustomerContact, PlatformProduct } from '@tcp/api-client';
+import type { PlatformCustomer, PlatformCustomerContact, PlatformProduct, PlatformSpecTemplate } from '@tcp/api-client';
 import { Button, Card, DatePicker, Form, Input, Modal, Select, message } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -29,17 +29,20 @@ export function EstimateCreatePage() {
   const [customers, setCustomers] = useState<PlatformCustomer[]>([]);
   const [contacts, setContacts] = useState<PlatformCustomerContact[]>([]);
   const [products, setProducts] = useState<PlatformProduct[]>([]);
+  const [specTemplates, setSpecTemplates] = useState<PlatformSpecTemplate[]>([]);
   const currentUser = loadSession()?.user;
 
   async function loadMasters() {
-    const [customerRows, contactRows, productRows] = await Promise.all([
+    const [customerRows, contactRows, productRows, specTemplateRows] = await Promise.all([
       platformClient.listCustomers(),
       platformClient.listCustomerContacts(),
-      platformClient.listProducts()
+      platformClient.listProducts(),
+      platformClient.listSpecTemplates()
     ]);
     setCustomers(Array.isArray(customerRows) ? customerRows : []);
     setContacts(Array.isArray(contactRows) ? contactRows : []);
     setProducts((Array.isArray(productRows) ? productRows : []).filter((item) => item.status === 'ACTIVE'));
+    setSpecTemplates((Array.isArray(specTemplateRows) ? specTemplateRows : []).filter((item) => item.status === 'ACTIVE'));
   }
 
   useEffect(() => {
@@ -47,10 +50,34 @@ export function EstimateCreatePage() {
   }, []);
 
   const selectedCustomerId = Form.useWatch('customerId', form);
+  const selectedProductId = Form.useWatch('productId', form);
   const contactsForCustomer = useMemo(
     () => contacts.filter((contact) => !selectedCustomerId || Number(contact.customerId) === Number(selectedCustomerId)),
     [contacts, selectedCustomerId]
   );
+
+  useEffect(() => {
+    if (!selectedCustomerId || !selectedProductId) {
+      form.setFieldsValue({ specTemplateId: undefined });
+      return;
+    }
+    let mounted = true;
+    platformClient
+      .matchSpecTemplate(Number(selectedCustomerId), Number(selectedProductId))
+      .then((template) => {
+        if (mounted) {
+          form.setFieldsValue({ specTemplateId: template.specTemplateId });
+        }
+      })
+      .catch(() => {
+        if (mounted) {
+          form.setFieldsValue({ specTemplateId: undefined });
+        }
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [form, selectedCustomerId, selectedProductId]);
 
   function clearContactFields() {
     form.setFieldsValue({
@@ -127,6 +154,8 @@ export function EstimateCreatePage() {
               customerId: values.customerId,
               customerName: values.customerName,
               customerContactId: values.customerContactId,
+              productId: values.productId,
+              specTemplateId: values.specTemplateId,
               salesUserId: currentUser?.userId,
               salesGroup: currentUser?.salesGroup,
               productName: values.productName,
@@ -171,6 +200,18 @@ export function EstimateCreatePage() {
               </Form.Item>
               <Form.Item label="商品タイプ" name="category" rules={[{ required: true }]}><Input disabled /></Form.Item>
               <Form.Item label="商品名" name="productName" rules={[{ required: true }]}><Input disabled /></Form.Item>
+              <Form.Item label="仕様テンプレート" name="specTemplateId">
+                <Select
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="顧客と商品から自動選択"
+                  options={specTemplates.map((template) => ({
+                    value: template.specTemplateId,
+                    label: `${template.templateName} / ${template.customerName} / ${template.productName}`
+                  }))}
+                />
+              </Form.Item>
             </div>
           </Card>
           <Card
@@ -236,7 +277,7 @@ export function EstimateCreatePage() {
         open={customerOpen}
         onCancel={() => setCustomerOpen(false)}
         onOk={() => customerForm.submit()}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form
           form={customerForm}

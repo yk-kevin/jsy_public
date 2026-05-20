@@ -102,6 +102,8 @@ public class CaseService {
             request.customerId(),
             request.customerName(),
             request.customerContactId(),
+            request.productId(),
+            request.specTemplateId(),
             request.salesUserId(),
             request.productName(),
             request.productCategory(),

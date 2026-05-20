@@ -1,6 +1,6 @@
 {
   "schema": "tcp-erp-current-frontend/v1",
-  "generatedAt": "2026-05-05",
+  "generatedAt": "2026-05-20",
   "sourceApp": {
     "name": "tcp-erp-admin",
     "path": "apps/tcp-erp-admin",
@@ -139,6 +139,11 @@
           "key": "/masters/cost-grid-templates",
           "label": "原価計算テンプレート",
           "path": "/masters/cost-grid-templates"
+        },
+        {
+          "key": "/masters/spec-templates",
+          "label": "仕様テンプレート",
+          "path": "/masters/spec-templates"
         }
       ]
     },
@@ -411,6 +416,20 @@
       ]
     },
     {
+      "path": "/masters/spec-templates",
+      "page": "SpecTemplateMasterPage",
+      "file": "src/pages/masters/SpecTemplateMasterPage.tsx",
+      "domain": "platform",
+      "menuPlacement": "runtimeMenu",
+      "title": "仕様テンプレート",
+      "primaryApiCalls": [
+        "listSpecTemplates",
+        "matchSpecTemplate",
+        "createSpecTemplate",
+        "updateSpecTemplate"
+      ]
+    },
+    {
       "path": "/masters/product-types",
       "page": "ProductTypeMasterPage",
       "file": "src/pages/masters/ProductTypeMasterPage.tsx",
@@ -467,7 +486,8 @@
         "/estimates",
         "/estimates/new",
         "/proofs",
-        "/masters/cost-grid-templates"
+        "/masters/cost-grid-templates",
+        "/masters/spec-templates"
       ],
       "description": "営業向け。見積案件管理、校正管理、原価計算テンプレートを中心に利用。"
     },

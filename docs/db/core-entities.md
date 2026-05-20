@@ -7,6 +7,8 @@ case_id
 case_no
 customer_id
 customer_name
+product_id
+spec_template_id
 sales_user_id
 status
 product_name
@@ -95,6 +97,47 @@ production_delivery_packages.label_title
 ```
 
 该字段只服务下版后的ラベル输出，不反写 `core_cases.product_name`。未设置时输出可使用既有商品名作为显示 fallback。
+
+V11 起资料包记录来源 `仕様テンプレート`：
+
+```text
+production_delivery_packages.spec_template_id
+production_product_specifications.spec_template_id
+```
+
+进入下版・生産連絡资料包时，系统只把模板值写入空白的仕様、梱包、ラベル、納品書和生产注意事项字段；已有人为填写的字段不被自动覆盖。
+
+## PlatformSpecTemplate 仕様テンプレート
+
+V11 新增 `platform_spec_templates`，用于按客户+商品精确匹配的规格预填。
+
+```text
+spec_template_id
+template_code
+template_name
+customer_id
+product_id
+cost_grid_template_version_id
+size_spec
+material
+print_method
+packing_method
+supplied_materials
+manufacturing_notes
+final_spec_note
+label_title
+production_note
+delivery_note
+delivery_address_text
+delivery_note_type
+custom_carton_label_required
+packing_instruction
+type_detail_text
+status
+sort_order
+```
+
+自动匹配只接受 `customer_id + product_id` 精确命中。无精确模板时不做隐式 fallback，营业可在案件创建或编辑时手动选择。
 
 ## ProductionSkuItem 柄別下版资料
 

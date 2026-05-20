@@ -12,6 +12,8 @@ public record CaseRecord(
     Long customerId,
     String customerName,
     Long customerContactId,
+    Long productId,
+    Long specTemplateId,
     Long salesUserId,
     String salesUserName,
     String caseType,
