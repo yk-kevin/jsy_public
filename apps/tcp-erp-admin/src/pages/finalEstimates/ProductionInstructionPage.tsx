@@ -14,14 +14,14 @@ import type {
 	  ProductionSkuItem
 	} from '@tcp/api-client';
 import { CUSTOMER_ORDER_RECEIVED_STATUSES } from '@tcp/shared';
-import { Alert, Button, Card, Collapse, Empty, Form, Input, InputNumber, Modal, Radio, Select, Space, Table, Tabs, Upload, message } from 'antd';
+import { Alert, Button, Card, Collapse, Empty, Form, Input, InputNumber, Modal, Radio, Select, Space, Switch, Table, Tabs, Tag, Upload, message } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { PermissionButton } from '../../auth/permissions';
 import { FilePreviewGallery } from '../../components/FilePreviewGallery';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusTag } from '../../components/StatusTag';
-import { loadSession, platformClient } from '../../services/platformClient';
+import { platformClient } from '../../services/platformClient';
 
 const productionEditableStatuses = new Set([
   'DRAFT',
@@ -705,10 +705,11 @@ export function ProductionInstructionPage() {
   const [selectedDeliveryNoteIndex, setSelectedDeliveryNoteIndex] = useState(0);
   const [deliveryNoteDraftsByPurpose, setDeliveryNoteDraftsByPurpose] = useState<Partial<Record<DeliveryDocumentPurpose, DeliveryNoteDraft[]>>>({});
   const [designPreviewOpen, setDesignPreviewOpen] = useState(false);
-	  const [designPreviewTitle, setDesignPreviewTitle] = useState('デザイン資料');
+  const [designPreviewTitle, setDesignPreviewTitle] = useState('デザイン資料');
 	  const [designPreviewFiles, setDesignPreviewFiles] = useState<BusinessFile[]>([]);
 	  const [outputTarget, setOutputTarget] = useState<'IN_HOUSE_FACTORY' | 'THIRD_PARTY'>('THIRD_PARTY');
 	  const [outputPreview, setOutputPreview] = useState<ProductionPackageOutput>();
+  const [showExcludedSkuRows, setShowExcludedSkuRows] = useState(false);
 	  const [loading, setLoading] = useState(true);
   const [headerForm] = Form.useForm();
 
@@ -788,12 +789,15 @@ export function ProductionInstructionPage() {
 	  }, [packageData?.packageId, outputTarget]);
 
   const readonly = !canEditProductionPackage(packageData);
-  const patternCount = packageData?.specification.patternCount ?? skuRows.length;
-  const finalProductionTotal = useMemo(() => skuRows.filter((row) => !row.excludedFromProduction).reduce((sum, row) => sum + rowTotal(row), 0), [skuRows]);
+  const activeSkuRows = useMemo(() => skuRows.filter((row) => !row.excludedFromProduction), [skuRows]);
+  const patternCount = packageData?.caseType === 'REPRINT'
+    ? activeSkuRows.length
+    : packageData?.specification.patternCount ?? skuRows.length;
+  const finalProductionTotal = useMemo(() => activeSkuRows.reduce((sum, row) => sum + rowTotal(row), 0), [activeSkuRows]);
   const firstAddress = addressRows[0] ?? packageData?.addresses[0];
   const firstPlan = packageData?.deliveryPlans[0];
   const firstPlanItem = firstPlan?.items[0];
-  const salesOwner = loadSession()?.user.displayName ?? '-';
+  const salesOwner = packageData?.salesUserName ?? '-';
   const packingDiagramFiles = files.filter((file) => file.fileType === 'packing_diagram');
   const typeDetailImages = files.filter((file) => file.fileType === 'type_detail_image');
   const deliveryAddressMaterials = files.filter((file) => file.fileType === 'delivery_address_material');
@@ -802,10 +806,10 @@ export function ProductionInstructionPage() {
     value: address.addressId,
     label: [address.addressCode, address.addressName, address.address].filter(Boolean).join(' / ')
   }));
-  const printableStickerRows = skuRows.filter((row) => !row.excludedFromProduction);
+  const printableStickerRows = activeSkuRows;
 
-	  function updateSku(index: number, patch: Partial<ProductionSkuItem>) {
-	    setSkuRows((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item));
+	  function updateSkuById(skuItemId: number, patch: Partial<ProductionSkuItem>) {
+	    setSkuRows((current) => current.map((item) => item.skuItemId === skuItemId ? { ...item, ...patch } : item));
 	  }
 
 	  function updatePrintItem(index: number, patch: Partial<ProductionPlateReleasePrintItem>) {
@@ -1694,21 +1698,40 @@ export function ProductionInstructionPage() {
     </Card>
   );
 
-  const renderPatternBreakdown = () => (
-    <Card className="qf-card" title="柄別内訳">
+  const renderPatternBreakdown = () => {
+    const isReprintCase = packageData.caseType === 'REPRINT';
+    const visibleSkuRows = isReprintCase && !showExcludedSkuRows
+      ? skuRows.filter((row) => !row.excludedFromProduction)
+      : skuRows;
+    return (
+    <Card
+      className="qf-card"
+      title="柄別内訳"
+      extra={isReprintCase ? (
+        <Space>
+          <span>対象外も表示</span>
+          <Switch size="small" checked={showExcludedSkuRows} onChange={setShowExcludedSkuRows} />
+        </Space>
+      ) : undefined}
+    >
       <Table
         rowKey="skuItemId"
         pagination={false}
         scroll={{ x: 1300 }}
-        dataSource={skuRows}
+        dataSource={visibleSkuRows}
 	        columns={[
-	          { title: 'スタイル名 / 柄名', dataIndex: 'patternName', render: (_value, record, index) => <Input disabled={readonly} value={record.patternName} onChange={(event) => updateSku(index, { patternName: event.target.value })} /> },
-	          { title: '価格タグコード', dataIndex: 'priceLabelCode', render: (_value, record, index) => <Input disabled={readonly} value={record.priceLabelCode} onChange={(event) => updateSku(index, { priceLabelCode: event.target.value })} /> },
+            ...(isReprintCase ? [{
+              title: '対象',
+              width: 90,
+              render: (_value: unknown, record: ProductionSkuItem) => record.excludedFromProduction ? <Tag>対象外</Tag> : <Tag color="green">対象</Tag>
+            }] : []),
+	          { title: 'スタイル名 / 柄名', dataIndex: 'patternName', render: (_value, record) => <Input disabled={readonly || isReprintCase || record.excludedFromProduction} value={record.patternName} onChange={(event) => updateSkuById(record.skuItemId, { patternName: event.target.value })} /> },
+	          { title: '価格タグコード', dataIndex: 'priceLabelCode', render: (_value, record) => <Input disabled={readonly || record.excludedFromProduction} value={record.priceLabelCode} onChange={(event) => updateSkuById(record.skuItemId, { priceLabelCode: event.target.value })} /> },
 	          { title: '校正ラウンド数', render: (_value, record) => (record.proofSampleAttemptCount ?? 0).toLocaleString() },
           { title: '校正生産サンプル数', render: (_value, record) => proofProducedQuantity(record).toLocaleString() },
           { title: '自社部門配布数量合計', render: (_value, record) => proofInternalQuantity(record).toLocaleString() },
           { title: '顧客送付数量', render: (_value, record) => proofCustomerQuantity(record).toLocaleString() },
-          { title: '顧客確認量産数量', dataIndex: 'massProductionQuantity', render: (_value, record, index) => <InputNumber disabled={readonly} min={0} value={record.massProductionQuantity} onChange={(value) => updateSku(index, { massProductionQuantity: asNumber(value) })} /> },
+          { title: '顧客確認量産数量', dataIndex: 'massProductionQuantity', render: (_value, record) => <InputNumber disabled={readonly || record.excludedFromProduction} min={0} value={record.massProductionQuantity} onChange={(value) => updateSkuById(record.skuItemId, { massProductionQuantity: asNumber(value) })} /> },
           { title: '累計生産数量', render: (_value, record) => rowTotal(record).toLocaleString() },
 	          {
 	            title: '校正 / 制版資料',
@@ -1723,8 +1746,8 @@ export function ProductionInstructionPage() {
 	            render: (_value, record) => (
 	              <Space direction="vertical" size={6}>
 	                <Space wrap>
-	                  <Upload showUploadList={false} disabled={readonly || record.skuItemId <= 0} beforeUpload={(file) => uploadSkuPlateReleaseFile(file, record)}>
-	                    <Button size="small" icon={<InboxOutlined />} disabled={readonly || record.skuItemId <= 0}>アップロード</Button>
+	                  <Upload showUploadList={false} disabled={readonly || record.excludedFromProduction || record.skuItemId <= 0} beforeUpload={(file) => uploadSkuPlateReleaseFile(file, record)}>
+	                    <Button size="small" icon={<InboxOutlined />} disabled={readonly || record.excludedFromProduction || record.skuItemId <= 0}>アップロード</Button>
 	                  </Upload>
 	                  <Button
 	                    size="small"
@@ -1745,6 +1768,7 @@ export function ProductionInstructionPage() {
 	        ]}
       />
       <Space style={{ marginTop: 16 }} wrap>
+        {!isReprintCase ? (
         <Button disabled={readonly} onClick={() => setSkuRows((current) => [...current, {
           skuItemId: 0 - current.length - 1,
           packageId: packageData.packageId,
@@ -1754,10 +1778,12 @@ export function ProductionInstructionPage() {
 	          excludedFromProduction: false,
 	          plateReleaseFiles: []
 	        }])}>スタイル追加</Button>
+        ) : null}
         <PermissionButton permission="createProductionInstruction" type="primary" disabled={readonly} onClick={() => void saveSkuRows()}>保存柄別内訳</PermissionButton>
       </Space>
     </Card>
-  );
+    );
+  };
 
 	  const renderTypeDetails = () => (
 	    <Card className="qf-card" title="種別明細">

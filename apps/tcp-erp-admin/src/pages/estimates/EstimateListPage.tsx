@@ -1,7 +1,7 @@
 import { ExportOutlined, MoreOutlined, PlusOutlined } from '@ant-design/icons';
-import type { CaseListFilters, DashboardData, PlatformUser } from '@tcp/api-client';
+import type { CaseListFilters, CreateReprintCaseInput, DashboardData, PlatformUser, ProductionDeliveryPackage, ProductionSkuItem } from '@tcp/api-client';
 import { CASE_QUOTE_STATUSES, type CaseQuoteStatus, type CaseSummary } from '@tcp/shared';
-import { Button, Card, DatePicker, Dropdown, Form, Select, Space, Table, message } from 'antd';
+import { Alert, Button, Card, DatePicker, Dropdown, Form, Modal, Radio, Select, Space, Table, message } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -13,6 +13,8 @@ import { loadSession, platformClient } from '../../services/platformClient';
 type EstimateFilters = CaseListFilters & {
   deliveryRange?: [string, string];
 };
+
+type ReprintType = 'FULL' | 'PARTIAL';
 
 const REPRINT_SOURCE_STATUSES = new Set([
   'PRODUCTION_COMPLETED',
@@ -45,6 +47,14 @@ export function EstimateListPage() {
   const [cases, setCases] = useState<CaseSummary[]>([]);
   const [dashboard, setDashboard] = useState<DashboardData>();
   const [users, setUsers] = useState<PlatformUser[]>([]);
+  const [salesUsersLoadFailed, setSalesUsersLoadFailed] = useState(false);
+  const [reprintSource, setReprintSource] = useState<CaseSummary>();
+  const [reprintPackage, setReprintPackage] = useState<ProductionDeliveryPackage>();
+  const [reprintType, setReprintType] = useState<ReprintType>('FULL');
+  const [selectedSkuIds, setSelectedSkuIds] = useState<number[]>([]);
+  const [selectedSalesUserId, setSelectedSalesUserId] = useState<number>();
+  const [reprintLoading, setReprintLoading] = useState(false);
+  const [reprintSubmitting, setReprintSubmitting] = useState(false);
   const quoteStatusOptions = Object.entries(CASE_QUOTE_STATUSES).map(([value, label]) => ({ value: value as CaseQuoteStatus, label }));
   const [filters, setFilters] = useState<EstimateFilters>(() => ({
     ...loadStoredFilters(),
@@ -54,6 +64,16 @@ export function EstimateListPage() {
   const [deliveryRange, setDeliveryRange] = useState<[Dayjs, Dayjs] | null>(null);
   const currentUser = loadSession()?.user;
   const canSearchSalesOwner = hasRole(currentUser, ['ADMIN', 'SALES_MANAGER']);
+  const salesOwnerOptions = useMemo(
+    () => users
+      .filter((user) => user.status === 'ACTIVE' && ['SALES', 'SALES_MANAGER'].includes(user.roleCode))
+      .map((user) => ({ value: user.userId, label: `${user.displayName} / ${user.roleName ?? user.roleCode}` })),
+    [users]
+  );
+  const reprintTargetRows = useMemo(
+    () => (reprintPackage?.skuItems ?? []).filter((item) => !item.excludedFromProduction),
+    [reprintPackage]
+  );
 
   async function loadCases(nextFilters = filters) {
     const deliveryStart = nextFilters.deliveryRange?.[0];
@@ -83,8 +103,14 @@ export function EstimateListPage() {
     }
     void platformClient
       .listPlatformUsers()
-      .then(setUsers)
-      .catch(() => setUsers([]));
+      .then((items) => {
+        setUsers(items);
+        setSalesUsersLoadFailed(false);
+      })
+      .catch(() => {
+        setUsers([]);
+        setSalesUsersLoadFailed(true);
+      });
   }, [canSearchSalesOwner]);
 
   useEffect(() => {
@@ -127,13 +153,76 @@ export function EstimateListPage() {
     }
   }
 
-  async function createReprintCase(record: CaseSummary) {
+  function activeSalesUsers(items: PlatformUser[]) {
+    return items.filter((user) => user.status === 'ACTIVE' && ['SALES', 'SALES_MANAGER'].includes(user.roleCode));
+  }
+
+  async function openReprintModal(record: CaseSummary) {
+    setReprintSource(record);
+    setReprintPackage(undefined);
+    setReprintType('FULL');
+    setSelectedSkuIds([]);
+    setSelectedSalesUserId(undefined);
+    setReprintLoading(true);
     try {
-      const created = await platformClient.createReprintCase(record.caseId);
+      const [loadedPackage, loadedUsers] = await Promise.all([
+        platformClient.getProductionDeliveryPackage(record.caseId),
+        canSearchSalesOwner ? platformClient.listPlatformUsers() : Promise.resolve(users)
+      ]);
+      if (canSearchSalesOwner) {
+        setUsers(loadedUsers);
+        setSalesUsersLoadFailed(false);
+        const candidates = activeSalesUsers(loadedUsers);
+        if (candidates.length === 0) {
+          throw new Error('選択可能な営業担当がありません。');
+        }
+        setSelectedSalesUserId(
+          record.salesUserId && candidates.some((user) => user.userId === record.salesUserId)
+            ? record.salesUserId
+            : undefined
+        );
+      } else {
+        setSelectedSalesUserId(currentUser?.userId);
+      }
+      const targetRows = loadedPackage.skuItems.filter((item) => !item.excludedFromProduction);
+      setReprintPackage(loadedPackage);
+      setSelectedSkuIds(targetRows.map((item) => item.skuItemId));
+    } catch (caught) {
+      setReprintSource(undefined);
+      message.error(caught instanceof Error ? caught.message : '再版作成情報の取得に失敗しました');
+    } finally {
+      setReprintLoading(false);
+    }
+  }
+
+  async function createReprintCase() {
+    if (!reprintSource) {
+      return;
+    }
+    if (!selectedSalesUserId) {
+      message.error('営業担当を選択してください');
+      return;
+    }
+    if (reprintType === 'PARTIAL' && selectedSkuIds.length === 0) {
+      message.error('部分再版では対象柄を1件以上選択してください');
+      return;
+    }
+    const input: CreateReprintCaseInput = {
+      reprintType,
+      selectedSkuItemIds: reprintType === 'PARTIAL' ? selectedSkuIds : reprintTargetRows.map((item) => item.skuItemId),
+      salesUserId: selectedSalesUserId
+    };
+    setReprintSubmitting(true);
+    try {
+      const created = await platformClient.createReprintCase(reprintSource.caseId, input);
       message.success('再版案件を作成しました');
+      setReprintSource(undefined);
+      setReprintPackage(undefined);
       navigate(`/production/${encodeURIComponent(created.caseNo)}/instruction`);
     } catch (caught) {
       message.error(caught instanceof Error ? caught.message : '再版案件の作成に失敗しました');
+    } finally {
+      setReprintSubmitting(false);
     }
   }
 
@@ -166,7 +255,7 @@ export function EstimateListPage() {
             ],
             onClick: ({ key }) => {
               if (key === 'copy') void copyCase(record);
-              if (key === 'reprint') void createReprintCase(record);
+              if (key === 'reprint') void openReprintModal(record);
               if (key === 'edit') navigate(`/estimates/${encodeURIComponent(record.caseNo)}/edit`);
               if (key === 'open') navigate(`/estimates/${encodeURIComponent(record.caseNo)}/calculation`);
             }
@@ -248,9 +337,7 @@ export function EstimateListPage() {
                 optionFilterProp="label"
                 style={{ width: 170 }}
                 value={filters.salesUserId}
-                options={users
-                  .filter((user) => ['SALES', 'SALES_MANAGER', 'ADMIN'].includes(user.roleCode))
-                  .map((user) => ({ value: user.userId, label: `${user.displayName} / ${user.roleName ?? user.roleCode}` }))}
+                options={salesOwnerOptions}
                 onChange={(value?: number) => updateFilter('salesUserId', value)}
               />
             </Form.Item>
@@ -277,6 +364,89 @@ export function EstimateListPage() {
           {(dashboard?.activities ?? []).map((item) => <p key={`${item.occurredAt}-${item.action}`}><strong>{item.occurredAt}</strong> {item.action}</p>)}
         </Card>
       </div>
+      <Modal
+        title="再版作成"
+        open={Boolean(reprintSource)}
+        onCancel={() => {
+          if (!reprintSubmitting) {
+            setReprintSource(undefined);
+            setReprintPackage(undefined);
+          }
+        }}
+        onOk={() => void createReprintCase()}
+        confirmLoading={reprintSubmitting}
+        okButtonProps={{
+          disabled: reprintLoading || salesUsersLoadFailed || !selectedSalesUserId || (reprintType === 'PARTIAL' && selectedSkuIds.length === 0)
+        }}
+        okText="再版案件を作成"
+        cancelText="キャンセル"
+        width={780}
+      >
+        {reprintLoading ? (
+          <Alert type="info" showIcon message="再版元の生産資料を読み込んでいます" />
+        ) : (
+          <Space direction="vertical" size={16} style={{ width: '100%' }}>
+            <Alert
+              type="info"
+              showIcon
+              message={`${reprintSource?.caseNo ?? ''} の確認済み資料をコピーして再版案件を作成します。`}
+              description="図案本体の変更や新規柄追加は再版では扱いません。必要な場合は校正ルートで別途管理します。"
+            />
+            <Form layout="vertical">
+              <Form.Item label="再版区分" required>
+                <Radio.Group
+                  value={reprintType}
+                  onChange={(event) => {
+                    const next = event.target.value as ReprintType;
+                    setReprintType(next);
+                    if (next === 'FULL') {
+                      setSelectedSkuIds(reprintTargetRows.map((item) => item.skuItemId));
+                    }
+                  }}
+                  options={[
+                    { value: 'FULL', label: '完全再版' },
+                    { value: 'PARTIAL', label: '部分再版' }
+                  ]}
+                />
+              </Form.Item>
+              {canSearchSalesOwner ? (
+                <Form.Item label="営業担当" required>
+                  <Select
+                    showSearch
+                    optionFilterProp="label"
+                    placeholder="営業担当を選択"
+                    value={selectedSalesUserId}
+                    options={salesOwnerOptions}
+                    onChange={(value?: number) => setSelectedSalesUserId(value)}
+                  />
+                </Form.Item>
+              ) : (
+                <Alert type="success" showIcon message={`営業担当: ${currentUser?.displayName ?? '-'}`} />
+              )}
+            </Form>
+            {reprintType === 'FULL' ? (
+              <Alert type="success" showIcon message={`前回生産対象 ${reprintTargetRows.length.toLocaleString()} 件をすべて再版対象にします。`} />
+            ) : (
+              <Table<ProductionSkuItem>
+                size="small"
+                rowKey="skuItemId"
+                pagination={false}
+                dataSource={reprintTargetRows}
+                rowSelection={{
+                  selectedRowKeys: selectedSkuIds,
+                  onChange: (keys) => setSelectedSkuIds(keys.map((key) => Number(key)))
+                }}
+                columns={[
+                  { title: 'スタイル名 / 柄名', dataIndex: 'patternName', render: (value: string | undefined, record: ProductionSkuItem) => value || record.productName || '-' },
+                  { title: '商品名', dataIndex: 'productName', render: (value?: string) => value || '-' },
+                  { title: '前回数量', dataIndex: 'massProductionQuantity', render: (value?: number) => value?.toLocaleString() ?? '-' }
+                ]}
+                locale={{ emptyText: '再版対象にできる柄がありません' }}
+              />
+            )}
+          </Space>
+        )}
+      </Modal>
     </div>
   );
 }

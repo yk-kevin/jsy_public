@@ -39,9 +39,10 @@ const defaultShipmentRecipients: ShipmentRecipientDefaults = {
   CUSTOMER: ''
 };
 const SAMPLE_NOT_REQUIRED = 'SAMPLE_NOT_REQUIRED';
+const CARRIED_OVER_LOCKED = 'CARRIED_OVER_LOCKED';
 
 function sampleRequiresProduction(item: ProofSampleItem) {
-  return item.status !== SAMPLE_NOT_REQUIRED;
+  return item.status !== SAMPLE_NOT_REQUIRED && item.status !== CARRIED_OVER_LOCKED;
 }
 
 function customerSampleFiles(item?: ProofSampleItem) {
@@ -308,7 +309,14 @@ export function ProofFactoryPage() {
           <Descriptions.Item label="案件番号">{main?.caseNo ?? '-'}</Descriptions.Item>
           <Descriptions.Item label="顧客">{main?.customerName ?? '-'}</Descriptions.Item>
           <Descriptions.Item label="商品">{main?.productName ?? '-'}</Descriptions.Item>
+          <Descriptions.Item label="商品タイプ">{main?.productCategory ?? '-'}</Descriptions.Item>
+          <Descriptions.Item label="依頼書分類">{requestForm?.productCategory ?? '汎用'}</Descriptions.Item>
           <Descriptions.Item label="校正回数">第{main?.roundNo ?? '-'}回校正</Descriptions.Item>
+          <Descriptions.Item label="制版資料確認">
+            {handoff?.prepressMaterialChecked
+              ? `確認済み${handoff.prepressMaterialCheckedByName ? ` / ${handoff.prepressMaterialCheckedByName}` : ''}`
+              : '未確認'}
+          </Descriptions.Item>
           <Descriptions.Item label="工場共有"><StatusTag status={handoff?.factoryShareStatus ?? '未共有'} /></Descriptions.Item>
           <Descriptions.Item label="ステータス"><StatusTag status={main?.status ?? '未着手'} /></Descriptions.Item>
         </Descriptions>
@@ -471,8 +479,8 @@ export function ProofFactoryPage() {
                 key={item.sampleItemId}
                 type="info"
                 showIcon
-                title={`${item.itemName} はサンプル提出不要`}
-                description={item.customerRequirement || '校正依頼書の変更点を確認してください。'}
+                title={item.status === CARRIED_OVER_LOCKED ? `${item.itemName} は前回パタン（ロック済み）` : `${item.itemName} はサンプル提出不要`}
+                description={item.status === CARRIED_OVER_LOCKED ? '参照用のため、今回の工場生産・発送対象には含めません。' : (item.customerRequirement || '校正依頼書の変更点を確認してください。')}
               />
             ))}
             <Button htmlType="submit" type="primary" disabled={!canEditFactory}>登録発送</Button>
@@ -573,11 +581,17 @@ function ProofReadOnlyField({ label, value }: { label: string; value?: string | 
 }
 
 function StyleMaterialCard({ item }: { item: ProofSampleItem }) {
+  const statusLabel =
+    item.status === CARRIED_OVER_LOCKED
+      ? '前回パタン（ロック済み）'
+      : item.status === SAMPLE_NOT_REQUIRED
+        ? 'サンプル提出不要'
+        : `予定数量: ${item.plannedQuantity ?? '-'}`;
   return (
     <div className="proof-sample-demand-card">
       <div className="proof-sample-demand-fields">
         <strong>{item.itemName}</strong>
-        <span>{item.status === SAMPLE_NOT_REQUIRED ? 'サンプル提出不要' : `予定数量: ${item.plannedQuantity ?? '-'}`}</span>
+        <span>{statusLabel}</span>
         {item.customerRequirement ? <p>{item.customerRequirement}</p> : null}
       </div>
       <div className="proof-sample-demand-assets">

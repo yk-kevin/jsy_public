@@ -1,6 +1,6 @@
 import { SaveOutlined } from '@ant-design/icons';
 import type { ProofDetail, ProofSampleItem, ReproofResult } from '@tcp/api-client';
-import { Alert, Button, Card, Checkbox, Form, Input, InputNumber, Radio, Select, Space, Statistic, Table, message } from 'antd';
+import { Alert, Button, Card, Form, Input, InputNumber, Radio, Select, Space, Statistic, Table, message } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader';
@@ -17,6 +17,7 @@ const movementLabels: Record<string, string> = {
 };
 const distributionMovementTypes = new Set(['INTERNAL_DISTRIBUTION', 'CUSTOMER_SEND']);
 const SAMPLE_NOT_REQUIRED = 'SAMPLE_NOT_REQUIRED';
+const CARRIED_OVER_LOCKED = 'CARRIED_OVER_LOCKED';
 
 function shipmentQuantity(proof: ProofDetail | undefined, sampleItemId: number, destinationType: string) {
   return (proof?.sampleShipments ?? [])
@@ -103,7 +104,11 @@ function normalizeFeedbackItems(items: FeedbackInputItem[]) {
 }
 
 function sampleRequiresProduction(item: ProofSampleItem) {
-  return item.status !== SAMPLE_NOT_REQUIRED;
+  return item.status !== SAMPLE_NOT_REQUIRED && item.status !== CARRIED_OVER_LOCKED;
+}
+
+function canReceiveCurrentFeedback(item: ProofSampleItem) {
+  return item.status !== CARRIED_OVER_LOCKED;
 }
 
 function requiresReproof(decision?: string) {
@@ -113,7 +118,8 @@ function requiresReproof(decision?: string) {
 function reproofReasons(items: FeedbackInputItem[]) {
   return items
     .filter((item) => requiresReproof(item.decision))
-    .flatMap((item) => Array.isArray(item.reason) ? item.reason : item.reason ? [item.reason] : [])
+    .map((item) => Array.isArray(item.reason) ? item.reason.join(',') : item.reason)
+    .map((value) => value?.trim() ?? '')
     .filter(Boolean);
 }
 
@@ -144,10 +150,10 @@ export function ProofReceivingPage() {
       operatorName: distributionForm.getFieldValue('operatorName') ?? currentUser()?.displayName
     });
     feedbackForm.setFieldsValue({
-      items: (loaded.sampleItems ?? []).map((item) => ({
+      items: (loaded.sampleItems ?? []).filter(canReceiveCurrentFeedback).map((item) => ({
         sampleItemId: item.sampleItemId,
         decision: item.feedback?.decision ?? 'OK',
-        reason: item.feedback?.reason ? item.feedback.reason.split(',').filter(Boolean) : undefined,
+        reason: item.feedback?.reason,
         comment: item.feedback?.comment
       }))
     });
@@ -175,6 +181,8 @@ export function ProofReceivingPage() {
     })),
     [proof]
   );
+  const feedbackRows = useMemo(() => (proof?.sampleItems ?? []).filter(canReceiveCurrentFeedback), [proof]);
+  const lockedCarryoverRows = useMemo(() => (proof?.sampleItems ?? []).filter((item) => item.status === CARRIED_OVER_LOCKED), [proof]);
   const totalFactoryToSales = productionRows.reduce((sum, item) => sum + item.factoryToSales, 0);
   const totalFactoryToCustomer = productionRows.reduce((sum, item) => sum + item.factoryToCustomer, 0);
   const totalSalesReceived = productionRows.reduce((sum, item) => sum + item.salesReceived, 0);
@@ -277,6 +285,10 @@ export function ProofReceivingPage() {
   async function registerFeedbackResult() {
     const values = await feedbackForm.validateFields();
     const feedbackItems = (values.items ?? []).filter(hasSampleItem);
+    if (!feedbackItems.length) {
+      message.warning('今回判定するパタンがありません');
+      return;
+    }
     if (feedbackItems.some((item: { decision?: string }) => requiresReproof(item.decision))) {
       await createNextRoundFromReproofPatterns();
       return;
@@ -448,12 +460,25 @@ export function ProofReceivingPage() {
 
       <Card className="qf-card" title="顧客フィードバック">
         <Alert type="info" showIcon title="顧客の受領確認はシステムでは行いません。営業がオフラインで取得したフィードバックをパタンごとに OK / NG / 部分OK として登録します。" />
+        {lockedCarryoverRows.length ? (
+          <div className="proof-card-stack" style={{ marginTop: 16 }}>
+            {lockedCarryoverRows.map((item) => (
+              <Alert
+                key={item.sampleItemId}
+                type="info"
+                showIcon
+                title={`${item.itemName} は前回パタン（ロック済み）`}
+                description="参照用のため、今回の顧客フィードバック判定には含めません。"
+              />
+            ))}
+          </div>
+        ) : null}
         <Form form={feedbackForm} layout="vertical" style={{ marginTop: 16 }} disabled={!canEditSales}>
           <Form.List name="items">
             {(fields) => (
               <Space direction="vertical" style={{ width: '100%' }}>
                 {fields.map((field) => {
-                  const item = proof?.sampleItems?.[field.name];
+                  const item = feedbackRows[field.name];
                   return (
                     <div className="proof-feedback-row" key={field.key}>
                       <Form.Item name={[field.name, 'sampleItemId']} hidden><Input /></Form.Item>
@@ -463,24 +488,24 @@ export function ProofReceivingPage() {
                         <Radio.Group options={[{ value: 'OK', label: 'OK' }, { value: 'PARTIAL_OK', label: '部分OK' }, { value: 'NG', label: 'NG' }]} />
                       </Form.Item>
                       <Form.Item
-                        label="NG理由 / 部分OK観点"
+                        label="通過図案 / 未通過理由 / 変更点"
                         name={[field.name, 'reason']}
                         rules={[
                           {
                             validator: (_, value) => {
                               const decision = feedbackForm.getFieldValue(['items', field.name, 'decision']);
-                              if (requiresReproof(decision) && (!value || value.length === 0)) {
-                                return Promise.reject(new Error('NG理由または部分OK観点を選択してください'));
+                              if (requiresReproof(decision) && (!value || !String(value).trim())) {
+                                return Promise.reject(new Error('通過図案 / 未通過理由 / 変更点を入力してください'));
                               }
                               return Promise.resolve();
                             }
                           }
                         ]}
                       >
-                        <Checkbox.Group options={['色', '材質', '印刷', '加工', 'サイズ', 'その他']} />
+                        <Input.TextArea rows={3} placeholder="例: パタンAはOK。パタンBは青味が強いため、彩度を下げた画像で再校正。" />
                       </Form.Item>
-                      <Form.Item label="部分OK範囲 / 変更点・NG詳細" name={[field.name, 'comment']}>
-                        <Input />
+                      <Form.Item label="補足" name={[field.name, 'comment']}>
+                        <Input.TextArea rows={2} placeholder="営業メモ、客户からの追加文言など" />
                       </Form.Item>
                     </div>
                   );

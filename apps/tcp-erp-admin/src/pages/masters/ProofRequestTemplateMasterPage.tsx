@@ -1,5 +1,5 @@
 import { ArrowLeftOutlined, PlusOutlined, SaveOutlined } from '@ant-design/icons';
-import type { ProofRequestTemplateField, ProofRequestTemplateSummary } from '@tcp/api-client';
+import type { PlatformProductType, ProofRequestTemplateField, ProofRequestTemplateSummary } from '@tcp/api-client';
 import { Alert, Button, Card, Empty, Form, Input, InputNumber, Select, Space, Switch, Table, Tag, Typography, message } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -131,6 +131,8 @@ export function ProofRequestTemplateMasterPage() {
         dataSource={rows}
         columns={[
           { title: 'テンプレート名', dataIndex: 'templateName' },
+          { title: '商品タイプ', dataIndex: 'productCategory', render: (value?: string) => value || '汎用' },
+          { title: '商品タイプ既定', dataIndex: 'defaultForCategory', render: (value: boolean) => <Tag color={value ? 'gold' : 'default'}>{value ? 'DEFAULT' : '-'}</Tag> },
           { title: '公開範囲', dataIndex: 'visibility', render: (value: string) => <Tag color={value === 'PUBLIC' ? 'blue' : 'default'}>{value}</Tag> },
           { title: '状態', dataIndex: 'status', render: (value: string) => <Tag color={value === 'ACTIVE' ? 'green' : 'default'}>{value}</Tag> },
           { title: '更新日時', dataIndex: 'updatedAt' },
@@ -152,6 +154,7 @@ export function ProofRequestTemplateDetailPage() {
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [productTypes, setProductTypes] = useState<PlatformProductType[]>([]);
   const isNew = templateId === 'new';
   const numericTemplateId = templateId && !isNew ? Number(templateId) : undefined;
   const { options: fieldTypeOptions } = useDropdownOptions('proof.template_field_type');
@@ -161,14 +164,21 @@ export function ProofRequestTemplateDetailPage() {
     () => (fieldTypeOptions ?? []).length ? fieldTypeOptions : fallbackFieldTypeOptions,
     [fieldTypeOptions]
   );
+  const productTypeOptions = useMemo(
+    () => productTypes.map((item) => ({ value: item.productTypeName, label: item.productTypeName })),
+    [productTypes]
+  );
 
   useEffect(() => {
     async function load() {
+      setProductTypes(await platformClient.listProductTypes());
       if (isNew) {
         form.setFieldsValue({
           templateName: '新しい校正依頼書テンプレート',
           visibility: 'PRIVATE',
           status: 'ACTIVE',
+          productCategory: undefined,
+          defaultForCategory: false,
           fields: defaultFields
         });
         return;
@@ -183,6 +193,8 @@ export function ProofRequestTemplateDetailPage() {
           templateName: detail.template.templateName,
           visibility: detail.template.visibility,
           status: detail.template.status,
+          productCategory: detail.template.productCategory,
+          defaultForCategory: Boolean(detail.template.defaultForCategory),
           fields: detail.fields
         });
       } finally {
@@ -193,7 +205,7 @@ export function ProofRequestTemplateDetailPage() {
     void load().catch((caught) => message.error(caught instanceof Error ? caught.message : '校正依頼テンプレート取得に失敗しました'));
   }, [form, isNew, numericTemplateId]);
 
-  async function save(values: { templateName: string; visibility: string; status: string; fields: ProofRequestTemplateField[] }) {
+  async function save(values: { templateName: string; visibility: string; status: string; productCategory?: string; defaultForCategory?: boolean; fields: ProofRequestTemplateField[] }) {
     setSaving(true);
     try {
       const saved = await platformClient.saveProofRequestTemplate({
@@ -201,6 +213,8 @@ export function ProofRequestTemplateDetailPage() {
         templateName: values.templateName,
         visibility: values.visibility,
         status: values.status,
+        productCategory: values.productCategory,
+        defaultForCategory: Boolean(values.productCategory && values.defaultForCategory),
         fields: (values.fields ?? []).map((field, index) => ({
           ...field,
           defaultValue: field.defaultValue === undefined || field.defaultValue === null ? undefined : String(field.defaultValue),
@@ -245,6 +259,12 @@ export function ProofRequestTemplateDetailPage() {
             </Form.Item>
             <Form.Item label="状態" name="status" rules={[{ required: true }]}>
               <Select options={statusOptions} />
+            </Form.Item>
+            <Form.Item label="商品タイプ" name="productCategory">
+              <Select allowClear options={productTypeOptions} placeholder="未指定の場合は汎用テンプレート" />
+            </Form.Item>
+            <Form.Item label="商品タイプ既定" name="defaultForCategory" valuePropName="checked">
+              <Switch />
             </Form.Item>
           </div>
         </Card>

@@ -2,12 +2,15 @@ UPDATE platform_part_material_processors x
 SET status = 'INACTIVE',
     is_default = FALSE,
     remark = '重複加工方を標準加工方へ統合'
-WHERE x.status = 'ACTIVE'
-  AND EXISTS (
-    SELECT 1
-    FROM platform_factories f
-    WHERE f.factory_id = x.processor_id
-      AND f.status = 'ACTIVE'
+WHERE x.option_processor_id IN (
+  SELECT option_processor_id
+  FROM (
+    SELECT x.option_processor_id
+    FROM platform_part_material_processors x
+    JOIN platform_factories f
+      ON f.factory_id = x.processor_id
+     AND f.status = 'ACTIVE'
+    WHERE x.status = 'ACTIVE'
       AND x.processor_id <> (
         SELECT MIN(f2.factory_id)
         FROM platform_factories f2
@@ -26,17 +29,21 @@ WHERE x.status = 'ACTIVE'
           )
           AND canonical.status = 'ACTIVE'
       )
-  );
+  ) candidates
+);
 
 UPDATE platform_supplier_prices p
 SET status = 'INACTIVE',
     remark = '重複加工方の単価を標準加工方へ統合'
-WHERE p.status = 'ACTIVE'
-  AND EXISTS (
-    SELECT 1
-    FROM platform_factories f
-    WHERE f.factory_id = p.supplier_id
-      AND f.status = 'ACTIVE'
+WHERE p.supplier_price_id IN (
+  SELECT supplier_price_id
+  FROM (
+    SELECT p.supplier_price_id
+    FROM platform_supplier_prices p
+    JOIN platform_factories f
+      ON f.factory_id = p.supplier_id
+     AND f.status = 'ACTIVE'
+    WHERE p.status = 'ACTIVE'
       AND p.supplier_id <> (
         SELECT MIN(f2.factory_id)
         FROM platform_factories f2
@@ -63,29 +70,37 @@ WHERE p.status = 'ACTIVE'
           AND canonical.currency = p.currency
           AND canonical.unit_price = p.unit_price
       )
-  );
+  ) candidates
+);
 
 UPDATE platform_factories f
 SET status = 'INACTIVE',
     updated_at = CURRENT_TIMESTAMP
-WHERE f.status = 'ACTIVE'
-  AND f.factory_id <> (
-    SELECT MIN(f2.factory_id)
-    FROM platform_factories f2
-    WHERE f2.factory_name = f.factory_name
-  )
-  AND NOT EXISTS (
-    SELECT 1
-    FROM platform_part_material_processors x
-    WHERE x.processor_id = f.factory_id
-      AND x.status = 'ACTIVE'
-  )
-  AND NOT EXISTS (
-    SELECT 1
-    FROM platform_supplier_prices p
-    WHERE p.supplier_id = f.factory_id
-      AND p.status = 'ACTIVE'
-  );
+WHERE f.factory_id IN (
+  SELECT factory_id
+  FROM (
+    SELECT f.factory_id
+    FROM platform_factories f
+    WHERE f.status = 'ACTIVE'
+      AND f.factory_id <> (
+        SELECT MIN(f2.factory_id)
+        FROM platform_factories f2
+        WHERE f2.factory_name = f.factory_name
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM platform_part_material_processors x
+        WHERE x.processor_id = f.factory_id
+          AND x.status = 'ACTIVE'
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM platform_supplier_prices p
+        WHERE p.supplier_id = f.factory_id
+          AND p.status = 'ACTIVE'
+      )
+  ) candidates
+);
 
 INSERT INTO platform_part_material_processors
   (option_id, processor_id, is_default, sort_order, status, remark)

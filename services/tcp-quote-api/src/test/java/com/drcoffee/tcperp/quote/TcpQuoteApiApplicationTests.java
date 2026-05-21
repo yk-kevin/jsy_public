@@ -732,6 +732,22 @@ class TcpQuoteApiApplicationTests {
                 .andReturn());
     mockMvc
         .perform(
+            post("/api/quote/v1/grid-workbooks/{workbookId}/save-as-template", secondWorkbookId)
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content("{\"templateName\":\"Admin draft template\",\"productType\":\"Acrylic\"}"))
+        .andExpect(status().isConflict());
+    mockMvc
+        .perform(
+            patch(
+                    "/api/quote/v1/cost-grid-templates/{templateVersionId}",
+                    copiedDraft.get("template").get("templateVersionId").asLong())
+                .header("Authorization", otherSalesToken)
+                .contentType("application/json")
+                .content("{\"templateName\":\"Admin draft template\"}"))
+        .andExpect(status().isConflict());
+    mockMvc
+        .perform(
             post("/api/quote/v1/cost-grid-templates/{templateVersionId}/publish", adminDraft.get("templateVersionId").asLong())
                 .header("Authorization", bearerToken()))
         .andExpect(status().isOk())

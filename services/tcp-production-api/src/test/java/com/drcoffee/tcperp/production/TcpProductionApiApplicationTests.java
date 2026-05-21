@@ -1,6 +1,7 @@
 package com.drcoffee.tcperp.production;
 
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
@@ -240,6 +241,8 @@ class TcpProductionApiApplicationTests {
     jdbcTemplate.update("delete from quote_cost_grid_workbooks where case_id >= 990000");
     jdbcTemplate.update("delete from quote_versions where case_id >= 990000");
     jdbcTemplate.update("delete from core_cases where case_id >= 990000");
+    seedPlatformUsers();
+    seedProofRequestTemplates();
   }
 
   private void createTestSchema() {
@@ -308,7 +311,9 @@ class TcpProductionApiApplicationTests {
         create table if not exists platform_users (
           user_id bigint primary key,
           login_id varchar(120),
-          display_name varchar(120)
+          display_name varchar(120),
+          role_code varchar(80),
+          status varchar(40)
         )
         """);
     jdbcTemplate.execute(
@@ -618,6 +623,9 @@ class TcpProductionApiApplicationTests {
           production_factory_id bigint,
           factories_same_flag boolean default true,
           factory_selection_note varchar(1000),
+          prepress_material_checked_flag boolean default false,
+          prepress_material_checked_at timestamp,
+          prepress_material_checked_by bigint,
           updated_at timestamp default current_timestamp
         )
         """);
@@ -693,6 +701,36 @@ class TcpProductionApiApplicationTests {
           uploaded_by bigint,
           remark varchar(1000),
           uploaded_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_proof_request_templates (
+          template_id bigint auto_increment primary key,
+          template_name varchar(160),
+          owner_user_id bigint,
+          visibility varchar(40),
+          status varchar(40),
+          product_category varchar(120),
+          default_for_category boolean default false,
+          created_at timestamp default current_timestamp,
+          updated_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists production_proof_request_template_fields (
+          field_id bigint auto_increment primary key,
+          template_id bigint,
+          field_key varchar(120),
+          field_label varchar(160),
+          value_type varchar(40),
+          dropdown_category_key varchar(120),
+          required_flag boolean default false,
+          default_value varchar(1000),
+          placeholder_text varchar(300),
+          sort_order int,
+          unique(template_id, field_key)
         )
         """);
     jdbcTemplate.execute(
@@ -800,8 +838,8 @@ class TcpProductionApiApplicationTests {
           sample_item_id bigint,
           case_id bigint,
           decision varchar(40),
-          reason varchar(500),
-          comment varchar(1000),
+          reason varchar(2000),
+          comment varchar(2000),
           registered_by bigint,
           registered_at timestamp default current_timestamp
         )
@@ -1155,6 +1193,63 @@ class TcpProductionApiApplicationTests {
         """);
   }
 
+  private void seedPlatformUsers() {
+    jdbcTemplate.update("delete from platform_users where user_id in (1, 2, 3, 4)");
+    jdbcTemplate.update(
+        """
+        insert into platform_users (user_id, login_id, display_name, role_code, status)
+        values
+          (1, 'test-admin', 'Test Admin', 'ADMIN', 'ACTIVE'),
+          (2, 'test-sales', 'Test Sales', 'SALES', 'ACTIVE'),
+          (3, 'test-manager', 'Test Manager', 'SALES_MANAGER', 'ACTIVE'),
+          (4, 'test-prepress', 'Test Prepress', 'PREPRESS', 'ACTIVE')
+        """);
+  }
+
+  private void seedProofRequestTemplates() {
+    jdbcTemplate.update("delete from production_proof_request_values");
+    jdbcTemplate.update("delete from production_proof_request_template_fields");
+    jdbcTemplate.update("delete from production_proof_request_templates");
+    jdbcTemplate.update(
+        """
+        insert into production_proof_request_templates
+          (template_id, template_name, owner_user_id, visibility, status, product_category, default_for_category)
+        values
+          (1, 'アクリル 校正依頼書（印西作業分）', null, 'PUBLIC', 'ACTIVE', 'アクリル', true),
+          (2, 'バッジ 校正依頼書', null, 'PUBLIC', 'ACTIVE', 'バッジ', true),
+          (3, '汎用 校正依頼書', null, 'PUBLIC', 'ACTIVE', null, false)
+        """);
+    insertTemplateField(1, "customerArtworkReceivedAt", "入稿メール受領日", "date", true, 10);
+    insertTemplateField(1, "customerArtworkSourceUrl", "顧客原稿リンク", "input", true, 20);
+    insertTemplateField(1, "customerArtworkFileList", "受領ファイル一覧", "textarea", true, 30);
+    insertTemplateField(1, "plannedDeliveryDate", "予定納期", "date", false, 40);
+    insertTemplateField(1, "acrylicPlateType", "アクリル板種類", "input", false, 100);
+    insertTemplateField(2, "customerArtworkReceivedAt", "入稿メール受領日", "date", true, 10);
+    insertTemplateField(2, "customerArtworkSourceUrl", "顧客原稿リンク", "input", true, 20);
+    insertTemplateField(2, "customerArtworkFileList", "受領ファイル一覧", "textarea", true, 30);
+    insertTemplateField(2, "badgeSpec", "バッジ仕様", "textarea", false, 100);
+    insertTemplateField(3, "customerArtworkReceivedAt", "入稿メール受領日", "date", true, 10);
+    insertTemplateField(3, "customerArtworkSourceUrl", "顧客原稿リンク", "input", true, 20);
+    insertTemplateField(3, "customerArtworkFileList", "受領ファイル一覧", "textarea", true, 30);
+    insertTemplateField(3, "productProofSpec", "商品別校正仕様", "textarea", false, 100);
+  }
+
+  private void insertTemplateField(
+      long templateId, String fieldKey, String fieldLabel, String valueType, boolean required, int sortOrder) {
+    jdbcTemplate.update(
+        """
+        insert into production_proof_request_template_fields
+          (template_id, field_key, field_label, value_type, required_flag, sort_order)
+        values (?, ?, ?, ?, ?, ?)
+        """,
+        templateId,
+        fieldKey,
+        fieldLabel,
+        valueType,
+        required,
+        sortOrder);
+  }
+
   @Test
   void healthAndOpenApiAreAvailable() throws Exception {
     mockMvc.perform(get("/actuator/health")).andExpect(status().isOk());
@@ -1275,10 +1370,20 @@ class TcpProductionApiApplicationTests {
         mockMvc
             .perform(
                 post("/api/production/v1/production-delivery-packages/reprints/from-case/{caseId}", seed.caseId())
-                    .header("Authorization", bearerToken()))
+                    .header("Authorization", bearerToken())
+                    .contentType("application/json")
+                    .content(
+                        """
+                        {
+                          "reprintType": "FULL",
+                          "salesUserId": 2
+                        }
+                        """))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.caseNo", is("QF-TEST-" + seed.caseId() + "-R1")))
             .andExpect(jsonPath("$.caseType", is("REPRINT")))
+            .andExpect(jsonPath("$.salesUserId", is(2)))
+            .andExpect(jsonPath("$.salesUserName", is("Test Sales")))
             .andExpect(jsonPath("$.sourceCaseId", is((int) seed.caseId())))
             .andExpect(jsonPath("$.sourceCaseNo", is("QF-TEST-" + seed.caseId())))
             .andExpect(jsonPath("$.reprintNo", is(1)))
@@ -1290,7 +1395,15 @@ class TcpProductionApiApplicationTests {
     mockMvc
         .perform(
             post("/api/production/v1/production-delivery-packages/reprints/from-case/{caseId}", seed.caseId())
-                .header("Authorization", bearerToken()))
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "reprintType": "FULL",
+                      "salesUserId": 2
+                    }
+                    """))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.caseNo", is("QF-TEST-" + seed.caseId() + "-R2")))
         .andExpect(jsonPath("$.reprintNo", is(2)));
@@ -1301,6 +1414,10 @@ class TcpProductionApiApplicationTests {
                 String.class,
                 firstPackageId))
         .isEqualTo("REPRINT");
+    org.assertj.core.api.Assertions.assertThat(
+            jdbcTemplate.queryForObject(
+                "select sales_user_id from core_cases where case_id = ?", Long.class, firstCaseId))
+        .isEqualTo(2L);
     org.assertj.core.api.Assertions.assertThat(
             jdbcTemplate.queryForObject(
                 "select count(*) from production_sku_items where package_id = ?", Long.class, firstPackageId))
@@ -1327,6 +1444,12 @@ class TcpProductionApiApplicationTests {
                 Long.class,
                 firstCaseId))
         .isEqualTo(1L);
+    org.assertj.core.api.Assertions.assertThat(
+            jdbcTemplate.queryForObject(
+                "select actor_user_id from core_case_status_history where case_id = ?",
+                Long.class,
+                firstCaseId))
+        .isEqualTo(1L);
   }
 
   @Test
@@ -1336,6 +1459,120 @@ class TcpProductionApiApplicationTests {
         .perform(
             post("/api/production/v1/production-delivery-packages/reprints/from-case/{caseId}", seed.caseId())
                 .header("Authorization", bearerToken()))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void createsPartialReprintWithOnlySelectedSkuInProductionOutputs() throws Exception {
+    ReprintSourcePackageSeed source = seedReprintSourcePackage();
+    var response =
+        mockMvc
+            .perform(
+                post("/api/production/v1/production-delivery-packages/reprints/from-case/{caseId}", source.caseId())
+                    .header("Authorization", bearerToken())
+                    .contentType("application/json")
+                    .content(
+                        """
+                        {
+                          "reprintType": "PARTIAL",
+                          "selectedSkuItemIds": [%d],
+                          "salesUserId": 3
+                        }
+                        """
+                            .formatted(source.skuAId())))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.salesUserId", is(3)))
+            .andReturn();
+    JsonNode body = objectMapper.readTree(response.getResponse().getContentAsString());
+    long packageId = body.get("packageId").asLong();
+
+    org.assertj.core.api.Assertions.assertThat(
+            jdbcTemplate.queryForObject(
+                "select count(*) from production_sku_items where package_id = ?",
+                Long.class,
+                packageId))
+        .isEqualTo(2L);
+    org.assertj.core.api.Assertions.assertThat(
+            jdbcTemplate.queryForObject(
+                "select pattern_name from production_sku_items where package_id = ? and excluded_from_production = false",
+                String.class,
+                packageId))
+        .isEqualTo("柄A");
+    org.assertj.core.api.Assertions.assertThat(
+            jdbcTemplate.queryForObject(
+                "select excluded_reason from production_sku_items where package_id = ? and pattern_name = '柄B'",
+                String.class,
+                packageId))
+        .isEqualTo("部分再版対象外");
+    org.assertj.core.api.Assertions.assertThat(
+            jdbcTemplate.queryForObject(
+                "select count(*) from production_delivery_plan_items i join production_delivery_plans p on p.production_delivery_plan_id = i.delivery_plan_id where p.package_id = ?",
+                Long.class,
+                packageId))
+        .isEqualTo(1L);
+
+    mockMvc
+        .perform(
+            get("/api/production/v1/production-delivery-packages/{packageId}/outputs", packageId)
+                .header("Authorization", bearerToken()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()", is(1)))
+        .andExpect(jsonPath("$.items[0].patternName", is("柄A")));
+  }
+
+  @Test
+  void rejectsPartialReprintWithoutSelectedSku() throws Exception {
+    ReprintSourcePackageSeed source = seedReprintSourcePackage();
+    mockMvc
+        .perform(
+            post("/api/production/v1/production-delivery-packages/reprints/from-case/{caseId}", source.caseId())
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "reprintType": "PARTIAL",
+                      "selectedSkuItemIds": [],
+                      "salesUserId": 2
+                    }
+                    """))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void rejectsPartialReprintSkuOutsideSourcePackage() throws Exception {
+    ReprintSourcePackageSeed source = seedReprintSourcePackage();
+    mockMvc
+        .perform(
+            post("/api/production/v1/production-delivery-packages/reprints/from-case/{caseId}", source.caseId())
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "reprintType": "PARTIAL",
+                      "selectedSkuItemIds": [123456789],
+                      "salesUserId": 2
+                    }
+                    """))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void rejectsNonSalesUserAsReprintSalesOwner() throws Exception {
+    ReprintSourcePackageSeed source = seedReprintSourcePackage();
+    mockMvc
+        .perform(
+            post("/api/production/v1/production-delivery-packages/reprints/from-case/{caseId}", source.caseId())
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "reprintType": "FULL",
+                      "salesUserId": 4
+                    }
+                    """))
         .andExpect(status().isBadRequest());
   }
 
@@ -1686,7 +1923,7 @@ class TcpProductionApiApplicationTests {
   }
 
   @Test
-  void createsReproofWithOnlyRemakeSampleItems() throws Exception {
+  void createsReproofWithAllPreviousSampleItemsLocked() throws Exception {
     ProofSeed seed = seedProof("REPROOF_REQUIRED");
     long okSampleItemId = insertSampleItem(seed.proofId(), seed.caseId(), "OKパタン");
     insertFeedback(seed, "NG", "色");
@@ -1700,8 +1937,11 @@ class TcpProductionApiApplicationTests {
                 .contentType("application/json")
                 .content("{\"reasonTypes\":[\"色\"],\"copyFiles\":true}"))
         .andExpect(status().isCreated())
-        .andExpect(jsonPath("$.proof.sampleItems.length()", is(1)))
+        .andExpect(jsonPath("$.proof.sampleItems.length()", is(2)))
         .andExpect(jsonPath("$.proof.sampleItems[0].itemName", is("パタンA")))
+        .andExpect(jsonPath("$.proof.sampleItems[0].status", is("CARRIED_OVER_LOCKED")))
+        .andExpect(jsonPath("$.proof.sampleItems[1].itemName", is("OKパタン")))
+        .andExpect(jsonPath("$.proof.sampleItems[1].status", is("CARRIED_OVER_LOCKED")))
         .andExpect(jsonPath("$.proof.handoff.factoryShareStatus", is("未共有")))
         .andExpect(jsonPath("$.proof.handoff.sampleFactoryType", is("自社工場")))
         .andExpect(jsonPath("$.proof.handoff.sampleFactoryId", is(101)))
@@ -1716,6 +1956,195 @@ class TcpProductionApiApplicationTests {
         .andExpect(jsonPath("$.proof.suppliedMaterials[0].plannedToDate", is("2026-05-18")))
         .andExpect(jsonPath("$.proof.suppliedMaterials[0].detailText", is("初回工場登録の支給資材")))
         .andExpect(jsonPath("$.proof.suppliedMaterials[0].checked", is(true)));
+  }
+
+  @Test
+  void reproofRoundRequiresCurrentPatternBeforePrepress() throws Exception {
+    ProofSeed seed = seedProof("REPROOF_REQUIRED");
+    insertFeedback(seed, "NG", "青味が強い");
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proofs/{proofNo}/reproof", seed.proofNo())
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content("{\"reasonTypes\":[\"青味が強い\"],\"copyFiles\":true}"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.proof.sampleItems[0].status", is("CARRIED_OVER_LOCKED")));
+
+    Long reproofId =
+        jdbcTemplate.queryForObject(
+            "select proof_request_id from production_proof_requests where previous_proof_id = ?",
+            Long.class,
+            seed.proofId());
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proof-handoffs/{proofRequestId}/send-prepress", reproofId)
+                .header("Authorization", bearerToken()))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code", is("REPROOF_CURRENT_PATTERN_REQUIRED")));
+
+    long currentSampleItemId = IDS.addAndGet(10);
+    jdbcTemplate.update(
+        """
+        insert into production_proof_sample_items
+          (sample_item_id, proof_request_id, case_id, item_name, customer_requirement, planned_quantity, status, sort_order)
+        values (?, ?, ?, 'パタンA 修正版', '青味を調整', 5, 'PLANNED', 20)
+        """,
+        currentSampleItemId,
+        reproofId,
+        seed.caseId());
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proof-handoffs/{proofRequestId}/send-prepress", reproofId)
+                .header("Authorization", bearerToken()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.main.status", is("PLATEMAKING_IN_PROGRESS")));
+  }
+
+  @Test
+  void proofRequestFormSelectsCategoryTemplateAndRejectsOtherCategoryTemplate() throws Exception {
+    ProofSeed seed = seedProof("PROOF_REQUEST_CREATED");
+
+    mockMvc
+        .perform(
+            get("/api/production/v1/proofs/{proofNo}/request-form", seed.proofNo())
+                .header("Authorization", bearerToken()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.templateName", is("アクリル 校正依頼書（印西作業分）")))
+        .andExpect(jsonPath("$.productCategory", is("アクリル")))
+        .andExpect(jsonPath("$.defaultForCategory", is(true)));
+
+    mockMvc
+        .perform(
+            put("/api/production/v1/proofs/{proofNo}/request-form", seed.proofNo())
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "templateId": 2,
+                      "fields": []
+                    }
+                    """))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void sendPrepressRequiresOfficialArtworkMailAndLinkFields() throws Exception {
+    ProofSeed seed = seedProof("PROOF_REQUEST_CREATED");
+    jdbcTemplate.update("delete from production_proof_request_values where proof_request_id = ?", seed.proofId());
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proof-handoffs/{proofRequestId}/send-prepress", seed.proofId())
+                .header("Authorization", bearerToken()))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code", is("PROOF_REQUEST_ARTWORK_REQUIRED")))
+        .andExpect(jsonPath("$.message", containsString("入稿メール受領日")))
+        .andExpect(jsonPath("$.message", containsString("顧客原稿リンク")))
+        .andExpect(jsonPath("$.message", containsString("受領ファイル一覧")));
+  }
+
+  @Test
+  void shareFactoryRequiresPrepressMaterialConfirmation() throws Exception {
+    ProofSeed seed = seedProof("PLATEMAKING_IN_PROGRESS");
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proof-handoffs/{proofRequestId}/share-factory", seed.proofId())
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content("{\"sampleFactoryId\":101,\"factoriesSame\":true}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code", is("PREPRESS_MATERIAL_CHECK_REQUIRED")));
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proof-handoffs/{proofRequestId}/confirm-materials", seed.proofId())
+                .header("Authorization", bearerToken()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.handoff.prepressMaterialChecked", is(true)))
+        .andExpect(jsonPath("$.handoff.prepressMaterialCheckedAt", not(nullValue())))
+        .andExpect(jsonPath("$.handoff.prepressMaterialCheckedByName", is("Test Admin")));
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proof-handoffs/{proofRequestId}/share-factory", seed.proofId())
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content("{\"sampleFactoryId\":101,\"factoriesSame\":true}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.main.status", is("PROOF_SAMPLE_IN_PROGRESS")))
+        .andExpect(jsonPath("$.handoff.factoryShareStatus", is("工場共有済み")));
+  }
+
+  @Test
+  void lockedCarryoverPatternsRejectCurrentRoundFeedbackAndStockMovement() throws Exception {
+    ProofSeed seed = seedProof("REPROOF_REQUIRED");
+    insertFeedback(seed, "NG", "色味を再確認");
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proofs/{proofNo}/reproof", seed.proofNo())
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content("{\"reasonTypes\":[\"色味を再確認\"],\"copyFiles\":true}"))
+        .andExpect(status().isCreated());
+
+    Long reproofId =
+        jdbcTemplate.queryForObject(
+            "select proof_request_id from production_proof_requests where previous_proof_id = ?",
+            Long.class,
+            seed.proofId());
+    String reproofNo =
+        jdbcTemplate.queryForObject(
+            "select management_no from production_proof_requests where proof_request_id = ?",
+            String.class,
+            reproofId);
+    Long lockedSampleItemId =
+        jdbcTemplate.queryForObject(
+            "select sample_item_id from production_proof_sample_items where proof_request_id = ? and status = 'CARRIED_OVER_LOCKED'",
+            Long.class,
+            reproofId);
+    jdbcTemplate.update("update production_proof_requests set status = 'PROOF_SAMPLE_RECEIVING' where proof_request_id = ?", reproofId);
+
+    mockMvc
+        .perform(
+            put("/api/production/v1/proofs/{proofNo}/sample-feedback", reproofNo)
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "items": [
+                        { "sampleItemId": %d, "decision": "OK" }
+                      ]
+                    }
+                    """
+                        .formatted(lockedSampleItemId)))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code", is("PROOF_SAMPLE_CARRIED_OVER_LOCKED")));
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proofs/{proofNo}/sample-stock-movements", reproofNo)
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "sampleItemId": %d,
+                      "movementType": "SALES_EFFECTIVE_RECEIVE",
+                      "destinationName": "営業",
+                      "quantity": 1
+                    }
+                    """
+                        .formatted(lockedSampleItemId)))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code", is("PROOF_SAMPLE_NOT_PRODUCTION_TARGET")));
   }
 
   @Test
@@ -2207,26 +2636,129 @@ class TcpProductionApiApplicationTests {
                 .header("Authorization", bearerToken()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.skuItems.length()", is(2)))
+        .andExpect(jsonPath("$.colorPrintInstruction", containsString("校正OKパタン")))
+        .andExpect(jsonPath("$.colorPrintInstruction", containsString("パタンA")))
+        .andExpect(jsonPath("$.colorPrintInstruction", containsString("パタンB")))
         .andExpect(jsonPath("$.skuItems[*].patternName", hasItems("パタンA", "パタンB")))
-        .andExpect(jsonPath("$.skuItems[0].patternName", is("パタンB")))
-        .andExpect(jsonPath("$.skuItems[0].proofSampleAttemptCount", is(1)))
-        .andExpect(jsonPath("$.skuItems[0].proofProducedQuantity", is(20)))
-        .andExpect(jsonPath("$.skuItems[0].proofInternalDistributionQuantity", is(2)))
-        .andExpect(jsonPath("$.skuItems[0].proofCustomerSendQuantity", is(18)))
-        .andExpect(jsonPath("$.skuItems[0].manufacturingTotalQuantity", is(20)))
-        .andExpect(jsonPath("$.skuItems[1].patternName", is("パタンA")))
-        .andExpect(jsonPath("$.skuItems[1].sourceDesignFileId", is(22222)))
-        .andExpect(jsonPath("$.skuItems[1].proofSampleAttemptCount", is(2)))
-        .andExpect(jsonPath("$.skuItems[1].proofProducedQuantity", is(40)))
-        .andExpect(jsonPath("$.skuItems[1].proofInternalDistributionQuantity", is(8)))
-        .andExpect(jsonPath("$.skuItems[1].proofCustomerSendQuantity", is(32)))
-        .andExpect(jsonPath("$.skuItems[1].manufacturingTotalQuantity", is(40)));
+        .andExpect(jsonPath("$.skuItems[0].patternName", is("パタンA")))
+        .andExpect(jsonPath("$.skuItems[0].sourceDesignFileId", is(22222)))
+        .andExpect(jsonPath("$.skuItems[0].proofSampleAttemptCount", is(2)))
+        .andExpect(jsonPath("$.skuItems[0].proofProducedQuantity", is(40)))
+        .andExpect(jsonPath("$.skuItems[0].proofInternalDistributionQuantity", is(8)))
+        .andExpect(jsonPath("$.skuItems[0].proofCustomerSendQuantity", is(32)))
+        .andExpect(jsonPath("$.skuItems[0].manufacturingTotalQuantity", is(40)))
+        .andExpect(jsonPath("$.skuItems[1].patternName", is("パタンB")))
+        .andExpect(jsonPath("$.skuItems[1].proofSampleAttemptCount", is(1)))
+        .andExpect(jsonPath("$.skuItems[1].proofProducedQuantity", is(20)))
+        .andExpect(jsonPath("$.skuItems[1].proofInternalDistributionQuantity", is(2)))
+        .andExpect(jsonPath("$.skuItems[1].proofCustomerSendQuantity", is(18)))
+        .andExpect(jsonPath("$.skuItems[1].manufacturingTotalQuantity", is(20)));
+  }
+
+  @Test
+  void productionContactKeepsManualColorPrintInstruction() throws Exception {
+    ProofSeed seed = seedProof("PROOF_APPROVED");
+    insertFeedback(seed, "OK", null);
+    long packageId = IDS.incrementAndGet();
+    jdbcTemplate.update(
+        """
+        insert into production_delivery_packages
+          (production_delivery_package_id, case_id, source_proof_request_id, package_status, color_print_instruction)
+        values (?, ?, ?, 'WAITING_PRODUCTION_ORDER', '手入力の色味指定')
+        """,
+        packageId,
+        seed.caseId(),
+        seed.proofId());
+
+    mockMvc
+        .perform(
+            get("/api/production/v1/production-delivery-packages/by-case/{caseId}", seed.caseId())
+                .header("Authorization", bearerToken()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.colorPrintInstruction", is("手入力の色味指定")));
   }
 
   private String bearerToken() {
     return "Bearer "
         + jwtService.issue(
             new CurrentUser(1L, "test-admin", "Test Admin", "ADMIN", "ADMIN", "OEM", null));
+  }
+
+  private ReprintSourcePackageSeed seedReprintSourcePackage() {
+    ProofSeed seed = seedProof("COMPLETED");
+    long packageId = IDS.incrementAndGet();
+    jdbcTemplate.update(
+        """
+        insert into production_delivery_packages
+          (production_delivery_package_id, case_id, source_proof_request_id, package_status,
+           production_note, delivery_note, release_type)
+        values (?, ?, ?, 'PRODUCTION_COMPLETED', '前回生産メモ', '前回納品メモ', 'NEW')
+        """,
+        packageId,
+        seed.caseId(),
+        seed.proofId());
+    jdbcTemplate.update(
+        """
+        insert into production_product_specifications
+          (package_id, source_proof_request_id, product_type, pattern_count)
+        values (?, ?, 'アクリル', 2)
+        """,
+        packageId,
+        seed.proofId());
+    jdbcTemplate.update(
+        """
+        insert into production_routes (package_id, production_route_type, factory_name)
+        values (?, 'IN_HOUSE_FACTORY', '前回工場')
+        """,
+        packageId);
+    long skuAId = IDS.incrementAndGet();
+    long skuBId = IDS.incrementAndGet();
+    jdbcTemplate.update(
+        """
+        insert into production_sku_items
+          (production_sku_item_id, package_id, source_sample_item_id, sort_order, sku_code, pattern_name, product_name,
+           mass_production_quantity, manufacturing_total_quantity, excluded_from_production)
+        values
+          (?, ?, ?, 10, 'SKU-A', '柄A', '再版商品A', 1000, 1000, false),
+          (?, ?, null, 20, 'SKU-B', '柄B', '再版商品B', 800, 800, false)
+        """,
+        skuAId,
+        packageId,
+        seed.sampleItemId(),
+        skuBId,
+        packageId);
+    long addressId = IDS.incrementAndGet();
+    jdbcTemplate.update(
+        """
+        insert into production_delivery_addresses
+          (production_delivery_address_id, package_id, address_type, recipient_company)
+        values (?, ?, 'MASS_PRODUCTION', '前回納品先')
+        """,
+        addressId,
+        packageId);
+    long planId = IDS.incrementAndGet();
+    jdbcTemplate.update(
+        """
+        insert into production_delivery_plans
+          (production_delivery_plan_id, package_id, delivery_type, delivery_address_id, status)
+        values (?, ?, 'MASS_PRODUCTION', ?, 'PLANNED')
+        """,
+        planId,
+        packageId,
+        addressId);
+    jdbcTemplate.update(
+        """
+        insert into production_delivery_plan_items
+          (delivery_plan_id, sku_item_id, quantity, label_required)
+        values
+          (?, ?, 1000, true),
+          (?, ?, 800, true)
+        """,
+        planId,
+        skuAId,
+        planId,
+        skuBId);
+    return new ReprintSourcePackageSeed(seed.caseId(), packageId, skuAId, skuBId);
   }
 
   private ProofSeed seedProof(String status) {
@@ -2236,8 +2768,8 @@ class TcpProductionApiApplicationTests {
     String proofNo = "PR-TEST-" + proofId;
     jdbcTemplate.update(
         """
-        insert into core_cases (case_id, case_no, customer_name, status, product_name)
-        values (?, ?, 'Test Customer', ?, 'Test Product')
+        insert into core_cases (case_id, case_no, customer_name, status, product_name, product_category)
+        values (?, ?, 'Test Customer', ?, 'Test Product', 'アクリル')
         """,
         caseId,
         "QF-TEST-" + caseId,
@@ -2273,7 +2805,23 @@ class TcpProductionApiApplicationTests {
         proofId,
         caseId);
     long sampleItemId = insertSampleItem(proofId, caseId, "パタンA");
+    insertRequiredArtworkFormValues(proofId);
     return new ProofSeed(caseId, artworkId, proofId, proofNo, sampleItemId);
+  }
+
+  private void insertRequiredArtworkFormValues(long proofId) {
+    jdbcTemplate.update(
+        """
+        insert into production_proof_request_values
+          (proof_request_id, template_id, field_key, field_label, value_type, value_text, sort_order)
+        values
+          (?, 1, 'customerArtworkReceivedAt', '入稿メール受領日', 'date', '2026-05-21', 10),
+          (?, 1, 'customerArtworkSourceUrl', '顧客原稿リンク', 'input', 'https://drive.example.com/proof-artwork', 20),
+          (?, 1, 'customerArtworkFileList', '受領ファイル一覧', 'textarea', 'official.ai\ncolors.pdf', 30)
+        """,
+        proofId,
+        proofId,
+        proofId);
   }
 
   private long insertSampleItem(long proofId, long caseId, String itemName) {
@@ -2493,6 +3041,8 @@ class TcpProductionApiApplicationTests {
 
   private record ProofSeed(
       long caseId, long artworkDataId, long proofId, String proofNo, long sampleItemId) {}
+
+  private record ReprintSourcePackageSeed(long caseId, long packageId, long skuAId, long skuBId) {}
 
   private record QuoteGridSource(long workbookId, String sheetName, String rowKey) {}
 }

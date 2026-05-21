@@ -1,9 +1,9 @@
 # Master Plan：TCP ERP 客户反馈后路线图
 
-状态：客户反馈后 V6-V11 功能收尾完成
+状态：V15 校正依頼書品类分类与制版资料确认 Done
 负责人：Codex
 创建日期：2026-05-16
-最后更新：2026-05-20
+最后更新：2026-05-21
 
 ## 目的
 
@@ -27,7 +27,7 @@ plan.v<version>-<slug>.md
   - `SalesOne内容確認_20260519補足.docx`
 - 客户需求书：[docs/requirements/salesone-customer-feedback-20260519.md](docs/requirements/salesone-customer-feedback-20260519.md)。
 - 活跃实现版本：无。
-- 当前待确认版本：无。
+- 当前完成版本：V15 校正依頼書品类分类与制版资料确认。
 - 已完成版本：
   - `plan.v1-demo-frontend-japanese-ui.md`
   - `plan.v2-demo-operation-manual.md`
@@ -40,6 +40,10 @@ plan.v<version>-<slug>.md
   - `plan.v9-plate-release-production-files-price-visibility.md`
   - `plan.v10-delivery-notes-labels-split-shipments.md`
   - `plan.v11-cost-flexibility-spec-templates.md`
+  - `plan.v12-cost-template-name-uniqueness.md`
+  - `plan.v13-reprint-scope-sales-owner.md`
+  - `plan.v14-proof-pattern-confirmation-gap-closure.md`
+  - `plan.v15-proof-category-request-handoff.md`
 
 ## 客户反馈摘要
 
@@ -61,9 +65,17 @@ plan.v<version>-<slug>.md
 
 ## 活跃 ExecPlan
 
-当前没有进行中的 version ExecPlan。V11 已完成，V6-V11 客户反馈后功能收尾路线图全部 Done。
+当前活跃 version ExecPlan：无。
 
-待确认计划：无。
+最近完成 version ExecPlan：`plan.v15-proof-category-request-handoff.md`。
+
+状态：Done。V15 已落地校正依頼書从流程开始按商品タイプ分类管理、正式稿件邮件 / 网盘链接关键字段送制版前校验，以及制版资料确认后才能共享工厂的门槛。
+
+上一个完成 version ExecPlan：`plan.v14-proof-pattern-confirmation-gap-closure.md`。
+
+状态：Done。V14 用于收束 V7 后发现的打样确认缺口：再校正新轮次全量保留上一轮方案并锁定，当前轮只通过新增方案表达变更；`部分OK / NG` 改为必填自由文本；下版・生産連絡在空值时自动带入校正 OK 方案摘要且不覆盖人工修改。
+
+最近完成 version ExecPlan：`plan.v13-reprint-scope-sales-owner.md`。已实现 `完全再版 / 部分再版` 创建前选择、部分再版対象柄勾选、admin 选择本次 `営業担当`、以及下版・生産連絡中再版柄本体锁定。
 
 ## 路线图
 
@@ -81,6 +93,10 @@ plan.v<version>-<slug>.md
 | V9 | 下版・生産連絡、柄別上传、BOX/价格标签贴纸确认和价格隐藏 | Done | `plan.v9-plate-release-production-files-price-visibility.md` | production / platform |
 | V10 | 納品書、ラベル、分納和客户别納品先主数据 | Done | `plan.v10-delivery-notes-labels-split-shipments.md` | delivery_finance / platform |
 | V11 | 原価計算灵活化和商品/客户别仕様テンプレート | Done | `plan.v11-cost-flexibility-spec-templates.md` | quote / platform / production |
+| V12 | 原価計算テンプレート名称重複禁止 | Done | `plan.v12-cost-template-name-uniqueness.md` | quote |
+| V13 | 再版対象柄与営業担当选择 | Done | `plan.v13-reprint-scope-sales-owner.md` | core / production / platform |
+| V14 | 打样确认パタン缺口收束 | Done | `plan.v14-proof-pattern-confirmation-gap-closure.md` | production |
+| V15 | 校正依頼書品类分类与制版资料确认 | Done | `plan.v15-proof-category-request-handoff.md` | production / platform |
 
 ## 待实现功能路线图
 
@@ -94,6 +110,9 @@ plan.v<version>-<slug>.md
 | V9 | 在下版・生産連絡中支持下版后的柄別生产资料上传；允许下版阶段维护独立 `ラベルタイトル`、柄名称和价格标签编码；记录 BOX、价格标签贴纸等非本体印刷品的客户下版确认和邮件 / FAX 下单；对自社工厂单价按工厂可见、第三方出力隐藏处理。 | CF-20260519-09 / 10 |
 | V10 | 扩展納品書为客サンプル、版元サンプル、量産納品；扩展ラベル为サンプル分和量産納品分；建立客户别納品先主数据；支持多场地、多納期、多数量的分納管理。 | CF-20260519-08 / 11 |
 | V11 | 原価計算支持部材下拉、行追加、手动编辑部材内容，并预留公式维护范围；建立商品别 / 客户别仕様テンプレート，例如 `アクリル_MOVIC`，用于预填材质、厚度、印刷方式、梱包仕様、支給資材、ラベル、納品書设定和生产注意事项。 | CF-20260519-07 / 12 |
+| V13 | 再版创建前选择 `完全再版 / 部分再版`；部分再版当场勾选本次再版対象柄；admin 创建再版时从社内 user list 选择 `営業担当`；创建后下版・生産連絡锁定既有确认済み柄本体，只维护本次数量、納期、納品住所和生产联络信息。 | CF-20260519-02 |
+| V14 | 打样确认パタン流程继续全品类通用；再校正新轮次全量保留上一轮方案并锁定；非 OK 反馈改为必填文本说明；校了 OK 方案自动带入下版・生産連絡的 `色味 / 印刷指定`，且不覆盖人工修改。 | 用户 2026-05-21 打样确认规则 |
+| V15 | 校正依頼書从流程开始按商品タイプ自动分类；正式稿件邮件 / 网盘链接字段作为送制版前关键资料；制版确认资料无误后才能共享工厂制作打样样品。 | 用户 2026-05-21 打样流程补充 |
 
 ## 建议执行顺序
 
@@ -104,6 +123,9 @@ plan.v<version>-<slug>.md
 5. V9：处理下版后的柄別上传、第三方出力隐藏和非本体印刷品下版确认。
 6. V10：补齐納品書、ラベル、分納和納品先主数据。
 7. V11：在主流程稳定后做原価計算灵活化和仕様テンプレート，提高录入效率。
+8. V13：收紧 V6 再版骨架，明确完全再版 / 部分再版和営業担当选择，避免下版・生産連絡误承担图案变更入口。
+9. V14：收束 V7 校正パタン缺口，确保再校正锁定、非 OK 文本说明和下版 `色味 / 印刷指定` 自动承接一致。
+10. V15：补齐校正依頼書按商品タイプ分类、正式稿件链接关键字段和制版资料确认门槛。
 
 ## 已确认决策
 
@@ -114,6 +136,11 @@ plan.v<version>-<slug>.md
 - 小型非业务 bugfix 可以直接处理，但最终回答需要说明它没有打开新的 ExecPlan。
 - 根规划文档和版本 ExecPlan 默认使用中文叙述；客户可见前端 UI 文案统一使用业务日语。
 - 一期继续保持单一内部 ERP 前端，不引入客户门户或独立工厂门户。
+- V13 再版只处理 `完全再版` 和 `部分再版`；不支持“再版 + 新增柄”或“再版 + 修改既有柄图案本体”。
+- 再版案件的 `営業担当` 写入 `core_cases.sales_user_id`；admin 代建再版时，案件归属営業和实际操作人需要分开记录。
+- V14 打样パタン流程不做品类限制；再校正新轮次全量保留上一轮方案并锁定，本轮变化只通过新增方案记录。
+- V14 `部分OK / NG` 不再使用原因分类 checkbox，必须填写自由文本说明。
+- V15 校正依頼書模板按案件商品タイプ自动绑定且允许在同品类/通用模板内改选；制版资料确认是共享工厂前的强制门槛。
 
 ## 需要用户确认的关键取舍
 
@@ -124,6 +151,8 @@ plan.v<version>-<slug>.md
 - 客サンプル、版元サンプル、量産納品書和ラベル的优先级是否高于原価計算灵活化。
 - 自社工厂单价对工厂角色可见、对第三方出力隐藏的规则是否还有客户别或商品别例外。
 - 商品/客户别仕様テンプレート是否先做 `アクリル_MOVIC` 一个模板试点。
+- V13 部分再版対象外柄是否默认隐藏，仅提供追溯开关。
+- V13 admin 创建再版时是否必须选择非空 `営業担当`。
 
 ## 版本边界规则
 
@@ -166,3 +195,11 @@ Master plan 保持简洁。若某个主题需要实现切片、文件清单、�
 - 2026-05-19：完成 V10 本地实施与验证；V90 已应用到本地 dev MySQL，顧客マスタ `納品先`、下版・生産連絡 `納品住所`、三用途納品書和两用途ラベル在固定 `http://localhost:5173` 浏览器验收通过。
 - 2026-05-20：启动 V11，新增 `plan.v11-cost-flexibility-spec-templates.md`；范围锁定为原価計算 `cost_quantity` 明细灵活化、正式公式 UI 和客户+商品精确匹配 `仕様テンプレート`，首个模板为 `アクリル_MOVIC`。
 - 2026-05-20：完成 V11 实现和验证；V6-V11 客户反馈后功能路线图全部进入 Done。
+- 2026-05-21：新增 V13 `plan.v13-reprint-scope-sales-owner.md`；客户回复再版只做完全再版 / 部分再版，计划补齐创建前対象柄选择和 admin 选择営業担当。
+- 2026-05-21：新增 V14 `plan.v14-proof-pattern-confirmation-gap-closure.md`；按用户确认开始收束打样确认パタン缺口，范围为再校正锁定、非 OK 文本说明和下版・生産連絡 `色味 / 印刷指定` 自动承接。
+- 2026-05-21：完成 V14 实施和验证；再校正锁定、非 OK 文本说明、无样品新增方案和下版・生産連絡 `色味 / 印刷指定` 自动承接已落地。
+- 2026-05-21：按用户要求使用 Browser skill 复测 V14，补齐本地 MySQL V93 迁移和再校正详情页パタン显示缺口；固定 `http://localhost:5173` 验收通过。
+- 2026-05-21：根据用户截图反馈，补齐 demo 第一版校正历史、修复本地验收数据中的 `????` 理由，并将校正轮次状态显示改为业务日文。
+- 2026-05-21：完成 V13 浏览器 skill 验收；admin 创建部分再版 `MVFULL-20260521092237-R4`，只选 A 柄和営業担当 `V13営業テスト`，确认下版・生産連絡、ラベル、納品書均只使用対象柄，対象外柄仅通过追溯开关查看。
+- 2026-05-21：新增 V15 `plan.v15-proof-category-request-handoff.md`；按用户确认开始落地校正依頼書品类分类和制版资料确认门槛。
+- 2026-05-21：完成 V15 实施与验证；模板商品タイプ分类、正式稿件链接字段送制版前校验、制版资料确认后共享工厂、模板主数据维护和工厂页确认状态显示均已落地，并在固定 `http://localhost:5173` 通过 Browser skill 验收。

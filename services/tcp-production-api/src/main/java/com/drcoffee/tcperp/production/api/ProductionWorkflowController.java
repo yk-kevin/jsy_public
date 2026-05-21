@@ -13,6 +13,7 @@ import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -51,6 +52,9 @@ class ProductionWorkflowController {
   private static final String SALES_KEEP = "SALES_KEEP";
   private static final String CUSTOMER_SEND = "CUSTOMER_SEND";
   private static final String SAMPLE_NOT_REQUIRED = "SAMPLE_NOT_REQUIRED";
+  private static final String CARRIED_OVER_LOCKED = "CARRIED_OVER_LOCKED";
+  private static final Set<String> EDITABLE_SAMPLE_STATUSES = Set.of("PLANNED", SAMPLE_NOT_REQUIRED);
+  private static final Set<String> NON_PRODUCTION_SAMPLE_STATUSES = Set.of(SAMPLE_NOT_REQUIRED, CARRIED_OVER_LOCKED);
   private static final Set<String> PROOF_PATTERN_DECISIONS = Set.of("OK", "PARTIAL_OK", "NG");
   private static final Set<String> STOCK_MOVEMENT_TYPES =
       Set.of(SALES_EFFECTIVE_RECEIVE, INTERNAL_DISTRIBUTION, SALES_KEEP, CUSTOMER_SEND);
@@ -114,13 +118,14 @@ class ProductionWorkflowController {
     if ("ADMIN".equals(role) || "SALES".equals(role) || "SALES_MANAGER".equals(role)) {
       return;
     }
+    Long proofRequestId = parseLongOrNull(proofNo);
     List<ProofVisibility> rows =
         jdbcTemplate.query(
             """
             select r.proof_request_id, r.status, h.factory_share_status
             from production_proof_requests r
             left join production_proof_handoffs h on h.proof_request_id = r.proof_request_id
-            where r.management_no = ? or cast(r.proof_request_id as char) = ?
+            where r.management_no = ? or (? is not null and r.proof_request_id = ?)
             """,
             (rs, rowNum) ->
                 new ProofVisibility(
@@ -128,7 +133,8 @@ class ProductionWorkflowController {
                     rs.getString("status"),
                     rs.getString("factory_share_status")),
             proofNo,
-            proofNo);
+            proofRequestId,
+            proofRequestId);
     if (rows.isEmpty()) {
       throw new ResponseStatusException(HttpStatus.NOT_FOUND, "校正依頼が見つかりません。");
     }
@@ -155,21 +161,23 @@ class ProductionWorkflowController {
   }
 
   private ProofDetailDto proofDetail(String proofNo) {
+    Long proofRequestId = parseLongOrNull(proofNo);
     ProofMainDto main =
         jdbcTemplate.queryForObject(
             """
             select r.proof_request_id, r.management_no, r.case_id, c.case_no, c.customer_id, c.customer_name,
-                   r.product_name, r.request_date, r.planned_delivery_date, r.planned_quantity,
+                   r.product_name, c.product_category, r.request_date, r.planned_delivery_date, r.planned_quantity,
                    r.color_setting_notes, r.shipping_address_notes, r.remark, r.status,
                    r.assignee_name, r.round_no, r.parent_proof_no, r.reproof_reason_types,
                    r.reproof_comment
             from production_proof_requests r
             join core_cases c on c.case_id = r.case_id
-            where r.management_no = ? or cast(r.proof_request_id as char) = ?
+            where r.management_no = ? or (? is not null and r.proof_request_id = ?)
             """,
             this::proofMain,
             proofNo,
-            proofNo);
+            proofRequestId,
+            proofRequestId);
     return new ProofDetailDto(
         main,
         handoff(main.proofRequestId()),
@@ -186,19 +194,33 @@ class ProductionWorkflowController {
   }
 
   @GetMapping("/proof-request-templates")
-  List<ProofRequestTemplateSummaryDto> proofRequestTemplates(CurrentUser user) {
+  List<ProofRequestTemplateSummaryDto> proofRequestTemplates(
+      @RequestParam(value = "productCategory", required = false) String productCategory,
+      CurrentUser user) {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER", "PREPRESS", "FACTORY");
+    String category = blankToNull(productCategory);
     return jdbcTemplate.query(
         """
-        select template_id, template_name, owner_user_id, visibility, status, created_at, updated_at
+        select template_id, template_name, owner_user_id, visibility, status,
+               product_category, default_for_category, created_at, updated_at
         from production_proof_request_templates
         where status = 'ACTIVE'
           and (visibility = 'PUBLIC' or owner_user_id = ? or ? in ('ADMIN', 'SALES_MANAGER'))
-        order by case when visibility = 'PUBLIC' then 0 else 1 end, template_id desc
+          and (? is null or product_category is null or product_category = '' or product_category = ?)
+        order by
+          case when product_category = ? and default_for_category = true then 0 else 1 end,
+          case when product_category = ? then 0 else 1 end,
+          case when product_category is null or product_category = '' then 0 else 1 end,
+          case when visibility = 'PUBLIC' then 0 else 1 end,
+          template_id desc
         """,
         this::mapProofTemplateSummary,
         user == null ? null : user.userId(),
-        user == null ? null : user.roleCode());
+        user == null ? null : user.roleCode(),
+        category,
+        category,
+        category,
+        category);
   }
 
   @GetMapping("/proof-request-templates/{templateId}")
@@ -221,18 +243,22 @@ class ProductionWorkflowController {
               connection.prepareStatement(
                   """
                   insert into production_proof_request_templates
-                    (template_name, owner_user_id, visibility, status)
-                  values (?, ?, ?, ?)
+                    (template_name, owner_user_id, visibility, status, product_category, default_for_category)
+                  values (?, ?, ?, ?, ?, ?)
                   """,
                   Statement.RETURN_GENERATED_KEYS);
+          String productCategory = blankToNull(input.productCategory());
           statement.setString(1, defaultString(input.templateName(), "校正依頼書テンプレート"));
           statement.setObject(2, user == null ? null : user.userId());
           statement.setString(3, defaultString(input.visibility(), "PRIVATE"));
           statement.setString(4, defaultString(input.status(), "ACTIVE"));
+          statement.setString(5, productCategory);
+          statement.setBoolean(6, productCategory != null && Boolean.TRUE.equals(input.defaultForCategory()));
           return statement;
         },
         keyHolder);
     long templateId = keyHolder.getKey().longValue();
+    normalizeTemplateCategoryDefault(templateId, input.productCategory(), input.defaultForCategory());
     replaceProofTemplateFields(templateId, input.fields());
     return proofRequestTemplate(templateId, user);
   }
@@ -247,13 +273,17 @@ class ProductionWorkflowController {
     jdbcTemplate.update(
         """
         update production_proof_request_templates
-        set template_name = ?, visibility = ?, status = ?, updated_at = current_timestamp
+        set template_name = ?, visibility = ?, status = ?,
+            product_category = ?, default_for_category = ?, updated_at = current_timestamp
         where template_id = ?
         """,
         defaultString(input.templateName(), template.templateName()),
         defaultString(input.visibility(), template.visibility()),
         defaultString(input.status(), template.status()),
+        blankToNull(input.productCategory()),
+        blankToNull(input.productCategory()) != null && Boolean.TRUE.equals(input.defaultForCategory()),
         templateId);
+    normalizeTemplateCategoryDefault(templateId, input.productCategory(), input.defaultForCategory());
     replaceProofTemplateFields(templateId, input.fields());
     return proofRequestTemplate(templateId, user);
   }
@@ -266,11 +296,13 @@ class ProductionWorkflowController {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER", "PREPRESS", "FACTORY");
     requireProofVisible(proofNo, user);
     long proofRequestId = proofRequestId(proofNo);
+    String productCategory = proofProductCategory(proofRequestId);
     Long selectedTemplateId = templateId == null ? savedProofRequestTemplateId(proofRequestId) : templateId;
     if (selectedTemplateId == null) {
-      selectedTemplateId = defaultProofRequestTemplateId();
+      selectedTemplateId = defaultProofRequestTemplateId(productCategory);
     }
     ProofRequestTemplateDetailDto template = proofRequestTemplateDetail(selectedTemplateId);
+    requireProofTemplateAllowedForCategory(template.template(), productCategory);
     Map<String, ProofRequestFormValueDto> saved = savedProofRequestValues(proofRequestId);
     Map<String, String> upstreamDefaults = proofRequestFormDefaults(proofRequestId);
     List<ProofRequestFormValueDto> fields =
@@ -292,7 +324,12 @@ class ProductionWorkflowController {
                       field.sortOrder());
                 })
             .toList();
-    return new ProofRequestFormDto(template.template().templateId(), template.template().templateName(), fields);
+    return new ProofRequestFormDto(
+        template.template().templateId(),
+        template.template().templateName(),
+        template.template().productCategory(),
+        template.template().defaultForCategory(),
+        fields);
   }
 
   @PutMapping("/proofs/{proofNo}/request-form")
@@ -303,8 +340,10 @@ class ProductionWorkflowController {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER", "PREPRESS");
     long proofRequestId = proofRequestId(proofNo);
     requireProofRequestFormEditable(proofRequestId, user);
-    long templateId = input.templateId() == null ? defaultProofRequestTemplateId() : input.templateId();
+    String productCategory = proofProductCategory(proofRequestId);
+    long templateId = input.templateId() == null ? defaultProofRequestTemplateId(productCategory) : input.templateId();
     ProofRequestTemplateDetailDto template = proofRequestTemplate(templateId, user);
+    requireProofTemplateAllowedForCategory(template.template(), productCategory);
     Map<String, ProofRequestFormValueInput> values = new LinkedHashMap<>();
     if (input.fields() != null) {
       for (ProofRequestFormValueInput field : input.fields()) {
@@ -491,6 +530,8 @@ class ProductionWorkflowController {
   @PostMapping("/proof-handoffs/{proofRequestId}/send-prepress")
   ProofDetailDto sendPrepress(@PathVariable("proofRequestId") long proofRequestId, CurrentUser user) {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    requireReproofRoundHasCurrentPattern(proofRequestId);
+    requireProofRequestArtworkFields(proofRequestId);
     jdbcTemplate.update(
         """
         update production_proof_handoffs
@@ -510,11 +551,33 @@ class ProductionWorkflowController {
         """
         update production_proof_handoffs
         set prepress_status = '営業差戻し', factory_share_status = '未共有',
-            shared_at = null, shared_by = null, updated_at = current_timestamp
+            shared_at = null, shared_by = null,
+            prepress_material_checked_flag = false,
+            prepress_material_checked_at = null,
+            prepress_material_checked_by = null,
+            updated_at = current_timestamp
         where proof_request_id = ?
         """,
         proofRequestId);
     updateProofStatus(proofRequestId, PROOF_REQUEST_CREATED, "営業へ差し戻し・校正依頼準備中");
+    return proof(String.valueOf(proofRequestId));
+  }
+
+  @PostMapping("/proof-handoffs/{proofRequestId}/confirm-materials")
+  ProofDetailDto confirmPrepressMaterials(@PathVariable("proofRequestId") long proofRequestId, CurrentUser user) {
+    requireRole(user, "ADMIN", "PREPRESS", "SALES_MANAGER");
+    requireProofOperation(proofRequestId, Set.of(PLATEMAKING_IN_PROGRESS));
+    jdbcTemplate.update(
+        """
+        update production_proof_handoffs
+        set prepress_material_checked_flag = true,
+            prepress_material_checked_at = current_timestamp,
+            prepress_material_checked_by = ?,
+            updated_at = current_timestamp
+        where proof_request_id = ?
+        """,
+        user == null ? null : user.userId(),
+        proofRequestId);
     return proof(String.valueOf(proofRequestId));
   }
 
@@ -524,6 +587,7 @@ class ProductionWorkflowController {
       @RequestBody(required = false) ShareFactoryInput input,
       CurrentUser user) {
     requireRole(user, "ADMIN", "PREPRESS", "SALES_MANAGER");
+    requirePrepressMaterialsChecked(proofRequestId);
     Long sampleFactoryId = input == null ? null : input.sampleFactoryId();
     Long productionFactoryId =
         input == null || Boolean.TRUE.equals(input.factoriesSame()) ? sampleFactoryId : input.productionFactoryId();
@@ -615,7 +679,8 @@ class ProductionWorkflowController {
       CurrentUser user) {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     ProofIdentity identity = proofIdentity(proofNo);
-    List<Long> keepIds = new ArrayList<>();
+    List<Long> lockedIds = lockedCarryoverSampleItemIds(identity.proofRequestId());
+    Set<Long> keepIds = new LinkedHashSet<>(lockedIds);
     int fallbackSort = 1;
     if (input.items() != null) {
       for (SaveSampleItemInput item : input.items()) {
@@ -623,6 +688,8 @@ class ProductionWorkflowController {
         int sortOrder = item.sortOrder() == null ? fallbackSort * 10 : item.sortOrder();
         fallbackSort++;
         if (item.sampleItemId() == null) {
+          String status = editableSampleStatus(item.status());
+          requireSampleNotRequiredChangeNote(status, item.customerRequirement());
           KeyHolder keyHolder = new GeneratedKeyHolder();
           jdbcTemplate.update(
               connection -> {
@@ -641,13 +708,19 @@ class ProductionWorkflowController {
                 statement.setString(4, item.customerRequirement());
                 statement.setObject(5, item.customerFileId());
                 statement.setObject(6, item.plannedQuantity());
-                statement.setString(7, defaultString(item.status(), "PLANNED"));
+                statement.setString(7, status);
                 statement.setInt(8, sortOrder);
                 return statement;
               },
               keyHolder);
           keepIds.add(keyHolder.getKey().longValue());
         } else {
+          if (lockedIds.contains(item.sampleItemId())) {
+            keepIds.add(item.sampleItemId());
+            continue;
+          }
+          String status = editableSampleStatus(item.status());
+          requireSampleNotRequiredChangeNote(status, item.customerRequirement());
           String lockedItemName = lockedSampleItemName(item.sampleItemId(), item.itemName());
           jdbcTemplate.update(
               """
@@ -660,7 +733,7 @@ class ProductionWorkflowController {
               item.customerRequirement(),
               item.customerFileId(),
               item.plannedQuantity(),
-              defaultString(item.status(), "PLANNED"),
+              status,
               sortOrder,
               item.sampleItemId(),
               identity.proofRequestId());
@@ -685,7 +758,7 @@ class ProductionWorkflowController {
     SampleItemIdentity identity = sampleItemIdentity(sampleItemId);
     requireProofOperation(identity.proofRequestId(), Set.of(PROOF_SAMPLE_IN_PROGRESS));
     if (!sampleRequiresProduction(sampleItemId)) {
-      throw business(HttpStatus.BAD_REQUEST, "SAMPLE_NOT_REQUIRED", "サンプル提出不要のパタンは生産結果を登録できません。");
+      throw business(HttpStatus.BAD_REQUEST, "PROOF_SAMPLE_NOT_PRODUCTION_TARGET", "サンプル提出不要または前回引き継ぎのパタンは生産結果を登録できません。");
     }
     int producedQuantity = requirePositive(input.producedQuantity());
     int discardedQuantity = requireNonNegative(input.discardedQuantity());
@@ -728,7 +801,7 @@ class ProductionWorkflowController {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "指定されたパタンはこの校正依頼に紐づいていません。");
     }
     if (!sampleRequiresProduction(input.sampleItemId())) {
-      throw business(HttpStatus.BAD_REQUEST, "SAMPLE_NOT_REQUIRED", "サンプル提出不要のパタンは発送登録できません。");
+      throw business(HttpStatus.BAD_REQUEST, "PROOF_SAMPLE_NOT_PRODUCTION_TARGET", "サンプル提出不要または前回引き継ぎのパタンは発送登録できません。");
     }
     String destinationType = defaultString(input.destinationType(), "SALES");
     validateShipmentDestinationType(destinationType);
@@ -1015,7 +1088,7 @@ class ProductionWorkflowController {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "指定されたパタンはこの校正依頼に紐づいていません。");
     }
     if (!sampleRequiresProduction(input.sampleItemId())) {
-      throw business(HttpStatus.BAD_REQUEST, "SAMPLE_NOT_REQUIRED", "サンプル提出不要のパタンは在庫移動を登録できません。");
+      throw business(HttpStatus.BAD_REQUEST, "PROOF_SAMPLE_NOT_PRODUCTION_TARGET", "サンプル提出不要または前回引き継ぎのパタンは在庫移動を登録できません。");
     }
     String movementType = input.movementType();
     if (movementType == null || movementType.isBlank() || !STOCK_MOVEMENT_TYPES.contains(movementType)) {
@@ -1098,12 +1171,15 @@ class ProductionWorkflowController {
         if (sampleItem.proofRequestId() != proof.proofRequestId()) {
           throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "指定されたパタンはこの校正依頼に紐づいていません。");
         }
+        if (CARRIED_OVER_LOCKED.equals(sampleItemStatus(item.sampleItemId()))) {
+          throw business(HttpStatus.BAD_REQUEST, "PROOF_SAMPLE_CARRIED_OVER_LOCKED", "前回から引き継いだロック済みパタンには今回のフィードバックを登録できません。");
+        }
         String decision = defaultString(item.decision(), "OK");
         if (!PROOF_PATTERN_DECISIONS.contains(decision)) {
           throw business(HttpStatus.BAD_REQUEST, "INVALID_PROOF_PATTERN_DECISION", "判定は OK / 部分OK / NG から選択してください。");
         }
         if (isNonOkProofDecision(decision) && (item.reason() == null || item.reason().isBlank())) {
-          throw business(HttpStatus.BAD_REQUEST, "PROOF_PATTERN_REASON_REQUIRED", "NG理由または部分OK範囲を入力してください。");
+          throw business(HttpStatus.BAD_REQUEST, "PROOF_PATTERN_REASON_REQUIRED", "通過図案 / 未通過理由 / 変更点を入力してください。");
         }
         jdbcTemplate.update(
             """
@@ -1354,27 +1430,55 @@ class ProductionWorkflowController {
     return ids.isEmpty() ? null : ids.getFirst();
   }
 
-  private long defaultProofRequestTemplateId() {
+  private long defaultProofRequestTemplateId(String productCategory) {
+    String category = blankToNull(productCategory);
     List<Long> ids =
         jdbcTemplate.query(
             """
             select template_id
             from production_proof_request_templates
             where status = 'ACTIVE'
-            order by case when visibility = 'PUBLIC' then 0 else 1 end, template_id
+              and (? is null or product_category is null or product_category = '' or product_category = ?)
+            order by
+              case when ? is not null and product_category = ? and default_for_category = true then 0 else 1 end,
+              case when ? is not null and product_category = ? then 0 else 1 end,
+              case when product_category is null or product_category = '' then 0 else 1 end,
+              case when visibility = 'PUBLIC' then 0 else 1 end,
+              template_id
             limit 1
             """,
-            (rs, rowNum) -> rs.getLong("template_id"));
+            (rs, rowNum) -> rs.getLong("template_id"),
+            category,
+            category,
+            category,
+            category,
+            category,
+            category);
     if (ids.isEmpty()) {
       throw new ResponseStatusException(HttpStatus.NOT_FOUND, "校正依頼書テンプレートが見つかりません。");
     }
     return ids.getFirst();
   }
 
+  private String proofProductCategory(long proofRequestId) {
+    List<String> values =
+        jdbcTemplate.query(
+            """
+            select c.product_category
+            from production_proof_requests r
+            join core_cases c on c.case_id = r.case_id
+            where r.proof_request_id = ?
+            """,
+            (rs, rowNum) -> rs.getString("product_category"),
+            proofRequestId);
+    return values.isEmpty() ? null : values.getFirst();
+  }
+
   private ProofRequestTemplateSummaryDto proofTemplateSummary(long templateId) {
     return jdbcTemplate.queryForObject(
         """
-        select template_id, template_name, owner_user_id, visibility, status, created_at, updated_at
+        select template_id, template_name, owner_user_id, visibility, status,
+               product_category, default_for_category, created_at, updated_at
         from production_proof_request_templates
         where template_id = ?
         """,
@@ -1393,6 +1497,8 @@ class ProductionWorkflowController {
         rs.getObject("owner_user_id", Long.class),
         rs.getString("visibility"),
         rs.getString("status"),
+        rs.getString("product_category"),
+        rs.getBoolean("default_for_category"),
         rs.getTimestamp("created_at") == null ? null : rs.getTimestamp("created_at").toLocalDateTime().toString(),
         rs.getTimestamp("updated_at") == null ? null : rs.getTimestamp("updated_at").toLocalDateTime().toString());
   }
@@ -1418,6 +1524,89 @@ class ProductionWorkflowController {
                 rs.getString("placeholder_text"),
                 rs.getInt("sort_order")),
         templateId);
+  }
+
+  private void normalizeTemplateCategoryDefault(long templateId, String productCategory, Boolean defaultForCategory) {
+    String category = blankToNull(productCategory);
+    if (category == null || !Boolean.TRUE.equals(defaultForCategory)) {
+      jdbcTemplate.update(
+          "update production_proof_request_templates set default_for_category = false where template_id = ? and product_category is null",
+          templateId);
+      return;
+    }
+    jdbcTemplate.update(
+        """
+        update production_proof_request_templates
+        set default_for_category = false
+        where template_id <> ?
+          and product_category = ?
+        """,
+        templateId,
+        category);
+    jdbcTemplate.update(
+        """
+        update production_proof_request_templates
+        set default_for_category = true
+        where template_id = ?
+          and product_category = ?
+        """,
+        templateId,
+        category);
+  }
+
+  private void requireProofTemplateAllowedForCategory(
+      ProofRequestTemplateSummaryDto template, String productCategory) {
+    String category = blankToNull(productCategory);
+    String templateCategory = blankToNull(template.productCategory());
+    if (category == null || templateCategory == null || category.equals(templateCategory)) {
+      return;
+    }
+    throw new ResponseStatusException(
+        HttpStatus.BAD_REQUEST,
+        "案件の商品タイプと異なる校正依頼書テンプレートは選択できません。");
+  }
+
+  private void requireProofRequestArtworkFields(long proofRequestId) {
+    Map<String, ProofRequestFormValueDto> saved = savedProofRequestValues(proofRequestId);
+    List<String> missing = new ArrayList<>();
+    requireSavedText(saved, "customerArtworkReceivedAt", "入稿メール受領日", missing);
+    requireSavedText(saved, "customerArtworkSourceUrl", "顧客原稿リンク", missing);
+    requireSavedText(saved, "customerArtworkFileList", "受領ファイル一覧", missing);
+    if (!missing.isEmpty()) {
+      throw business(
+          HttpStatus.BAD_REQUEST,
+          "PROOF_REQUEST_ARTWORK_REQUIRED",
+          String.join("、", missing) + "を保存してから制版へ送信してください。");
+    }
+  }
+
+  private void requireSavedText(
+      Map<String, ProofRequestFormValueDto> saved,
+      String fieldKey,
+      String fieldLabel,
+      List<String> missing) {
+    ProofRequestFormValueDto value = saved.get(fieldKey);
+    if (value == null || value.valueText() == null || value.valueText().isBlank()) {
+      missing.add(fieldLabel);
+    }
+  }
+
+  private void requirePrepressMaterialsChecked(long proofRequestId) {
+    Boolean checked =
+        jdbcTemplate.queryForObject(
+            """
+            select prepress_material_checked_flag
+            from production_proof_handoffs
+            where proof_request_id = ?
+            """,
+            Boolean.class,
+            proofRequestId);
+    if (!Boolean.TRUE.equals(checked)) {
+      throw business(
+          HttpStatus.BAD_REQUEST,
+          "PREPRESS_MATERIAL_CHECK_REQUIRED",
+          "制版が顧客原稿リンク内の資料確認を完了してから工場へ共有してください。");
+    }
   }
 
   private Map<String, ProofRequestFormValueDto> savedProofRequestValues(long proofRequestId) {
@@ -1806,11 +1995,12 @@ class ProductionWorkflowController {
             select count(*)
             from production_proof_sample_items
             where proof_request_id = ?
-              and status <> ?
+              and status not in (?, ?)
             """,
             Integer.class,
             proofRequestId,
-            SAMPLE_NOT_REQUIRED);
+            SAMPLE_NOT_REQUIRED,
+            CARRIED_OVER_LOCKED);
     if (requiredCount == null || requiredCount == 0) {
       return false;
     }
@@ -1828,14 +2018,15 @@ class ProductionWorkflowController {
               group by sample_item_id
             ) s on s.sample_item_id = i.sample_item_id
             where i.proof_request_id = ?
-              and i.status <> ?
+              and i.status not in (?, ?)
               and (coalesce(pr.produced_quantity, 0) <= 0
                    or coalesce(s.shipped_quantity, 0) <= 0)
             """,
             Integer.class,
             proofRequestId,
             proofRequestId,
-            SAMPLE_NOT_REQUIRED);
+            SAMPLE_NOT_REQUIRED,
+            CARRIED_OVER_LOCKED);
     return missingCount != null && missingCount > 0;
   }
 
@@ -1852,6 +2043,23 @@ class ProductionWorkflowController {
             Integer.class,
             proofRequestId);
     return count != null && count > 0;
+  }
+
+  private void requireReproofRoundHasCurrentPattern(long proofRequestId) {
+    Integer roundNo =
+        jdbcTemplate.queryForObject(
+            "select round_no from production_proof_requests where proof_request_id = ?",
+            Integer.class,
+            proofRequestId);
+    if (roundNo == null || roundNo <= 1) {
+      return;
+    }
+    if (currentRoundSampleItemCount(proofRequestId) == 0) {
+      throw business(
+          HttpStatus.BAD_REQUEST,
+          "REPROOF_CURRENT_PATTERN_REQUIRED",
+          "再校正では今回追加するパタンを1件以上登録してください。前回パタンは参照用にロックされています。");
+    }
   }
 
   private ProofBusinessException business(HttpStatus status, String code, String message) {
@@ -1991,22 +2199,20 @@ class ProductionWorkflowController {
   }
 
   private void copyReproofPatternItems(long previousProofId, long newProofId, long caseId) {
-    List<Long> reproofPatternIds =
+    List<Long> previousPatternIds =
         jdbcTemplate.query(
             """
             select i.sample_item_id
             from production_proof_sample_items i
-            join production_proof_sample_feedback_items f on f.sample_item_id = i.sample_item_id
             where i.proof_request_id = ?
-              and f.decision <> 'OK'
             order by i.sort_order, i.sample_item_id
             """,
             (rs, rowNum) -> rs.getLong("sample_item_id"),
             previousProofId);
     int sort = 10;
-    for (Long reproofPatternId : reproofPatternIds) {
-      Long newSampleItemId = copySampleItem(reproofPatternId, newProofId, caseId, sort);
-      copySampleItemFiles(reproofPatternId, newSampleItemId, caseId);
+    for (Long previousPatternId : previousPatternIds) {
+      Long newSampleItemId = copySampleItem(previousPatternId, newProofId, caseId, sort);
+      copySampleItemFiles(previousPatternId, newSampleItemId, caseId);
       sort += 10;
     }
   }
@@ -2041,7 +2247,7 @@ class ProductionWorkflowController {
                     (proof_request_id, case_id, source_sample_item_id, item_name, customer_requirement,
                      customer_file_id, planned_quantity, status, sort_order)
                   select ?, ?, sample_item_id, item_name, customer_requirement, customer_file_id,
-                         planned_quantity, 'PLANNED', ?
+                         planned_quantity, 'CARRIED_OVER_LOCKED', ?
                   from production_proof_sample_items
                   where sample_item_id = ?
                   """,
@@ -2120,30 +2326,85 @@ class ProductionWorkflowController {
         proofRequestId);
   }
 
+  private List<Long> lockedCarryoverSampleItemIds(long proofRequestId) {
+    return jdbcTemplate.query(
+        """
+        select sample_item_id
+        from production_proof_sample_items
+        where proof_request_id = ?
+          and status = ?
+        order by sort_order, sample_item_id
+        """,
+        (rs, rowNum) -> rs.getLong("sample_item_id"),
+        proofRequestId,
+        CARRIED_OVER_LOCKED);
+  }
+
+  private int currentRoundSampleItemCount(long proofRequestId) {
+    Integer count =
+        jdbcTemplate.queryForObject(
+            """
+            select count(*)
+            from production_proof_sample_items
+            where proof_request_id = ?
+              and status <> ?
+            """,
+            Integer.class,
+            proofRequestId,
+            CARRIED_OVER_LOCKED);
+    return count == null ? 0 : count;
+  }
+
   private List<Long> productionSampleItemIds(long proofRequestId) {
     return jdbcTemplate.query(
         """
         select sample_item_id
         from production_proof_sample_items
         where proof_request_id = ?
-          and status <> ?
+          and status not in (?, ?)
         order by sort_order, sample_item_id
         """,
         (rs, rowNum) -> rs.getLong("sample_item_id"),
         proofRequestId,
-        SAMPLE_NOT_REQUIRED);
+        SAMPLE_NOT_REQUIRED,
+        CARRIED_OVER_LOCKED);
   }
 
   private boolean sampleRequiresProduction(long sampleItemId) {
-    String status =
-        jdbcTemplate.queryForObject(
-            "select status from production_proof_sample_items where sample_item_id = ?",
-            String.class,
-            sampleItemId);
-    return !SAMPLE_NOT_REQUIRED.equals(status);
+    return !NON_PRODUCTION_SAMPLE_STATUSES.contains(sampleItemStatus(sampleItemId));
+  }
+
+  private String sampleItemStatus(long sampleItemId) {
+    return jdbcTemplate.queryForObject(
+        "select status from production_proof_sample_items where sample_item_id = ?",
+        String.class,
+        sampleItemId);
+  }
+
+  private String editableSampleStatus(String status) {
+    String normalized = defaultString(status, "PLANNED");
+    if (!EDITABLE_SAMPLE_STATUSES.contains(normalized)) {
+      throw business(
+          HttpStatus.BAD_REQUEST,
+          "INVALID_SAMPLE_ITEM_STATUS",
+          "今回追加するパタンのサンプル提出区分は サンプル提出あり / サンプル提出不要 から選択してください。");
+    }
+    return normalized;
+  }
+
+  private void requireSampleNotRequiredChangeNote(String status, String customerRequirement) {
+    if (SAMPLE_NOT_REQUIRED.equals(status) && (customerRequirement == null || customerRequirement.isBlank())) {
+      throw business(
+          HttpStatus.BAD_REQUEST,
+          "SAMPLE_NOT_REQUIRED_CHANGE_NOTE_REQUIRED",
+          "サンプル提出不要のパタンは顧客原稿要望 / 変更点を入力してください。");
+    }
   }
 
   private void deleteSampleItem(long sampleItemId) {
+    if (CARRIED_OVER_LOCKED.equals(sampleItemStatus(sampleItemId))) {
+      throw business(HttpStatus.BAD_REQUEST, "PROOF_SAMPLE_CARRIED_OVER_LOCKED", "前回から引き継いだロック済みパタンは削除できません。");
+    }
     jdbcTemplate.update("delete from production_proof_sample_feedback_items where sample_item_id = ?", sampleItemId);
     jdbcTemplate.update("delete from production_proof_sample_stock_movements where sample_item_id = ?", sampleItemId);
     jdbcTemplate.update("delete from production_proof_sample_shipments where sample_item_id = ?", sampleItemId);
@@ -2157,12 +2418,15 @@ class ProductionWorkflowController {
         jdbcTemplate.queryForObject(
             """
             select count(*)
-            from production_proof_sample_feedback_items
-            where proof_request_id = ?
-              and decision <> 'OK'
+            from production_proof_sample_feedback_items f
+            join production_proof_sample_items i on i.sample_item_id = f.sample_item_id
+            where f.proof_request_id = ?
+              and i.status <> ?
+              and f.decision <> 'OK'
             """,
             Integer.class,
-            proofRequestId);
+            proofRequestId,
+            CARRIED_OVER_LOCKED);
     return count != null && count > 0;
   }
 
@@ -2178,11 +2442,13 @@ class ProductionWorkflowController {
             from production_proof_sample_items i
             left join production_proof_sample_feedback_items f on f.sample_item_id = i.sample_item_id
             where i.proof_request_id = ?
+              and i.status <> ?
               and coalesce(f.decision, '') <> 'OK'
             """,
             Integer.class,
-            proofRequestId);
-    return count != null && count == 0;
+            proofRequestId,
+            CARRIED_OVER_LOCKED);
+    return currentRoundSampleItemCount(proofRequestId) > 0 && count != null && count == 0;
   }
 
   private LocalDate parseDate(String value) {
@@ -2252,6 +2518,7 @@ class ProductionWorkflowController {
         rs.getObject("customer_id", Long.class),
         rs.getString("customer_name"),
         rs.getString("product_name"),
+        rs.getString("product_category"),
         rs.getDate("request_date") == null ? null : rs.getDate("request_date").toLocalDate().toString(),
         rs.getDate("planned_delivery_date") == null
             ? null
@@ -2274,8 +2541,11 @@ class ProductionWorkflowController {
         select h.proof_handoff_id, h.prepress_status, h.factory_share_status, h.shared_at, h.assignee_name,
                h.sample_factory_type, h.sample_factory_id,
                h.production_factory_type, h.production_factory_id,
-               h.factories_same_flag, h.factory_selection_note
+               h.factories_same_flag, h.factory_selection_note,
+               h.prepress_material_checked_flag, h.prepress_material_checked_at,
+               u.display_name as prepress_material_checked_by_name
         from production_proof_handoffs h
+        left join platform_users u on u.user_id = h.prepress_material_checked_by
         where proof_request_id = ?
         """,
         (rs, rowNum) ->
@@ -2294,7 +2564,12 @@ class ProductionWorkflowController {
                 rs.getObject("production_factory_id", Long.class),
                 null,
                 rs.getBoolean("factories_same_flag"),
-                rs.getString("factory_selection_note")),
+                rs.getString("factory_selection_note"),
+                rs.getBoolean("prepress_material_checked_flag"),
+                rs.getTimestamp("prepress_material_checked_at") == null
+                    ? null
+                    : rs.getTimestamp("prepress_material_checked_at").toLocalDateTime().toString(),
+                rs.getString("prepress_material_checked_by_name")),
         proofRequestId);
   }
 
@@ -3096,6 +3371,7 @@ class ProductionWorkflowController {
       Long customerId,
       String customerName,
       String productName,
+      String productCategory,
       String requestDate,
       String plannedDeliveryDate,
       String plannedQuantity,
@@ -3122,7 +3398,10 @@ class ProductionWorkflowController {
       Long productionFactoryId,
       String productionFactoryName,
       boolean factoriesSame,
-      String factorySelectionNote) {}
+      String factorySelectionNote,
+      boolean prepressMaterialChecked,
+      String prepressMaterialCheckedAt,
+      String prepressMaterialCheckedByName) {}
 
   record ShareFactoryInput(
       String sampleFactoryType,
@@ -3364,6 +3643,8 @@ class ProductionWorkflowController {
       Long ownerUserId,
       String visibility,
       String status,
+      String productCategory,
+      boolean defaultForCategory,
       String createdAt,
       String updatedAt) {}
 
@@ -3386,6 +3667,8 @@ class ProductionWorkflowController {
       String templateName,
       String visibility,
       String status,
+      String productCategory,
+      Boolean defaultForCategory,
       List<SaveProofRequestTemplateFieldInput> fields) {}
 
   record SaveProofRequestTemplateFieldInput(
@@ -3401,6 +3684,8 @@ class ProductionWorkflowController {
   record ProofRequestFormDto(
       Long templateId,
       String templateName,
+      String productCategory,
+      boolean defaultForCategory,
       List<ProofRequestFormValueDto> fields) {}
 
   record ProofRequestFormValueDto(

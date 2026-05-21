@@ -984,6 +984,7 @@ export type ProofDetail = {
     customerId?: number;
     customerName: string;
     productName: string;
+    productCategory?: string;
     requestDate?: string;
     plannedDeliveryDate?: string;
     plannedQuantity?: string;
@@ -1011,6 +1012,9 @@ export type ProofDetail = {
     productionFactoryName?: string;
     factoriesSame?: boolean;
     factorySelectionNote?: string;
+    prepressMaterialChecked?: boolean;
+    prepressMaterialCheckedAt?: string;
+    prepressMaterialCheckedByName?: string;
   };
   handoffFiles: Array<{ id: number; fileRole: string; fileName: string; ownerName?: string; status: string }>;
   receiving: { proofReceivingId: number; receivedDate?: string; receiverName?: string; receivedQuantity?: number; appearanceResult?: string; trackingNo?: string; deliveryCompany?: string; shippedDate?: string; arrivedDate?: string; status: string; remark?: string };
@@ -1145,6 +1149,8 @@ export type ProofRequestTemplateSummary = {
   ownerUserId?: number;
   visibility: string;
   status: string;
+  productCategory?: string;
+  defaultForCategory?: boolean;
   createdAt?: string;
   updatedAt?: string;
 };
@@ -1170,6 +1176,8 @@ export type ProofRequestFormField = {
 export type ProofRequestForm = {
   templateId?: number;
   templateName?: string;
+  productCategory?: string;
+  defaultForCategory?: boolean;
   fields: ProofRequestFormField[];
 };
 
@@ -1394,6 +1402,8 @@ export type ProductionDeliveryPackage = {
   reprintRootCaseId?: number;
   reprintRootCaseNo?: string;
   reprintNo?: number;
+  salesUserId?: number;
+  salesUserName?: string;
   customerName: string;
   productName: string;
   caseStatus: string;
@@ -1428,6 +1438,12 @@ export type ProductionDeliveryPackage = {
 	  deliveryDocumentConfirmations: ProductionDeliveryDocumentConfirmation[];
 	  plateReleasePrintItems?: ProductionPlateReleasePrintItem[];
 	};
+
+export type CreateReprintCaseInput = {
+  reprintType: 'FULL' | 'PARTIAL';
+  selectedSkuItemIds?: number[];
+  salesUserId?: number;
+};
 
 export type ProductionDeliveryDocumentConfirmation = {
   confirmationId: number;
@@ -2530,8 +2546,9 @@ export class TcpApiClient {
     return this.request(`/api/production/v1/proofs/${encodeURIComponent(proofNo)}`);
   }
 
-  async listProofRequestTemplates(): Promise<ProofRequestTemplateSummary[]> {
-    return this.request('/api/production/v1/proof-request-templates');
+  async listProofRequestTemplates(productCategory?: string): Promise<ProofRequestTemplateSummary[]> {
+    const query = productCategory ? `?productCategory=${encodeURIComponent(productCategory)}` : '';
+    return this.request(`/api/production/v1/proof-request-templates${query}`);
   }
 
   async getProofRequestTemplate(templateId: number): Promise<ProofRequestTemplateDetail> {
@@ -2656,6 +2673,10 @@ export class TcpApiClient {
     return this.request(`/api/production/v1/proof-handoffs/${proofRequestId}/return-sales`, { method: 'POST' });
   }
 
+  async confirmProofPrepressMaterials(proofRequestId: number): Promise<ProofDetail> {
+    return this.request(`/api/production/v1/proof-handoffs/${proofRequestId}/confirm-materials`, { method: 'POST' });
+  }
+
   async shareProofToFactory(proofRequestId: number, input: { sampleFactoryType?: string; sampleFactoryId?: number; factoriesSame?: boolean; productionFactoryType?: string; productionFactoryId?: number; factorySelectionNote?: string } = {}): Promise<ProofDetail> {
     return this.request(`/api/production/v1/proof-handoffs/${proofRequestId}/share-factory`, {
       method: 'POST',
@@ -2716,8 +2737,12 @@ export class TcpApiClient {
     return this.request(`/api/production/v1/production-delivery-packages/by-case/${caseId}`);
   }
 
-  async createReprintCase(sourceCaseId: number): Promise<CaseSummary> {
-    return this.request(`/api/production/v1/production-delivery-packages/reprints/from-case/${sourceCaseId}`, { method: 'POST' });
+  async createReprintCase(sourceCaseId: number, input?: CreateReprintCaseInput): Promise<CaseSummary> {
+    return this.request(`/api/production/v1/production-delivery-packages/reprints/from-case/${sourceCaseId}`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input ?? {})
+    });
   }
 
   async initializeProductionSkus(packageId: number): Promise<ProductionDeliveryPackage> {

@@ -13,6 +13,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Locale;
@@ -51,6 +52,10 @@ class ProductionDeliveryPackageController {
           "WAITING_PURCHASE_POSTING",
           "POSTED",
           "COMPLETED");
+  private static final String REPRINT_TYPE_FULL = "FULL";
+  private static final String REPRINT_TYPE_PARTIAL = "PARTIAL";
+  private static final String REPRINT_EXCLUDED_REASON = "部分再版対象外";
+  private static final String CARRIED_OVER_LOCKED = "CARRIED_OVER_LOCKED";
   private static final String OUTPUT_TARGET_IN_HOUSE_FACTORY = "IN_HOUSE_FACTORY";
   private static final String OUTPUT_TARGET_THIRD_PARTY = "THIRD_PARTY";
 
@@ -68,19 +73,23 @@ class ProductionDeliveryPackageController {
 
   @PostMapping("/reprints/from-case/{sourceCaseId}")
   @Transactional
-  ReprintCaseDto createReprintCase(@PathVariable("sourceCaseId") long sourceCaseId, CurrentUser user) {
+  ReprintCaseDto createReprintCase(
+      @PathVariable("sourceCaseId") long sourceCaseId,
+      @RequestBody(required = false) ReprintCaseInput input,
+      CurrentUser user) {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
     SourceCase source = sourceCase(sourceCaseId);
     if (!REPRINT_SOURCE_STATUSES.contains(source.status())) {
       throw business(HttpStatus.BAD_REQUEST, "REPRINT_SOURCE_NOT_READY", "完成後の案件のみ再版作成できます。");
     }
     long sourcePackageId = currentPackageId(sourceCaseId);
+    Set<Long> selectedSourceSkuIds = selectedReprintSkuIds(sourcePackageId, input);
+    Long salesUserId = resolveReprintSalesUserId(input, user);
     long rootCaseId = source.reprintRootCaseId() == null ? source.caseId() : source.reprintRootCaseId();
     String rootCaseNo = rootCaseNo(rootCaseId);
     int reprintNo = nextReprintNo(rootCaseId);
     String caseNo = uniqueReprintCaseNo(rootCaseNo, reprintNo);
     long newCaseId = nextCaseId();
-    Long salesUserId = user == null ? source.salesUserId() : user.userId();
     jdbcTemplate.update(
         """
         insert into core_cases
@@ -116,10 +125,11 @@ class ProductionDeliveryPackageController {
         source.expectedDeliveryStartDate(),
         source.expectedDeliveryEndDate(),
         source.salesGroup());
-    appendCaseHistory(newCaseId, salesUserId, "再版案件作成", "case", String.valueOf(source.caseId()),
+    Long actorUserId = user == null ? salesUserId : user.userId();
+    appendCaseHistory(newCaseId, actorUserId, "再版案件作成", "case", String.valueOf(source.caseId()),
         "再版元案件: " + source.caseNo());
     copyLatestQuoteInstruction(source.caseId(), newCaseId, salesUserId);
-    long newPackageId = copyProductionPackage(sourcePackageId, newCaseId);
+    long newPackageId = copyProductionPackage(sourcePackageId, newCaseId, selectedSourceSkuIds);
     return reprintCase(newCaseId, newPackageId);
   }
 
@@ -296,6 +306,94 @@ class ProductionDeliveryPackageController {
         caseId);
   }
 
+  private Set<Long> selectedReprintSkuIds(long sourcePackageId, ReprintCaseInput input) {
+    List<SourceSkuSelectionRow> sourceRows =
+        jdbcTemplate.query(
+            """
+            select production_sku_item_id, excluded_from_production
+            from production_sku_items
+            where package_id = ?
+            order by sort_order, production_sku_item_id
+            """,
+            (rs, rowNum) ->
+                new SourceSkuSelectionRow(
+                    rs.getLong("production_sku_item_id"),
+                    rs.getBoolean("excluded_from_production")),
+            sourcePackageId);
+    Set<Long> activeSourceSkuIds = new LinkedHashSet<>();
+    for (SourceSkuSelectionRow row : sourceRows) {
+      if (!row.excludedFromProduction()) {
+        activeSourceSkuIds.add(row.skuItemId());
+      }
+    }
+
+    String reprintType = normalizeReprintType(input == null ? null : input.reprintType());
+    if (REPRINT_TYPE_FULL.equals(reprintType)) {
+      return activeSourceSkuIds;
+    }
+
+    List<Long> selectedSkuItemIds = input == null ? List.of() : defaultList(input.selectedSkuItemIds());
+    if (selectedSkuItemIds.isEmpty()) {
+      throw business(HttpStatus.BAD_REQUEST, "REPRINT_SKU_REQUIRED", "部分再版では対象柄を1件以上選択してください。");
+    }
+    Set<Long> selected = new LinkedHashSet<>();
+    for (Long skuItemId : selectedSkuItemIds) {
+      if (skuItemId == null || !activeSourceSkuIds.contains(skuItemId)) {
+        throw business(HttpStatus.BAD_REQUEST, "REPRINT_SKU_NOT_IN_SOURCE", "選択された柄が再版元の生産対象に含まれていません。");
+      }
+      selected.add(skuItemId);
+    }
+    return selected;
+  }
+
+  private String normalizeReprintType(String value) {
+    String normalized = defaultString(value, REPRINT_TYPE_FULL).trim().toUpperCase(Locale.ROOT);
+    if (REPRINT_TYPE_FULL.equals(normalized) || REPRINT_TYPE_PARTIAL.equals(normalized)) {
+      return normalized;
+    }
+    throw business(HttpStatus.BAD_REQUEST, "INVALID_REPRINT_TYPE", "再版区分が正しくありません。");
+  }
+
+  private Long resolveReprintSalesUserId(ReprintCaseInput input, CurrentUser user) {
+    Long requestedSalesUserId = input == null ? null : input.salesUserId();
+    String role = user == null ? null : user.roleCode();
+    Long salesUserId;
+    if ("ADMIN".equals(role)) {
+      if (requestedSalesUserId == null) {
+        throw business(HttpStatus.BAD_REQUEST, "REPRINT_SALES_USER_REQUIRED", "営業担当を選択してください。");
+      }
+      salesUserId = requestedSalesUserId;
+    } else if ("SALES_MANAGER".equals(role)) {
+      salesUserId = requestedSalesUserId == null ? user.userId() : requestedSalesUserId;
+    } else {
+      salesUserId = user == null ? null : user.userId();
+      if (requestedSalesUserId != null && !requestedSalesUserId.equals(salesUserId)) {
+        throw business(HttpStatus.FORBIDDEN, "REPRINT_SALES_USER_FORBIDDEN", "他の営業担当は指定できません。");
+      }
+    }
+    if (salesUserId == null) {
+      throw business(HttpStatus.BAD_REQUEST, "REPRINT_SALES_USER_REQUIRED", "営業担当を選択してください。");
+    }
+    validateReprintSalesUser(salesUserId);
+    return salesUserId;
+  }
+
+  private void validateReprintSalesUser(long salesUserId) {
+    long count =
+        count(
+            """
+            select count(*)
+            from platform_users
+            where user_id = ?
+              and status = 'ACTIVE'
+              and role_code in ('SALES', 'SALES_MANAGER')
+            """,
+            salesUserId);
+    if (count == 0) {
+      throw business(HttpStatus.BAD_REQUEST, "REPRINT_SALES_USER_INVALID", "有効な営業担当を選択してください。");
+    }
+  }
+
   private String rootCaseNo(long rootCaseId) {
     String caseNo = firstString("select case_no from core_cases where case_id = ?", rootCaseId);
     if (!hasText(caseNo)) {
@@ -365,14 +463,14 @@ class ProductionDeliveryPackageController {
         sourceCaseId);
   }
 
-  private long copyProductionPackage(long sourcePackageId, long newCaseId) {
+  private long copyProductionPackage(long sourcePackageId, long newCaseId, Set<Long> selectedSourceSkuIds) {
     long newPackageId = copyPackageHeader(sourcePackageId, newCaseId);
     copySpecification(sourcePackageId, newPackageId);
     copyRoute(sourcePackageId, newPackageId);
-    Map<Long, Long> skuMap = copySkuItems(sourcePackageId, newPackageId);
+    Map<Long, Long> skuMap = copySkuItems(sourcePackageId, newPackageId, selectedSourceSkuIds);
     Map<Long, Long> addressMap = copyDeliveryAddresses(sourcePackageId, newPackageId);
     Map<Long, Long> planMap = copyDeliveryPlans(sourcePackageId, newPackageId, addressMap);
-    copyDeliveryPlanItems(sourcePackageId, skuMap, planMap);
+    copyDeliveryPlanItems(sourcePackageId, skuMap, planMap, selectedSourceSkuIds);
     copyOverviewKeys(sourcePackageId, newPackageId);
     copyDetailItems(sourcePackageId, newPackageId);
     copyCustomerRequirements(sourcePackageId, newPackageId, newCaseId);
@@ -445,7 +543,7 @@ class ProductionDeliveryPackageController {
         sourcePackageId);
   }
 
-  private Map<Long, Long> copySkuItems(long sourcePackageId, long newPackageId) {
+  private Map<Long, Long> copySkuItems(long sourcePackageId, long newPackageId, Set<Long> selectedSourceSkuIds) {
     List<SkuCopyRow> rows =
         jdbcTemplate.query(
             """
@@ -492,6 +590,9 @@ class ProductionDeliveryPackageController {
             sourcePackageId);
     Map<Long, Long> idMap = new HashMap<>();
     for (SkuCopyRow row : rows) {
+      boolean selectedForProduction = selectedSourceSkuIds.contains(row.skuItemId());
+      boolean excludedFromProduction = !selectedForProduction;
+      String excludedReason = excludedFromProduction ? defaultString(row.excludedReason(), REPRINT_EXCLUDED_REASON) : row.excludedReason();
       KeyHolder keyHolder = new GeneratedKeyHolder();
       jdbcTemplate.update(
           connection -> {
@@ -533,8 +634,8 @@ class ProductionDeliveryPackageController {
 	            statement.setString(22, row.cartonLabelName());
 	            statement.setBoolean(23, row.addedAfterProof());
 	            statement.setString(24, row.addedReason());
-	            statement.setBoolean(25, row.excludedFromProduction());
-	            statement.setString(26, row.excludedReason());
+	            statement.setBoolean(25, excludedFromProduction);
+	            statement.setString(26, excludedReason);
 	            statement.setString(27, row.remark());
             return statement;
           },
@@ -673,7 +774,7 @@ class ProductionDeliveryPackageController {
   }
 
   private void copyDeliveryPlanItems(
-      long sourcePackageId, Map<Long, Long> skuMap, Map<Long, Long> planMap) {
+      long sourcePackageId, Map<Long, Long> skuMap, Map<Long, Long> planMap, Set<Long> selectedSourceSkuIds) {
     jdbcTemplate
         .query(
             """
@@ -702,7 +803,7 @@ class ProductionDeliveryPackageController {
             row -> {
               Long newPlanId = planMap.get(row.deliveryPlanId());
               Long newSkuId = skuMap.get(row.skuItemId());
-              if (newPlanId == null || newSkuId == null) {
+              if (newPlanId == null || newSkuId == null || !selectedSourceSkuIds.contains(row.skuItemId())) {
                 return;
               }
               jdbcTemplate.update(
@@ -1431,6 +1532,8 @@ class ProductionDeliveryPackageController {
         identity.reprintRootCaseId(),
         identity.reprintRootCaseNo(),
         identity.reprintNo(),
+        identity.salesUserId(),
+        identity.salesUserName(),
         identity.customerName(),
         identity.productName(),
         identity.caseStatus(),
@@ -1501,8 +1604,11 @@ class ProductionDeliveryPackageController {
         """,
         identity.packageId(),
         identity.packageId());
-    initializeSkuItems(identity.packageId(), identity.sourceProofRequestId());
-    syncSkuItemsFromProof(identity.packageId(), identity.sourceProofRequestId());
+    if (!"REPRINT".equals(identity.caseType())) {
+      initializeSkuItems(identity.packageId(), identity.sourceProofRequestId());
+      syncSkuItemsFromProof(identity.packageId(), identity.sourceProofRequestId());
+    }
+    initializeColorPrintInstruction(identity);
     initializeFactoryFromProof(identity);
     initializeCustomerDeliveryAddress(identity);
     initializeSampleDeliveryAddresses(identity);
@@ -1890,12 +1996,59 @@ class ProductionDeliveryPackageController {
     }
   }
 
+  private void initializeColorPrintInstruction(PackageIdentity identity) {
+    if ("REPRINT".equals(identity.caseType())
+        || identity.sourceProofRequestId() == null
+        || hasText(identity.colorPrintInstruction())) {
+      return;
+    }
+    String instruction = proofColorPrintInstruction(identity.sourceProofRequestId());
+    if (!hasText(instruction)) {
+      return;
+    }
+    jdbcTemplate.update(
+        """
+        update production_delivery_packages
+        set color_print_instruction = ?
+        where production_delivery_package_id = ?
+          and (color_print_instruction is null or color_print_instruction = '')
+        """,
+        instruction,
+        identity.packageId());
+  }
+
+  private String proofColorPrintInstruction(long sourceProofRequestId) {
+    List<String> lines = new ArrayList<>();
+    for (ProofSampleCandidate candidate : finalProofSampleRepresentatives(sourceProofRequestId).values()) {
+      if (!"OK".equals(candidate.decision())) {
+        continue;
+      }
+      List<String> details = new ArrayList<>();
+      if (hasText(candidate.customerRequirement())) {
+        details.add("顧客要望/変更点: " + candidate.customerRequirement().trim());
+      }
+      if (hasText(candidate.feedbackReason())) {
+        details.add("フィードバック: " + candidate.feedbackReason().trim());
+      }
+      if (hasText(candidate.feedbackComment())) {
+        details.add("補足: " + candidate.feedbackComment().trim());
+      }
+      String name = defaultString(candidate.itemName(), "パタン");
+      lines.add(details.isEmpty() ? "- " + name : "- " + name + "\n  " + String.join("\n  ", details));
+    }
+    if (lines.isEmpty()) {
+      return null;
+    }
+    return "校正OKパタン:\n" + String.join("\n", lines);
+  }
+
   private Map<Long, ProofSampleCandidate> finalProofSampleRepresentatives(long sourceProofRequestId) {
     List<ProofSampleCandidate> candidates =
         jdbcTemplate.query(
             """
-            select i.sample_item_id, i.sort_order, i.item_name, i.customer_file_id,
-                   r.proof_request_id, r.round_no, f.feedback_item_id, f.decision
+            select i.sample_item_id, i.sort_order, i.item_name, i.customer_requirement,
+                   i.customer_file_id, r.proof_request_id, r.round_no,
+                   f.feedback_item_id, f.decision, f.reason, f.comment
             from production_proof_sample_items i
             join production_proof_requests r on r.proof_request_id = i.proof_request_id
             left join production_proof_sample_feedback_items f on f.sample_item_id = i.sample_item_id
@@ -1904,6 +2057,7 @@ class ProductionDeliveryPackageController {
               from production_proof_requests source
               where source.proof_request_id = ?
             )
+              and coalesce(i.status, '') <> ?
             order by i.sort_order, r.round_no, i.sample_item_id
             """,
             (rs, rowNum) -> {
@@ -1916,11 +2070,15 @@ class ProductionDeliveryPackageController {
                   rs.getInt("round_no"),
                   rs.getInt("sort_order"),
                   rs.getString("item_name"),
+                  rs.getString("customer_requirement"),
                   rs.getObject("customer_file_id", Long.class),
                   rs.getObject("feedback_item_id", Long.class),
-                  rs.getString("decision"));
+                  rs.getString("decision"),
+                  rs.getString("reason"),
+                  rs.getString("comment"));
             },
-            sourceProofRequestId);
+            sourceProofRequestId,
+            CARRIED_OVER_LOCKED);
     Map<Long, ProofSampleCandidate> representatives = new LinkedHashMap<>();
     for (ProofSampleCandidate candidate : candidates) {
       ProofSampleCandidate current = representatives.get(candidate.rootSampleItemId());
@@ -2899,6 +3057,7 @@ class ProductionDeliveryPackageController {
                 limit 1) as customer_order_status,
                c.case_type, c.source_case_id, source_case.case_no as source_case_no,
                c.reprint_root_case_id, reprint_root.case_no as reprint_root_case_no, c.reprint_no,
+               c.sales_user_id, sales_user.display_name as sales_user_name,
                c.customer_name, c.product_name, c.status as case_status, p.source_proof_request_id,
                p.spec_template_id, p.package_status, p.label_title, p.production_note, p.delivery_note, p.delivery_address_text,
                p.release_type, p.contact_filled_date, p.manufacturing_owner,
@@ -2909,6 +3068,7 @@ class ProductionDeliveryPackageController {
         join core_cases c on c.case_id = p.case_id
         left join core_cases source_case on source_case.case_id = c.source_case_id
         left join core_cases reprint_root on reprint_root.case_id = c.reprint_root_case_id
+        left join platform_users sales_user on sales_user.user_id = c.sales_user_id
         where p.production_delivery_package_id = ?
         """,
         (rs, rowNum) ->
@@ -2924,6 +3084,8 @@ class ProductionDeliveryPackageController {
                 rs.getObject("reprint_root_case_id", Long.class),
                 rs.getString("reprint_root_case_no"),
                 rs.getObject("reprint_no", Integer.class),
+                rs.getObject("sales_user_id", Long.class),
+                rs.getString("sales_user_name"),
                 rs.getString("customer_name"),
                 rs.getString("product_name"),
                 rs.getString("case_status"),
@@ -3347,6 +3509,10 @@ class ProductionDeliveryPackageController {
     return hasText(value) ? value : fallback;
   }
 
+  private static <T> List<T> defaultList(List<T> values) {
+    return values == null ? List.of() : values;
+  }
+
   private static boolean hasText(String value) {
     return value != null && !value.isBlank();
   }
@@ -3377,6 +3543,8 @@ class ProductionDeliveryPackageController {
       Long reprintRootCaseId,
       String reprintRootCaseNo,
       Integer reprintNo,
+      Long salesUserId,
+      String salesUserName,
       String customerName,
       String productName,
       String caseStatus,
@@ -3422,6 +3590,10 @@ class ProductionDeliveryPackageController {
       Date expectedDeliveryEndDate,
       String salesGroup,
       Long reprintRootCaseId) {}
+
+  record SourceSkuSelectionRow(long skuItemId, boolean excludedFromProduction) {}
+
+  record ReprintCaseInput(String reprintType, List<Long> selectedSkuItemIds, Long salesUserId) {}
 
   record SpecTemplateDefaults(
       long specTemplateId,
@@ -3584,9 +3756,12 @@ class ProductionDeliveryPackageController {
       int roundNo,
       int sortOrder,
       String itemName,
+      String customerRequirement,
       Long customerFileId,
       Long feedbackItemId,
-      String decision) {
+      String decision,
+      String feedbackReason,
+      String feedbackComment) {
     boolean isBetterRepresentativeThan(ProofSampleCandidate current, long sourceProofRequestId) {
       int score = representativeScore(sourceProofRequestId);
       int currentScore = current.representativeScore(sourceProofRequestId);
@@ -3655,6 +3830,8 @@ class ProductionDeliveryPackageController {
       Long reprintRootCaseId,
       String reprintRootCaseNo,
       Integer reprintNo,
+      Long salesUserId,
+      String salesUserName,
       String customerName,
       String productName,
       String caseStatus,

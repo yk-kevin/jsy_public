@@ -69,6 +69,21 @@ function proofRoundLabel(roundNo: number) {
   return labels[roundNo] ?? `第${roundNo}版`;
 }
 
+function proofRoundStatusLabel(status?: string) {
+  const labels: Record<string, string> = {
+    PROOF_REQUEST_CREATED: '校正依頼準備中',
+    REQUESTED: '校正依頼済み',
+    PLATEMAKING_IN_PROGRESS: '制版処理中',
+    PROOF_SAMPLE_IN_PROGRESS: 'サンプル製作中',
+    PROOF_SAMPLE_RECEIVING: '顧客フィードバック待ち',
+    REPROOF_REQUIRED: '再校正',
+    PROOF_APPROVED: '校了',
+    WAITING_PLATE_RELEASE: '下版待ち',
+    COMPLETED: '完了'
+  };
+  return status ? labels[status] ?? status : '';
+}
+
 function samplePatternName(index: number) {
   let cursor = index + 1;
   let label = '';
@@ -84,6 +99,11 @@ const sampleRequirementOptions = [
   { value: 'PLANNED', label: 'サンプル提出あり' },
   { value: 'SAMPLE_NOT_REQUIRED', label: 'サンプル提出不要' }
 ];
+const CARRIED_OVER_LOCKED = 'CARRIED_OVER_LOCKED';
+
+function isCarriedOverLocked(item?: Partial<ProofSampleItem>) {
+  return item?.status === CARRIED_OVER_LOCKED;
+}
 
 export function ProofDetailPage() {
   const { id } = useParams();
@@ -107,11 +127,11 @@ export function ProofDetailPage() {
       throw new Error('校正依頼番号が指定されていません。');
     }
     const loaded = await platformClient.getProof(id);
-    const [proofFiles, originalFiles, templateRows, loadedForm, factoryRows] = await Promise.all([
+    const [proofFiles, originalFiles, templateRows, loadedFormResult, factoryRows] = await Promise.all([
       platformClient.listBusinessFiles('proof', String(loaded.main.proofRequestId)),
       platformClient.listBusinessFiles('case', String(loaded.main.caseId)),
-      platformClient.listProofRequestTemplates(),
-      platformClient.getProofRequestForm(id),
+      platformClient.listProofRequestTemplates(loaded.main.productCategory),
+      platformClient.getProofRequestForm(id).catch(() => undefined),
       platformClient.listFactories()
     ]);
     setProof(loaded);
@@ -119,8 +139,8 @@ export function ProofDetailPage() {
     setCaseFiles(Array.isArray(originalFiles) ? originalFiles : []);
     setTemplates(Array.isArray(templateRows) ? templateRows : []);
     setFactories(Array.isArray(factoryRows) ? factoryRows : []);
-    setRequestForm(loadedForm);
-    form.setFieldsValue(formValues(loadedForm));
+    setRequestForm(loadedFormResult);
+    form.setFieldsValue(formValues(loadedFormResult));
     sampleForm.setFieldsValue({
       items: (loaded.sampleItems ?? []).map((item) => ({
         sampleItemId: item.sampleItemId,
@@ -147,13 +167,24 @@ export function ProofDetailPage() {
   const canEditRequestForm =
     canEditSales || (hasRole(user, ['ADMIN', 'PREPRESS']) && !readonly && isPrepressEditableStatus(main?.status));
   const canUploadPrepressDesign = hasRole(user, ['ADMIN', 'PREPRESS']) && !readonly && isPrepressEditableStatus(main?.status);
-  const canSendPrepress = hasRole(user, ['ADMIN', 'SALES', 'SALES_MANAGER']) && !readonly && isSalesEditableStatus(main?.status);
+  const hasCurrentRoundPattern = (proof?.sampleItems ?? []).some((item) => !isCarriedOverLocked(item));
+  const canSendPrepress =
+    hasRole(user, ['ADMIN', 'SALES', 'SALES_MANAGER']) &&
+    !readonly &&
+    isSalesEditableStatus(main?.status) &&
+    ((main?.roundNo ?? 1) <= 1 || hasCurrentRoundPattern);
   const canReturnToSales =
     hasRole(user, ['ADMIN', 'SALES', 'SALES_MANAGER']) && !readonly && main?.status === 'PLATEMAKING_IN_PROGRESS';
+  const canConfirmPrepressMaterials =
+    hasRole(user, ['ADMIN', 'PREPRESS', 'SALES_MANAGER']) &&
+    !readonly &&
+    isPrepressEditableStatus(main?.status) &&
+    !proof?.handoff.prepressMaterialChecked;
   const canShareFactory =
     hasRole(user, ['ADMIN', 'PREPRESS', 'SALES_MANAGER']) &&
     !readonly &&
     isPrepressEditableStatus(main?.status) &&
+    proof?.handoff.prepressMaterialChecked === true &&
     proof?.handoff.factoryShareStatus !== '工場共有済み';
   const customerOriginalFiles = caseFiles.filter((file) => file.fileType === 'customer_original');
   const rounds = [...(proof?.rounds ?? [])].sort((left, right) => left.roundNo - right.roundNo);
@@ -179,7 +210,7 @@ export function ProofDetailPage() {
   }
 
   async function uploadSampleCustomerFile(file: File, item?: ProofSampleItem) {
-    if (!id || !main || !canEditSales || !item?.sampleItemId) {
+    if (!id || !main || !canEditSales || !item?.sampleItemId || isCarriedOverLocked(item)) {
       message.warning('パタンを保存してから顧客原稿資料をアップロードしてください');
       return false;
     }
@@ -233,7 +264,7 @@ export function ProofDetailPage() {
   }
 
   async function uploadSamplePrepressFile(file: File, item: ProofSampleItem, remark?: string) {
-    if (!id || !main || !canUploadPrepressDesign) {
+    if (!id || !main || !canUploadPrepressDesign || isCarriedOverLocked(item)) {
       message.warning('制版資料をアップロードできる状態ではありません');
       return false;
     }
@@ -303,9 +334,13 @@ export function ProofDetailPage() {
 
   async function sendToPrepress() {
     if (!main || !canSendPrepress) return;
-    const updated = await platformClient.sendProofToPrepress(main.proofRequestId);
-    setProof(updated);
-    message.success('制版へ送信しました');
+    try {
+      const updated = await platformClient.sendProofToPrepress(main.proofRequestId);
+      setProof(updated);
+      message.success('制版へ送信しました');
+    } catch (caught) {
+      message.error(caught instanceof Error ? caught.message : '制版への送信に失敗しました');
+    }
   }
 
   function returnToSalesPreparation() {
@@ -338,14 +373,29 @@ export function ProofDetailPage() {
 
   async function shareToFactory() {
     if (!main || !canShareFactory) return;
-    const values = await shareForm.validateFields();
-    const updated = await platformClient.shareProofToFactory(main.proofRequestId, {
-      ...values,
-      factoriesSame: values.factoriesSame !== 'false'
-    });
-    setProof(updated);
-    setFactoryShareOpen(false);
-    message.success('工場へ共有しました');
+    try {
+      const values = await shareForm.validateFields();
+      const updated = await platformClient.shareProofToFactory(main.proofRequestId, {
+        ...values,
+        factoriesSame: values.factoriesSame !== 'false'
+      });
+      setProof(updated);
+      setFactoryShareOpen(false);
+      message.success('工場へ共有しました');
+    } catch (caught) {
+      message.error(caught instanceof Error ? caught.message : '工場共有に失敗しました');
+    }
+  }
+
+  async function confirmPrepressMaterials() {
+    if (!main || !canConfirmPrepressMaterials) return;
+    try {
+      const updated = await platformClient.confirmProofPrepressMaterials(main.proofRequestId);
+      setProof(updated);
+      message.success('顧客原稿リンク内の資料確認を記録しました');
+    } catch (caught) {
+      message.error(caught instanceof Error ? caught.message : '資料確認の記録に失敗しました');
+    }
   }
 
   async function saveSampleItems() {
@@ -384,6 +434,9 @@ export function ProofDetailPage() {
               onClick={() => returnToSalesPreparation()}
             >
               校正依頼準備中へ戻す
+            </PermissionButton>
+            <PermissionButton permission="shareProofFactory" disabled={!canConfirmPrepressMaterials} onClick={() => void confirmPrepressMaterials()}>
+              資料確認済みにする
             </PermissionButton>
             <PermissionButton permission="shareProofFactory" disabled={!canShareFactory} onClick={() => openFactoryShareModal()}>
               工場へ共有
@@ -429,6 +482,15 @@ export function ProofDetailPage() {
         ) : (
           <Empty description="校正依頼書データがありません" />
         )}
+        {main?.status === 'PLATEMAKING_IN_PROGRESS' && !proof?.handoff.prepressMaterialChecked ? (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginTop: 16 }}
+            title="工場共有前に制版資料確認が必要です。"
+            description="制版担当が顧客原稿リンク内の資料を確認してから、工場へ共有できます。"
+          />
+        ) : null}
         <ProofRequestRevisionHistory revisions={proof?.requestFormRevisions ?? []} />
       </Card>
       <Card
@@ -436,6 +498,15 @@ export function ProofDetailPage() {
         title="顧客原稿・校正パタン"
         extra={<Button type="primary" icon={<SaveOutlined />} disabled={!canEditSales} onClick={() => void saveSampleItems()}>パタン要望を保存</Button>}
       >
+        {main && main.roundNo > 1 && !hasCurrentRoundPattern ? (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 16 }}
+            title="再校正では今回追加するパタンを1件以上登録してください。"
+            description="前回から引き継いだパタンは参照用にロックされています。変更点は追加パタンの顧客原稿要望 / 変更点に記録します。"
+          />
+        ) : null}
         <Form form={sampleForm} layout="vertical" disabled={!canEditSales}>
           <Form.List name="items">
             {(fields, { add, remove }) => (
@@ -443,6 +514,7 @@ export function ProofDetailPage() {
                 {fields.map((field, index) => {
                   const sampleItemId = sampleForm.getFieldValue(['items', field.name, 'sampleItemId']);
                   const item = proof?.sampleItems.find((row) => row.sampleItemId === sampleItemId) ?? proof?.sampleItems[field.name];
+                  const carriedOverLocked = isCarriedOverLocked(item);
                   return (
                     <div className="proof-sample-demand-card" key={field.key}>
                       <div className="proof-sample-demand-fields">
@@ -451,24 +523,36 @@ export function ProofDetailPage() {
                         <Form.Item name={[field.name, 'customerFileId']} hidden><Input /></Form.Item>
                         <Form.Item name={[field.name, 'sortOrder']} hidden initialValue={(index + 1) * 10}><InputNumber /></Form.Item>
                         <Form.Item label="パタン名" name={[field.name, 'itemName']} rules={[{ required: true, message: 'パタン名を入力してください' }]}>
-                          <Input disabled={Boolean(item?.sourceSampleItemId)} placeholder="例: パタンA / B図案" />
+                          <Input disabled={Boolean(item?.sourceSampleItemId) || carriedOverLocked} placeholder="例: パタンA / B図案" />
                         </Form.Item>
-                        {item?.sourceSampleItemId ? <Alert type="info" showIcon title="再校正のパタン名は元パタンから引き継ぐため変更できません。" /> : null}
+                        {carriedOverLocked ? (
+                          <Alert type="info" showIcon title="前回パタン（ロック済み）" description="このパタンは前回校正から参照用に引き継いでいます。今回の生産・発送・フィードバック対象には含めません。" />
+                        ) : item?.sourceSampleItemId ? (
+                          <Alert type="info" showIcon title="再校正のパタン名は元パタンから引き継ぐため変更できません。" />
+                        ) : null}
                         <Form.Item label="サンプル提出" name={[field.name, 'status']} initialValue="PLANNED">
-                          <Select options={sampleRequirementOptions} />
+                          <Select options={sampleRequirementOptions} disabled={carriedOverLocked} />
                         </Form.Item>
                         <Form.Item label="予定数量" name={[field.name, 'plannedQuantity']}>
-                          <InputNumber min={0} style={{ width: '100%' }} />
+                          <InputNumber min={0} style={{ width: '100%' }} disabled={carriedOverLocked} />
                         </Form.Item>
-                        <Form.Item label="顧客原稿要望 / サンプル不要時の変更点" name={[field.name, 'customerRequirement']} className="proof-sample-item-wide">
-                          <Input.TextArea rows={5} placeholder="顧客支給 PNG の説明、パタン差異、希望確認点、サンプル提出不要時の変更箇所" />
+                        <Form.Item
+                          label="顧客原稿要望 / サンプル不要時の変更点"
+                          name={[field.name, 'customerRequirement']}
+                          className="proof-sample-item-wide"
+                        >
+                          <Input.TextArea
+                            rows={5}
+                            disabled={carriedOverLocked}
+                            placeholder="顧客支給 PNG の説明、パタン差異、希望確認点、サンプル提出不要時の変更箇所"
+                          />
                         </Form.Item>
                       </div>
                       <div className="proof-sample-demand-assets">
                         <div className="proof-sample-demand-assets-head">
                           <strong>顧客原稿資料</strong>
-                          <Upload showUploadList={false} beforeUpload={(file) => uploadSampleCustomerFile(file, item)} disabled={!canEditSales || !item?.sampleItemId}>
-                            <Button size="small" icon={<UploadOutlined />} disabled={!canEditSales || !item?.sampleItemId}>
+                          <Upload showUploadList={false} beforeUpload={(file) => uploadSampleCustomerFile(file, item)} disabled={!canEditSales || !item?.sampleItemId || carriedOverLocked}>
+                            <Button size="small" icon={<UploadOutlined />} disabled={!canEditSales || !item?.sampleItemId || carriedOverLocked}>
                               アップロード PNG/PDF
                             </Button>
                           </Upload>
@@ -477,14 +561,14 @@ export function ProofDetailPage() {
                         <SharedFilePreviewGallery files={customerSampleFiles(item)} emptyText="未アップロード顧客原稿資料" />
                         <div className="proof-sample-demand-assets-head proof-sample-prepress-assets-head">
                           <strong>制版デザイン資料</strong>
-                          <Upload showUploadList={false} beforeUpload={(file) => promptSamplePrepressUpload(file, item)} disabled={!canUploadPrepressDesign || !item?.sampleItemId}>
-                            <Button size="small" icon={<UploadOutlined />} disabled={!canUploadPrepressDesign || !item?.sampleItemId}>
+                          <Upload showUploadList={false} beforeUpload={(file) => promptSamplePrepressUpload(file, item)} disabled={!canUploadPrepressDesign || !item?.sampleItemId || carriedOverLocked}>
+                            <Button size="small" icon={<UploadOutlined />} disabled={!canUploadPrepressDesign || !item?.sampleItemId || carriedOverLocked}>
                               アップロードデザイン資料
                             </Button>
                           </Upload>
                         </div>
                         <SharedFilePreviewGallery files={prepressDesignFiles(item)} emptyText="未アップロード制版デザイン資料" />
-                        <Button danger disabled={!canEditSales} onClick={() => remove(field.name)}>削除パタン</Button>
+                        <Button danger disabled={!canEditSales || carriedOverLocked} onClick={() => remove(field.name)}>削除パタン</Button>
                       </div>
                     </div>
                   );
@@ -590,7 +674,7 @@ function ProofRoundSwitcher({
               onClick={() => !active && onSelect(round.proofNo)}
             >
               <span>{proofRoundLabel(round.roundNo)}</span>
-              <span className="proof-round-status">{round.status}</span>
+              <span className="proof-round-status">{proofRoundStatusLabel(round.status)}</span>
             </Button>
           );
         })}
@@ -642,10 +726,20 @@ function ProofRequestTemplateView({
         <ProofField label="案件番号" value={main.caseNo} />
         <ProofField label="顧客" value={main.customerName} />
         <ProofField label="商品名" value={main.productName} />
+        <ProofField label="商品タイプ" value={main.productCategory ?? '—'} />
+        <ProofField label="依頼書分類" value={requestForm?.productCategory ?? '汎用'} />
         <ProofField label="希望納期" value={main.plannedDeliveryDate} />
         <ProofField label="予定数量" value={main.plannedQuantity} />
         <ProofField label="制版担当" value={main.assigneeName ?? proof?.handoff.assigneeName} />
         <ProofField label="工場共有" value={proof?.handoff.factoryShareStatus} />
+        <ProofField
+          label="制版資料確認"
+          value={
+            proof?.handoff.prepressMaterialChecked
+              ? `確認済み${proof.handoff.prepressMaterialCheckedAt ? ` (${proof.handoff.prepressMaterialCheckedAt})` : ''}`
+              : '未確認'
+          }
+        />
       </div>
 
       <div className="proof-request-section">

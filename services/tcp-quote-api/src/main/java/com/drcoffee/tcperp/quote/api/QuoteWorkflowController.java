@@ -508,6 +508,7 @@ class QuoteWorkflowController {
     if (!"DRAFT".equals(template.status())) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "公開できるのは草稿テンプレートのみです。");
     }
+    requireUniqueGridTemplateName(template.templateName(), templateVersionId);
     jdbcTemplate.update(
         """
         update quote_cost_grid_template_versions
@@ -3024,6 +3025,8 @@ class QuoteWorkflowController {
 
   private long copyGridTemplateToDraft(long sourceTemplateVersionId, UpdateGridTemplateInput input, CurrentUser user) {
     GridTemplateDto source = gridTemplateById(sourceTemplateVersionId);
+    String draftTemplateName = defaultString(input == null ? null : input.templateName(), source.templateName());
+    requireUniqueGridTemplateName(draftTemplateName, null);
     KeyHolder keyHolder = new GeneratedKeyHolder();
     jdbcTemplate.update(
         connection -> {
@@ -3035,7 +3038,7 @@ class QuoteWorkflowController {
                   values (?, ?, ?, 'DRAFT', 'PRIVATE', ?, ?)
                   """,
                   new String[] {"template_version_id"});
-          statement.setString(1, defaultString(input == null ? null : input.templateName(), source.templateName()));
+          statement.setString(1, draftTemplateName);
           String productType =
               input == null || input.productType() == null ? source.productType() : nullableString(input.productType());
           statement.setString(2, productType);
@@ -3152,13 +3155,15 @@ class QuoteWorkflowController {
       return;
     }
     GridTemplateDto current = gridTemplateById(templateVersionId);
+    String templateName = defaultString(input.templateName(), current.templateName());
+    requireUniqueGridTemplateName(templateName, templateVersionId);
     jdbcTemplate.update(
         """
         update quote_cost_grid_template_versions
         set template_name = ?, product_type = ?, version_no = ?, visibility = ?, updated_at = current_timestamp
         where template_version_id = ?
         """,
-        defaultString(input.templateName(), current.templateName()),
+        templateName,
         input.productType() == null ? current.productType() : nullableString(input.productType()),
         defaultString(input.versionNo(), current.versionNo()),
         defaultString(input.visibility(), current.visibility()),
@@ -4800,6 +4805,7 @@ class QuoteWorkflowController {
     }
     String name =
         defaultString(input == null ? null : input.templateName(), "原価計算テンプレート " + workbookId);
+    requireUniqueGridTemplateName(name, null);
     KeyHolder keyHolder = new GeneratedKeyHolder();
     jdbcTemplate.update(
         connection -> {
@@ -4822,6 +4828,30 @@ class QuoteWorkflowController {
     copyWorkbookSheetsToTemplate(workbookId, templateVersionId);
     copyTemplateOutputMappings(workbook.templateVersionId(), templateVersionId);
     return templateVersionId;
+  }
+
+  private void requireUniqueGridTemplateName(String templateName, Long currentTemplateVersionId) {
+    if (templateName == null || templateName.isBlank()) {
+      return;
+    }
+    Integer count =
+        currentTemplateVersionId == null
+            ? jdbcTemplate.queryForObject(
+                "select count(*) from quote_cost_grid_template_versions where template_name = ?",
+                Integer.class,
+                templateName)
+            : jdbcTemplate.queryForObject(
+                """
+                select count(*)
+                from quote_cost_grid_template_versions
+                where template_name = ? and template_version_id <> ?
+                """,
+                Integer.class,
+                templateName,
+                currentTemplateVersionId);
+    if (count != null && count > 0) {
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "原価計算テンプレート名は既に使用されています。");
+    }
   }
 
   private void copyWorkbookSheetsToTemplate(long workbookId, long templateVersionId) {
