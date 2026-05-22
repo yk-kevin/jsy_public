@@ -111,6 +111,8 @@ production_product_specifications.spec_template_id
 
 V11 新增 `platform_spec_templates`，用于按客户+商品精确匹配的规格预填。
 
+`cost_grid_template_version_id` 只决定首次创建原価計算 workbook 时使用的模板版本；案件数量候选仍以案件创建 / 编辑时录入的数量为准，模板不覆盖本次案件数量。
+
 ```text
 spec_template_id
 template_code

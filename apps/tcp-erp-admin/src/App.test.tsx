@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { normalizeQuantityCandidates } from './utils/quantityCandidates';
 
 vi.mock('xlsx', async (importOriginal) => {
   const actual = await importOriginal<typeof import('xlsx')>();
@@ -1482,6 +1483,11 @@ beforeEach(() => {
         const matched = platformSpecTemplates.find((template) => template.customerId === customerId && template.productId === productId);
         return matched ? jsonResponse(matched) : jsonResponse({ message: 'not found' }, 404);
       }
+      if (parsedUrl.pathname.match(/^\/api\/platform\/v1\/masters\/spec-templates\/\d+$/)) {
+        const templateId = Number(parsedUrl.pathname.match(/spec-templates\/(\d+)$/)?.[1] ?? 0);
+        const template = platformSpecTemplates.find((item) => item.specTemplateId === templateId);
+        return template ? jsonResponse(template) : jsonResponse({ message: 'not found' }, 404);
+      }
       if (parsedUrl.pathname === '/api/platform/v1/masters/spec-templates') {
         if (init?.method === 'POST') {
           return jsonResponse({ ...platformSpecTemplates[0], specTemplateId: 2, ...JSON.parse(String(init.body ?? '{}')) }, 201);
@@ -2112,6 +2118,12 @@ afterEach(() => {
 });
 
 describe('App', () => {
+  it('parses quantity candidates without merging comma-separated values', () => {
+    expect(normalizeQuantityCandidates(['1000,2000'])).toEqual([1000, 2000]);
+    expect(normalizeQuantityCandidates(['1,000', '2,000'])).toEqual([1000, 2000]);
+    expect(normalizeQuantityCandidates(['1000，2000', '3000'])).toEqual([1000, 2000, 3000]);
+  });
+
   it('renders the SalesOne dashboard shell', async () => {
     render(<App />);
     expect(screen.getAllByText('SalesOne').length).toBeGreaterThan(0);
@@ -2228,7 +2240,8 @@ describe('App', () => {
     expect(formulaButtons.length).toBeGreaterThan(0);
     fireEvent.click(formulaButtons[0]);
     await waitFor(() => expect(screen.getByText('公式編集')).toBeTruthy());
-    expect(screen.getByDisplayValue('=AC13*AF13')).toBeTruthy();
+    expect(screen.getAllByText(/本体 の 発注数量 × 本体 の 単価/).length).toBeGreaterThan(0);
+    expect(screen.getByText('計算式を確認・編集')).toBeTruthy();
   });
 
   it('moves from customer quote feedback to proof list when sample is confirmed', () => {

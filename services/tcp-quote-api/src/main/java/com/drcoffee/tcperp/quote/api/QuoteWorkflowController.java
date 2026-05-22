@@ -274,6 +274,7 @@ class QuoteWorkflowController {
     if (workbookId == null) {
       throw new ResponseStatusException(HttpStatus.NOT_FOUND, "原価計算ブックが見つかりません。");
     }
+    recalculateGridWorkbook(workbookId);
     return gridWorkbook(workbookId);
   }
 
@@ -309,6 +310,7 @@ class QuoteWorkflowController {
   @GetMapping("/grid-workbooks/{workbookId}")
   GridWorkbookDto gridWorkbookEndpoint(@PathVariable("workbookId") long workbookId, CurrentUser user) {
     requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    recalculateGridWorkbook(workbookId);
     return gridWorkbook(workbookId);
   }
 
@@ -419,6 +421,20 @@ class QuoteWorkflowController {
     } else {
       deleteStyleDetailWorkbookRow(workbookId, input);
     }
+    recalculateGridWorkbook(workbookId);
+    return gridWorkbook(workbookId);
+  }
+
+  @PostMapping("/grid-workbooks/{workbookId}/quantity-sheets/sync-rows")
+  GridWorkbookDto syncGridWorkbookQuantityRows(
+      @PathVariable("workbookId") long workbookId,
+      @RequestBody GridWorkbookQuantityRowSyncInput input,
+      CurrentUser user) {
+    requireRole(user, "ADMIN", "SALES", "SALES_MANAGER");
+    if (gridWorkbook(workbookId).readonly()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "過去の見積ラウンドは参照専用です。");
+    }
+    syncCostQuantityWorkbookRows(workbookId, input);
     recalculateGridWorkbook(workbookId);
     return gridWorkbook(workbookId);
   }
@@ -4205,29 +4221,25 @@ class QuoteWorkflowController {
   }
 
   private void addCostQuantityWorkbookRow(long workbookId, GridWorkbookRowMutationInput input) {
-    List<Long> sheetIds = costQuantityWorkbookSheetIds(workbookId);
-    if (sheetIds.isEmpty()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "数量別原価計算シートがありません。");
-    }
-    int insertRowNo = costQuantityInsertRowNo(sheetIds.getFirst());
-    String rowKey = uniqueCostQuantityRowKey(workbookId, insertRowNo);
+    long sheetId = costQuantityWorkbookSheetId(workbookId, input.sheetName());
+    int insertRowNo = costQuantityInsertRowNo(sheetId);
+    String rowKey = uniqueWorkbookSheetRowKey(sheetId, "cost_line_" + insertRowNo);
     String label = input.label() == null || input.label().isBlank() ? "明細" + insertRowNo : input.label().trim();
-    for (Long sheetId : sheetIds) {
-      shiftWorkbookSheetRows(sheetId, insertRowNo, 1);
-      jdbcTemplate.update(
-          """
-          insert into quote_cost_grid_workbook_rows
-            (workbook_sheet_id, row_key, row_no, label, sort_order)
-          values (?, ?, ?, ?, ?)
-          """,
-          sheetId,
-          rowKey,
-          insertRowNo,
-          label,
-          insertRowNo);
-      insertCostQuantityCells(sheetId, rowKey, insertRowNo);
-      expandSummaryRanges(sheetId, insertRowNo);
-    }
+    shiftWorkbookSheetRows(sheetId, insertRowNo, 1);
+    jdbcTemplate.update(
+        """
+        insert into quote_cost_grid_workbook_rows
+          (workbook_sheet_id, row_key, row_no, label, sort_order)
+        values (?, ?, ?, ?, ?)
+        """,
+        sheetId,
+        rowKey,
+        insertRowNo,
+        label,
+        insertRowNo);
+    insertCostQuantityCells(sheetId, rowKey, insertRowNo);
+    expandSummaryRanges(sheetId, insertRowNo);
+    moveSummaryRowToCostQuantityBottom(sheetId);
   }
 
   private void deleteCostQuantityWorkbookRow(long workbookId, GridWorkbookRowMutationInput input) {
@@ -4237,34 +4249,34 @@ class QuoteWorkflowController {
     if ("summary".equals(input.rowKey())) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "集計行は削除できません。");
     }
-    for (Long sheetId : costQuantityWorkbookSheetIds(workbookId)) {
-      Integer rowNo =
-          jdbcTemplate.query(
-                  """
-                  select row_no
-                  from quote_cost_grid_workbook_rows
-                  where workbook_sheet_id = ? and row_key = ?
-                  """,
-                  (rs, rowNum) -> rs.getInt("row_no"),
-                  sheetId,
-                  input.rowKey())
-              .stream()
-              .findFirst()
-              .orElse(null);
-      if (rowNo == null) {
-        continue;
-      }
-      jdbcTemplate.update(
-          "delete from quote_cost_grid_workbook_cells where workbook_sheet_id = ? and row_key = ?",
-          sheetId,
-          input.rowKey());
-      jdbcTemplate.update(
-          "delete from quote_cost_grid_workbook_rows where workbook_sheet_id = ? and row_key = ?",
-          sheetId,
-          input.rowKey());
-      shiftWorkbookSheetRows(sheetId, rowNo + 1, -1);
-      shrinkSummaryRanges(sheetId, rowNo);
+    long sheetId = costQuantityWorkbookSheetId(workbookId, input.sheetName());
+    Integer rowNo =
+        jdbcTemplate.query(
+                """
+                select row_no
+                from quote_cost_grid_workbook_rows
+                where workbook_sheet_id = ? and row_key = ?
+                """,
+                (rs, rowNum) -> rs.getInt("row_no"),
+                sheetId,
+                input.rowKey())
+            .stream()
+            .findFirst()
+            .orElse(null);
+    if (rowNo == null) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "削除対象の明細行が見つかりません。");
     }
+    jdbcTemplate.update(
+        "delete from quote_cost_grid_workbook_cells where workbook_sheet_id = ? and row_key = ?",
+        sheetId,
+        input.rowKey());
+    jdbcTemplate.update(
+        "delete from quote_cost_grid_workbook_rows where workbook_sheet_id = ? and row_key = ?",
+        sheetId,
+        input.rowKey());
+    shiftWorkbookSheetRows(sheetId, rowNo + 1, -1);
+    shrinkSummaryRanges(sheetId, rowNo);
+    moveSummaryRowToCostQuantityBottom(sheetId);
   }
 
   private List<Long> costQuantityWorkbookSheetIds(long workbookId) {
@@ -4277,6 +4289,216 @@ class QuoteWorkflowController {
         """,
         (rs, rowNum) -> rs.getLong("workbook_sheet_id"),
         workbookId);
+  }
+
+  private long costQuantityWorkbookSheetId(long workbookId, String sheetName) {
+    if (sheetName == null || sheetName.isBlank()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "数量シート名を入力してください。");
+    }
+    List<Long> ids =
+        jdbcTemplate.query(
+            """
+            select workbook_sheet_id
+            from quote_cost_grid_workbook_sheets
+            where grid_workbook_id = ? and sheet_role = 'cost_quantity' and sheet_name = ?
+            """,
+            (rs, rowNum) -> rs.getLong("workbook_sheet_id"),
+            workbookId,
+            sheetName);
+    if (ids.isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "数量シートが見つかりません。");
+    }
+    return ids.getFirst();
+  }
+
+  private List<GridWorkbookSheetRef> costQuantityWorkbookSheetRefs(long workbookId) {
+    return jdbcTemplate.query(
+        """
+        select workbook_sheet_id, sheet_name
+        from quote_cost_grid_workbook_sheets
+        where grid_workbook_id = ? and sheet_role = 'cost_quantity'
+        order by sort_order, workbook_sheet_id
+        """,
+        (rs, rowNum) -> new GridWorkbookSheetRef(rs.getLong("workbook_sheet_id"), rs.getString("sheet_name")),
+        workbookId);
+  }
+
+  private void syncCostQuantityWorkbookRows(long workbookId, GridWorkbookQuantityRowSyncInput input) {
+    if (input == null || input.sourceSheetName() == null || input.sourceSheetName().isBlank()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "同期元の数量シートを指定してください。");
+    }
+    List<GridWorkbookSheetRef> sheets = costQuantityWorkbookSheetRefs(workbookId);
+    if (sheets.size() <= 1) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "同期先の数量シートがありません。");
+    }
+    GridWorkbookSheetRef source =
+        sheets.stream()
+            .filter(sheet -> input.sourceSheetName().equals(sheet.sheetName()))
+            .findFirst()
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "同期元の数量シートが見つかりません。"));
+    Integer sourceQuantity = parsePositiveInteger(source.sheetName());
+    List<Map<String, Object>> sourceRows =
+        jdbcTemplate.queryForList(
+            """
+            select row_key, row_no, label, sort_order
+            from quote_cost_grid_workbook_rows
+            where workbook_sheet_id = ?
+            order by sort_order, row_no
+            """,
+            source.id());
+    List<Map<String, Object>> sourceCells =
+        jdbcTemplate.queryForList(
+            """
+            select c.row_key, c.column_key, c.cell_ref, c.cell_role, c.value_type,
+                   c.raw_value, c.formula_text, c.editable, c.sensitive_flag, c.sort_order,
+                   col.source_field
+            from quote_cost_grid_workbook_cells c
+            join quote_cost_grid_workbook_columns col
+              on col.workbook_sheet_id = c.workbook_sheet_id and col.column_key = c.column_key
+            where c.workbook_sheet_id = ?
+            order by c.sort_order, c.cell_ref
+            """,
+            source.id());
+    for (GridWorkbookSheetRef target : sheets) {
+      if (target.id() != source.id()) {
+        replaceCostQuantityRowsFromSource(target, sourceRows, sourceCells, sourceQuantity);
+      }
+    }
+  }
+
+  private void replaceCostQuantityRowsFromSource(
+      GridWorkbookSheetRef target,
+      List<Map<String, Object>> sourceRows,
+      List<Map<String, Object>> sourceCells,
+      Integer sourceQuantity) {
+    Integer targetQuantity = parsePositiveInteger(target.sheetName());
+    jdbcTemplate.update("delete from quote_cost_grid_workbook_cells where workbook_sheet_id = ?", target.id());
+    jdbcTemplate.update("delete from quote_cost_grid_workbook_rows where workbook_sheet_id = ?", target.id());
+    for (Map<String, Object> row : sourceRows) {
+      jdbcTemplate.update(
+          """
+          insert into quote_cost_grid_workbook_rows
+            (workbook_sheet_id, row_key, row_no, label, sort_order)
+          values (?, ?, ?, ?, ?)
+          """,
+          target.id(),
+          row.get("row_key"),
+          ((Number) row.get("row_no")).intValue(),
+          row.get("label"),
+          ((Number) row.get("sort_order")).intValue());
+    }
+    for (Map<String, Object> cell : sourceCells) {
+      String sourceField = cell.get("source_field") == null ? null : String.valueOf(cell.get("source_field"));
+      String rawValue = cell.get("raw_value") == null ? null : String.valueOf(cell.get("raw_value"));
+      String formulaText = cell.get("formula_text") == null ? null : String.valueOf(cell.get("formula_text"));
+      if ("orderQtyFormula".equals(sourceField)) {
+        rawValue = adaptQuantityText(rawValue, sourceQuantity, targetQuantity, false);
+        formulaText = adaptQuantityText(formulaText, sourceQuantity, targetQuantity, true);
+      }
+      jdbcTemplate.update(
+          """
+          insert into quote_cost_grid_workbook_cells
+            (workbook_sheet_id, row_key, column_key, cell_ref, cell_role, value_type,
+             raw_value, formula_text, editable, sensitive_flag, sort_order)
+          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          """,
+          target.id(),
+          cell.get("row_key"),
+          cell.get("column_key"),
+          cell.get("cell_ref"),
+          cell.get("cell_role"),
+          cell.get("value_type"),
+          rawValue,
+          formulaText,
+          cell.get("editable"),
+          cell.get("sensitive_flag"),
+          ((Number) cell.get("sort_order")).intValue());
+    }
+    moveSummaryRowToCostQuantityBottom(target.id());
+  }
+
+  private String adaptQuantityText(String value, Integer sourceQuantity, Integer targetQuantity, boolean formula) {
+    if (value == null || value.isBlank() || targetQuantity == null) {
+      return value;
+    }
+    String trimmed = value.trim();
+    if (QUANTITY_FORMULA_TOKEN.equals(trimmed)) {
+      return String.valueOf(targetQuantity);
+    }
+    if (formula && ("=" + QUANTITY_FORMULA_TOKEN).equals(trimmed)) {
+      return "=" + targetQuantity;
+    }
+    if (sourceQuantity == null) {
+      return value;
+    }
+    String sourceText = String.valueOf(sourceQuantity);
+    if (sourceText.equals(trimmed)) {
+      return String.valueOf(targetQuantity);
+    }
+    if (formula && ("=" + sourceText).equals(trimmed)) {
+      return "=" + targetQuantity;
+    }
+    return value;
+  }
+
+  private void moveSummaryRowToCostQuantityBottom(long workbookSheetId) {
+    Integer lastDetailRow =
+        jdbcTemplate.queryForObject(
+            """
+            select coalesce(max(row_no), 0)
+            from quote_cost_grid_workbook_rows
+            where workbook_sheet_id = ? and row_key <> 'summary'
+            """,
+            Integer.class,
+            workbookSheetId);
+    if (lastDetailRow == null || lastDetailRow <= 0) {
+      return;
+    }
+    Integer summaryRow =
+        jdbcTemplate.query(
+                """
+                select row_no
+                from quote_cost_grid_workbook_rows
+                where workbook_sheet_id = ? and row_key = 'summary'
+                """,
+                (rs, rowNum) -> rs.getInt("row_no"),
+                workbookSheetId)
+            .stream()
+            .findFirst()
+            .orElse(null);
+    int nextSummaryRow = lastDetailRow + 1;
+    if (summaryRow == null || summaryRow == nextSummaryRow) {
+      return;
+    }
+    jdbcTemplate.update(
+        """
+        update quote_cost_grid_workbook_rows
+        set row_no = ?, sort_order = ?
+        where workbook_sheet_id = ? and row_key = 'summary'
+        """,
+        nextSummaryRow,
+        nextSummaryRow,
+        workbookSheetId);
+    List<Map<String, Object>> cells =
+        jdbcTemplate.queryForList(
+            """
+            select workbook_cell_id, cell_ref, sort_order
+            from quote_cost_grid_workbook_cells
+            where workbook_sheet_id = ? and row_key = 'summary'
+            """,
+            workbookSheetId);
+    for (Map<String, Object> cell : cells) {
+      int oldSort = ((Number) cell.get("sort_order")).intValue();
+      jdbcTemplate.update(
+          """
+          update quote_cost_grid_workbook_cells
+          set cell_ref = ?, sort_order = ?
+          where workbook_cell_id = ?
+          """,
+          cellRefForRow(String.valueOf(cell.get("cell_ref")), nextSummaryRow),
+          nextSummaryRow * 100 + (oldSort % 100),
+          cell.get("workbook_cell_id"));
+    }
   }
 
   private int costQuantityInsertRowNo(long workbookSheetId) {
@@ -4292,40 +4514,30 @@ class QuoteWorkflowController {
             .stream()
             .findFirst()
             .orElse(null);
-    if (summaryRow != null && summaryRow > 1) {
-      return summaryRow;
-    }
-    Integer next =
-        jdbcTemplate.queryForObject(
-            "select coalesce(max(row_no), 0) + 1 from quote_cost_grid_workbook_rows where workbook_sheet_id = ?",
-            Integer.class,
-            workbookSheetId);
-    return next == null ? 1 : next;
-  }
-
-  private String uniqueCostQuantityRowKey(long workbookId, int rowNo) {
-    int candidate = rowNo;
-    String rowKey = "cost_line_" + candidate;
-    while (countWorkbookRowKey(workbookId, rowKey) > 0) {
-      candidate++;
-      rowKey = "cost_line_" + candidate;
-    }
-    return rowKey;
-  }
-
-  private long countWorkbookRowKey(long workbookId, String rowKey) {
-    Long count =
+    Integer lastDetailRow =
         jdbcTemplate.queryForObject(
             """
-            select count(*)
-            from quote_cost_grid_workbook_rows r
-            join quote_cost_grid_workbook_sheets s on s.workbook_sheet_id = r.workbook_sheet_id
-            where s.grid_workbook_id = ? and r.row_key = ?
+            select coalesce(max(row_no), 0)
+            from quote_cost_grid_workbook_rows
+            where workbook_sheet_id = ? and row_key <> 'summary'
             """,
-            Long.class,
-            workbookId,
-            rowKey);
-    return count == null ? 0 : count;
+            Integer.class,
+            workbookSheetId);
+    int lastDetail = lastDetailRow == null ? 0 : lastDetailRow;
+    if (summaryRow != null && summaryRow > lastDetail) {
+      return summaryRow;
+    }
+    return lastDetail + 1;
+  }
+
+  private String uniqueWorkbookSheetRowKey(long workbookSheetId, String baseRowKey) {
+    String rowKey = baseRowKey;
+    int suffix = 2;
+    while (rowKeyExists(workbookSheetId, rowKey)) {
+      rowKey = baseRowKey + "_" + suffix;
+      suffix++;
+    }
+    return rowKey;
   }
 
   private void shiftWorkbookSheetRows(long workbookSheetId, int fromRowNo, int delta) {
@@ -5414,6 +5626,8 @@ class QuoteWorkflowController {
       String status,
       boolean readonly) {}
 
+  record GridWorkbookSheetRef(long id, String sheetName) {}
+
   record GridWorkbookDto(
       long id,
       long caseId,
@@ -5482,6 +5696,8 @@ class QuoteWorkflowController {
   }
 
   record GridWorkbookRowMutationInput(String sheetName, String rowKey, String label) {}
+
+  record GridWorkbookQuantityRowSyncInput(String sourceSheetName) {}
 
   record GridWorkbookQuantityInput(Integer quantity) {}
 

@@ -6,17 +6,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader';
 import { useDropdownOptions } from '../../hooks/useDropdownOptions';
 import { platformClient } from '../../services/platformClient';
-
-function normalizeQuantities(values: unknown, fallback?: number) {
-  const quantities = (Array.isArray(values) ? values : [])
-    .map((item) => Number(String(item).replace(/[,\s]/g, '')))
-    .filter((quantity) => Number.isFinite(quantity) && quantity > 0)
-    .map((quantity) => Math.trunc(quantity));
-  if (!quantities.length && fallback) {
-    quantities.push(Math.trunc(fallback));
-  }
-  return [...new Set(quantities)].sort((left, right) => left - right);
-}
+import { normalizeQuantityCandidates } from '../../utils/quantityCandidates';
 
 function productOptionLabel(product: PlatformProduct) {
   return [product.productCode, product.productName, product.productCategory].filter(Boolean).join(' / ');
@@ -134,7 +124,7 @@ export function EstimateEditPage() {
         onFinish={async (values) => {
           if (!caseId) return;
           try {
-            const quantityCandidates = normalizeQuantities(values.expectedQuantityCandidates, values.expectedQuantity);
+            const quantityCandidates = normalizeQuantityCandidates(values.expectedQuantityCandidates, values.expectedQuantity);
             const updated = await platformClient.updateCase(caseId, {
               caseNo: values.caseNo,
               customerId: values.customerId,

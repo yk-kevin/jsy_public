@@ -84,7 +84,7 @@ bash scripts/check-quote-proof-flow.sh QF-TEST-20260501-75245
 
 ## V11 原価計算和仕様テンプレート边界
 
-- `cost_quantity` workbook 明细行可以按当前案件新增、删除和手动覆盖；所有数量 sheet 必须同步明细结构，并移动 summary 行与公式引用。
+- `cost_quantity` workbook 明细行可以按当前案件、当前数量 sheet 新增、删除和手动覆盖；跨数量 sheet 同步必须由用户显式点击同步并确认，同步时移动 summary 行与公式引用并重新计算。
 - 部材选择只负责从部材/材料主数据预填当前行的部材名、材料、规格、印刷、加工、加工方和単価；预填后仍允许在当前案件内手动覆盖。
 - 公式维护复用 `GridFormulaEvaluator` 与 `formula_text`，不引入另一套公式语言。模板管理页面维护模板公式，案件原価計算页面维护当前 workbook 公式覆盖。
 - `仕様テンプレート` 自动匹配只接受 `customer_id + product_id` 精确命中。无精确命中时不自动套用，营业可手动选择。

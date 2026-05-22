@@ -2012,6 +2012,34 @@ body {
   top: 16px;
 }
 
+.formula-business-expression {
+  background: #f8fafc;
+  border: 1px solid #dbe3ef;
+  border-radius: 6px;
+  color: #172033;
+  display: inline-block;
+  font-weight: 700;
+  line-height: 1.5;
+  padding: 6px 10px;
+}
+
+.formula-internal-details {
+  background: #f8fafc;
+  border: 1px solid #e4e7ec;
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+
+.formula-internal-details summary {
+  color: #475467;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.formula-internal-details .ant-form-item {
+  margin: 12px 0 0;
+}
+
 .template-sheet-view {
   display: grid;
   gap: 12px;

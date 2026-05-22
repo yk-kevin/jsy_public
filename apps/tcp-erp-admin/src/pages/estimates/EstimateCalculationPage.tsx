@@ -137,6 +137,12 @@ function gridWorkbookQuantityCandidates(workbook?: GridWorkbook) {
     .sort((left, right) => left - right);
 }
 
+function gridWorkbookQuantitySource(detail?: EstimateDetail) {
+  return detail?.quantityTiers.length
+    ? detail.quantityTiers.map((tier) => tier.quantity).filter((quantity) => quantity > 0)
+    : (detail?.caseBrief.expectedQuantityCandidates ?? []).filter((quantity) => quantity > 0);
+}
+
 function quoteRoundNo(versions: QuoteVersion[], quoteVersionId?: number) {
   const orderedVersions = [...versions].sort((left, right) => {
     const leftTime = left.createdAt ? Date.parse(left.createdAt) : left.quoteVersionId;
@@ -173,6 +179,7 @@ export function EstimateCalculationPage() {
   const [gridTemplates, setGridTemplates] = useState<GridTemplate[]>([]);
   const [quoteVersions, setQuoteVersions] = useState<QuoteVersion[]>([]);
   const [activeQuoteVersionId, setActiveQuoteVersionId] = useState<number>();
+  const [caseBoundGridTemplateVersionId, setCaseBoundGridTemplateVersionId] = useState<number>();
   const [selectedGridTemplateId, setSelectedGridTemplateId] = useState<number>();
   const [gridWorkbook, setGridWorkbook] = useState<GridWorkbook>();
   const [quoteDraft, setQuoteDraft] = useState<QuoteDocumentDraft>();
@@ -210,6 +217,9 @@ export function EstimateCalculationPage() {
     : detail?.quantityTiers.length
       ? detail.quantityTiers.map((tier) => tier.quantity)
       : detail?.caseBrief.expectedQuantityCandidates ?? [];
+  const formulaEditorSheet = formulaEditor ? gridWorkbook?.sheets.find((sheet) => sheet.sheetName === formulaEditor.sheetName) : undefined;
+  const formulaEditorTarget = formulaEditor && formulaEditorSheet ? gridFormulaTargetLabel(formulaEditorSheet, formulaEditor.cell) : '—';
+  const formulaEditorBusinessText = formulaEditor && formulaEditorSheet ? gridFormulaBusinessText(formulaEditorSheet, formulaEditor.cell) : '—';
 
   const applyCostWorkbookState = (next: CaseCostWorkbook, preferredOpenKeys = activeSheetKeys) => {
     setWorkbook(next);
@@ -255,6 +265,9 @@ export function EstimateCalculationPage() {
       setWorkbookNotice('');
       try {
         const caseRecord = await platformClient.getCaseByNo(id);
+        const matchedSpecTemplate = caseRecord.specTemplateId
+          ? await platformClient.getSpecTemplate(caseRecord.specTemplateId).catch(() => undefined)
+          : undefined;
         const [loadedDetail, gridTemplateOptions, loadedQuoteVersions, loadedQuoteDraft] = await Promise.all([
           platformClient.getEstimateDetail(caseRecord.caseId),
           platformClient.listCostGridTemplates(),
@@ -269,8 +282,13 @@ export function EstimateCalculationPage() {
         setGridTemplates(gridTemplateOptions);
         setQuoteVersions(loadedQuoteVersions);
         setQuoteDraft(loadedQuoteDraft);
-        const defaultGridTemplate = gridTemplateOptions.find((template) => template.status === 'PUBLISHED') ?? gridTemplateOptions[0];
-        setSelectedGridTemplateId((current) => current ?? defaultGridTemplate?.templateVersionId);
+        const boundGridTemplateVersionId = matchedSpecTemplate?.costGridTemplateVersionId;
+        setCaseBoundGridTemplateVersionId(boundGridTemplateVersionId);
+        const defaultGridTemplate =
+          gridTemplateOptions.find((template) => template.templateVersionId === boundGridTemplateVersionId) ??
+          gridTemplateOptions.find((template) => template.status === 'PUBLISHED') ??
+          gridTemplateOptions[0];
+        setSelectedGridTemplateId(defaultGridTemplate?.templateVersionId);
         const requestedQuoteVersion = Number.isFinite(requestedQuoteVersionId)
           ? loadedQuoteVersions.find((version) => version.quoteVersionId === requestedQuoteVersionId)
           : undefined;
@@ -294,6 +312,15 @@ export function EstimateCalculationPage() {
                 setSelectedGridSheetName(defaultGridSheetName(created, loadedQuoteDraft.sourceGridSheetName));
                 setSelectedGridCell(undefined);
                 message.success('上一輪の原価計算テンプレートを沿用して計算シートを作成しました');
+              } else if (boundGridTemplateVersionId && gridWorkbookQuantitySource(loadedDetail).length) {
+                const created = await platformClient.createGridWorkbook(caseRecord.caseId, currentQuoteVersion.quoteVersionId, {
+                  templateVersionId: boundGridTemplateVersionId
+                });
+                setGridWorkbook(created);
+                setSelectedGridTemplateId(created.templateVersionId);
+                setSelectedGridSheetName(defaultGridSheetName(created, loadedQuoteDraft.sourceGridSheetName));
+                setSelectedGridCell(undefined);
+                message.success('仕様テンプレートに紐づく原価計算テンプレートで計算シートを作成しました');
               } else {
                 setGridWorkbook(undefined);
                 setSelectedGridSheetName(undefined);
@@ -386,6 +413,15 @@ export function EstimateCalculationPage() {
           setQuoteDraft(nextDraft);
           setSelectedGridSheetName(defaultGridSheetName(created, nextDraft.sourceGridSheetName));
           message.success('上一輪の原価計算テンプレートを沿用して計算シートを作成しました');
+        } else if (caseBoundGridTemplateVersionId && detail && gridWorkbookQuantitySource(detail).length) {
+          const created = await platformClient.createGridWorkbook(caseId, versionId, {
+            templateVersionId: caseBoundGridTemplateVersionId
+          });
+          setGridWorkbook(created);
+          setSelectedGridTemplateId(created.templateVersionId);
+          setQuoteDraft(nextDraft);
+          setSelectedGridSheetName(defaultGridSheetName(created, nextDraft.sourceGridSheetName));
+          message.success('仕様テンプレートに紐づく原価計算テンプレートで計算シートを作成しました');
         } else {
           setGridWorkbook(undefined);
           setSelectedGridSheetName(undefined);
@@ -476,10 +512,11 @@ export function EstimateCalculationPage() {
   };
 
   const openFormulaEditor = (sheetName: string, cell: GridCell) => {
+    const sheet = gridWorkbook?.sheets.find((item) => item.sheetName === sheetName);
     setSelectedGridSheetName(sheetName);
     selectGridCell(cell);
     setFormulaEditor({ sheetName, cell });
-    formulaForm.setFieldsValue({ formulaText: cell.formulaText ?? '' });
+    formulaForm.setFieldsValue({ formulaText: sheet ? gridFormulaBusinessText(sheet, cell) : cell.formulaText ?? '' });
   };
 
   const saveGridCellValue = async (
@@ -561,7 +598,12 @@ export function EstimateCalculationPage() {
       const updated = await platformClient.addGridWorkbookRow(gridWorkbook.id, { sheetName });
       setGridWorkbook(updated);
       const sheet = updated.sheets.find((item) => item.sheetName === sheetName) ?? updated.sheets[0];
-      const row = sheet?.rows[sheet.rows.length - 1];
+      const row = sheet
+        ? [...sheet.rows]
+          .filter((item) => !isSummaryGridRow(item))
+          .sort((left, right) => left.rowNo - right.rowNo)
+          .at(-1)
+        : undefined;
       const nextCell = row ? sheet?.cells.find((cell) => cell.rowKey === row.rowKey && cell.editable) : undefined;
       if (sheet) {
         setSelectedGridSheetName(sheet.sheetName);
@@ -596,6 +638,44 @@ export function EstimateCalculationPage() {
     } finally {
       setLoadingAction(undefined);
     }
+  };
+
+  const syncGridWorkbookQuantityRows = (sheetName: string) => {
+    if (!gridWorkbook) {
+      return;
+    }
+    const sourceSheet = gridWorkbook.sheets.find((sheet) => sheet.sheetName === sheetName);
+    const targetSheets = gridWorkbook.sheets.filter((sheet) => isCostQuantitySheet(sheet) && sheet.sheetName !== sheetName);
+    if (!sourceSheet || !targetSheets.length) {
+      message.info('同期先の数量級がありません');
+      return;
+    }
+    Modal.confirm({
+      title: '他数量級へ同期しますか?',
+      okText: '同期する',
+      cancelText: 'キャンセル',
+      content: (
+        <Space direction="vertical" size={8}>
+          <span>{gridSheetDisplayName(sourceSheet)} の明細行構成と入力済み明細を、他の数量級へ同期します。</span>
+          <span>同期先：{targetSheets.map((sheet) => gridSheetDisplayName(sheet)).join('、')}</span>
+          <span>同期後、数量別の発注数量と金額は各数量級で再計算されます。</span>
+        </Space>
+      ),
+      onOk: async () => {
+        setLoadingAction('gridSave');
+        try {
+          const updated = await platformClient.syncGridWorkbookQuantityRows(gridWorkbook.id, { sourceSheetName: sheetName });
+          setGridWorkbook(updated);
+          setSelectedGridSheetName(sheetName);
+          setSelectedGridCell(undefined);
+          message.success('他数量級へ同期しました');
+        } catch (caught) {
+          message.error(caught instanceof Error ? caught.message : '他数量級への同期に失敗しました');
+        } finally {
+          setLoadingAction(undefined);
+        }
+      }
+    });
   };
 
   const updateQuantityCandidateState = (quantities: number[]) => {
@@ -1122,6 +1202,7 @@ export function EstimateCalculationPage() {
                 onCommitCells={(sheetName, drafts) => void saveGridCellValues(sheetName, drafts)}
                 onAddRow={(sheetName) => void addGridWorkbookRow(sheetName)}
                 onDeleteRow={(sheetName, rowKey) => void deleteGridWorkbookRow(sheetName, rowKey)}
+                onSyncRows={(sheetName) => syncGridWorkbookQuantityRows(sheetName)}
                 onEditFormula={openFormulaEditor}
                 partMaterialOptions={partMaterialOptions}
               />
@@ -1171,6 +1252,7 @@ export function EstimateCalculationPage() {
           onCommitCells={(sheetName, drafts) => void saveGridCellValues(sheetName, drafts)}
           onAddRow={(sheetName) => void addGridWorkbookRow(sheetName)}
           onDeleteRow={(sheetName, rowKey) => void deleteGridWorkbookRow(sheetName, rowKey)}
+          onSyncRows={(sheetName) => syncGridWorkbookQuantityRows(sheetName)}
           onEditFormula={openFormulaEditor}
           onAddQuantity={(quantity) => void addQuantityCandidate(quantity)}
           onDeleteQuantity={(quantity) => void deleteQuantityCandidate(quantity)}
@@ -1192,8 +1274,11 @@ export function EstimateCalculationPage() {
             <Space direction="vertical" size={12} style={{ width: '100%' }}>
               <Descriptions bordered size="small" column={1}>
                 <Descriptions.Item label="シート">{formulaEditor.sheetName}</Descriptions.Item>
-                <Descriptions.Item label="セル">{formulaEditor.cell.cellRef}</Descriptions.Item>
+                <Descriptions.Item label="対象">{formulaEditorTarget}</Descriptions.Item>
                 <Descriptions.Item label="現在値">{gridCellDisplay(formulaEditor.cell)}</Descriptions.Item>
+                <Descriptions.Item label="計算内容">
+                  <span className="formula-business-expression">{formulaEditorBusinessText}</span>
+                </Descriptions.Item>
                 <Descriptions.Item label="検証結果">
                   {formulaEditor.cell.errorMessage ? <Tag color="error">{formulaEditor.cell.errorMessage}</Tag> : <Tag color="success">OK</Tag>}
                 </Descriptions.Item>
@@ -1202,13 +1287,16 @@ export function EstimateCalculationPage() {
                 form={formulaForm}
                 layout="vertical"
                 onFinish={async (values) => {
+                  const formulaText = formulaEditorSheet
+                    ? gridFormulaStorageText(formulaEditorSheet, formulaEditor.cell, values.formulaText ?? '')
+                    : values.formulaText ?? '';
                   const updatedCell = await saveGridCellValue(formulaEditor.sheetName, formulaEditor.cell, {
                     rawValue: '',
-                    formulaText: values.formulaText ?? ''
+                    formulaText
                   });
                   if (updatedCell?.errorMessage) {
                     setFormulaEditor({ sheetName: formulaEditor.sheetName, cell: updatedCell });
-                    formulaForm.setFieldsValue({ formulaText: updatedCell.formulaText ?? values.formulaText ?? '' });
+                    formulaForm.setFieldsValue({ formulaText: values.formulaText ?? '' });
                     return;
                   }
                   if (updatedCell) {
@@ -1216,9 +1304,12 @@ export function EstimateCalculationPage() {
                   }
                 }}
               >
-                <Form.Item label="公式" name="formulaText">
-                  <Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} placeholder="例: =AC12*AF12" />
-                </Form.Item>
+                <details className="formula-internal-details">
+                  <summary>計算式を確認・編集</summary>
+                  <Form.Item label="計算式" name="formulaText">
+                    <Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} placeholder="例: 発注数量 × 単価" />
+                  </Form.Item>
+                </details>
               </Form>
             </Space>
           ) : null}
@@ -1553,6 +1644,127 @@ function gridCellDisplay(cell?: GridCell) {
   return cell.formulaText ? '計算式' : '—';
 }
 
+function regexEscape(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function gridFormulaTargetLabel(sheet: GridSheet, cell: GridCell) {
+  const row = sheet.rows.find((item) => item.rowKey === cell.rowKey);
+  const column = sheet.columns.find((item) => item.columnKey === cell.columnKey);
+  const rowLabel = row?.label || cell.rowKey;
+  const columnLabel = column?.label || column?.columnRef || cell.columnKey;
+  return cell.rowKey === 'summary' ? `${columnLabel} 合計` : `${rowLabel} の ${columnLabel}`;
+}
+
+function gridFormulaReferenceLabel(sheet: GridSheet, cellRef: string) {
+  const normalizedRef = cellRef.replaceAll('$', '');
+  const referenceCell = sheet.cells.find((cell) => cell.cellRef === normalizedRef);
+  if (!referenceCell) return cellRef;
+  return gridFormulaTargetLabel(sheet, referenceCell);
+}
+
+function gridFormulaRangeLabel(sheet: GridSheet, startRef: string, endRef: string) {
+  const normalizedStart = startRef.replaceAll('$', '');
+  const normalizedEnd = endRef.replaceAll('$', '');
+  const startCell = sheet.cells.find((cell) => cell.cellRef === normalizedStart);
+  const endCell = sheet.cells.find((cell) => cell.cellRef === normalizedEnd);
+  if (!startCell || !endCell) {
+    return `${startRef}〜${endRef} の合計`;
+  }
+  const startColumn = sheet.columns.find((column) => column.columnKey === startCell.columnKey);
+  const endColumn = sheet.columns.find((column) => column.columnKey === endCell.columnKey);
+  const startRow = sheet.rows.find((row) => row.rowKey === startCell.rowKey);
+  const endRow = sheet.rows.find((row) => row.rowKey === endCell.rowKey);
+  if (startColumn?.columnKey === endColumn?.columnKey) {
+    return `${startColumn?.label || startColumn?.columnRef || startCell.columnKey} の合計（${startRow?.label || startCell.rowKey}〜${endRow?.label || endCell.rowKey}）`;
+  }
+  return `${gridFormulaReferenceLabel(sheet, normalizedStart)}〜${gridFormulaReferenceLabel(sheet, normalizedEnd)} の合計`;
+}
+
+function gridFormulaBusinessText(sheet: GridSheet, cell: GridCell) {
+  const formula = cell.formulaText?.trim();
+  if (!formula) return '—';
+  const targetRow = sheet.rows.find((row) => row.rowKey === cell.rowKey);
+  let readable = formula.replace(/^=/, '');
+  readable = readable.replace(/SUM\(\s*([$]?[A-Z]+[$]?\d+)\s*:\s*([$]?[A-Z]+[$]?\d+)\s*\)/gi, (_match, startRef: string, endRef: string) =>
+    gridFormulaRangeLabel(sheet, startRef, endRef)
+  );
+  readable = readable.replace(/\b([$]?[A-Z]+[$]?\d+)\b/g, (_match, cellRef: string) => gridFormulaReferenceLabel(sheet, cellRef));
+  const hasCellReference = /\b[$]?[A-Z]+[$]?\d+\b/.test(formula);
+  if (!hasCellReference) {
+    const sumByColumn = readable.match(/^SUM\((.+)\)$/i);
+    if (sumByColumn) {
+      readable = `${sumByColumn[1].trim()} の合計`;
+    } else if (targetRow && cell.rowKey !== 'summary') {
+      const sortedColumns = [...sheet.columns]
+        .map((column) => column.label)
+        .filter((label): label is string => Boolean(label))
+        .sort((left, right) => right.length - left.length);
+      sortedColumns.forEach((label) => {
+        readable = readable.replace(new RegExp(regexEscape(label), 'g'), `${targetRow.label || cell.rowKey} の ${label}`);
+      });
+    }
+  }
+  return readable
+    .replaceAll('*', ' × ')
+    .replaceAll('/', ' ÷ ')
+    .replace(/\s*\+\s*/g, ' + ')
+    .replace(/\s+-\s+/g, ' - ')
+    .replace(/\s+/g, ' ')
+    .trim() || '—';
+}
+
+function gridFormulaStorageText(sheet: GridSheet, targetCell: GridCell, draft: string) {
+  const trimmed = draft.trim();
+  if (!trimmed) return '';
+  let normalized = trimmed.replaceAll('×', '*').replaceAll('÷', '/');
+  const hasCellReference = /\b[$]?[A-Z]+[$]?\d+\b/.test(normalized);
+  if (hasCellReference) {
+    return normalized.startsWith('=') ? normalized : `=${normalized}`;
+  }
+  const sumByColumn = normalized.match(/^(.+?)\s*の合計(?:（.+）)?$/);
+  if (sumByColumn) {
+    const column = sheet.columns.find((item) => item.label === sumByColumn[1].trim());
+    if (column) {
+      const rangeCells = sheet.cells
+        .filter((cell) => cell.columnKey === column.columnKey && cell.rowKey !== 'summary')
+        .sort((left, right) => {
+          const leftRow = sheet.rows.find((row) => row.rowKey === left.rowKey)?.rowNo ?? 0;
+          const rightRow = sheet.rows.find((row) => row.rowKey === right.rowKey)?.rowNo ?? 0;
+          return leftRow - rightRow;
+        });
+      if (rangeCells.length) {
+        return rangeCells.length === 1
+          ? `=${rangeCells[0].cellRef}`
+          : `=SUM(${rangeCells[0].cellRef}:${rangeCells[rangeCells.length - 1].cellRef})`;
+      }
+    }
+  }
+  const replacements: Array<{ label: string; cellRef: string }> = [];
+  sheet.cells.forEach((cell) => {
+    const row = sheet.rows.find((item) => item.rowKey === cell.rowKey);
+    const column = sheet.columns.find((item) => item.columnKey === cell.columnKey);
+    if (!row?.label || !column?.label) return;
+    replacements.push({ label: `${row.label} の ${column.label}`, cellRef: cell.cellRef });
+    replacements.push({ label: `${row.label}の${column.label}`, cellRef: cell.cellRef });
+    if (cell.rowKey === targetCell.rowKey) {
+      replacements.push({ label: column.label, cellRef: cell.cellRef });
+    }
+  });
+  let replaced = normalized;
+  let replacedAny = false;
+  replacements
+    .sort((left, right) => right.label.length - left.label.length)
+    .forEach(({ label, cellRef }) => {
+      const next = replaced.replace(new RegExp(regexEscape(label), 'g'), cellRef);
+      if (next !== replaced) {
+        replacedAny = true;
+        replaced = next;
+      }
+    });
+  return replacedAny ? `=${replaced.replace(/\s+/g, '')}` : normalized;
+}
+
 function gridCellManualInputValue(cell: GridCell) {
   const value =
     cell.rawValue !== undefined && cell.rawValue !== null && cell.rawValue !== ''
@@ -1597,6 +1809,7 @@ function BusinessGridTable({
   onCommitCells,
   onAddRow,
   onDeleteRow,
+  onSyncRows,
   onEditFormula
 }: {
   workbook: GridWorkbook;
@@ -1609,6 +1822,7 @@ function BusinessGridTable({
   onCommitCells?: (sheetName: string, drafts: GridCellDraft[]) => void;
   onAddRow?: (sheetName: string) => void;
   onDeleteRow?: (sheetName: string, rowKey: string) => void;
+  onSyncRows?: (sheetName: string) => void;
   onEditFormula?: (sheetName: string, cell: GridCell) => void;
 }) {
   if (!sheet) {
@@ -1691,9 +1905,16 @@ function BusinessGridTable({
     <Space direction="vertical" size={12} style={{ width: '100%' }}>
       {onAddRow ? (
         <div className="grid-table-actions">
-          <Button size="small" icon={<PlusOutlined />} disabled={workbook.readonly || Boolean(loadingAction)} onClick={() => onAddRow(sheet.sheetName)}>
-            明細行を追加
-          </Button>
+          <Space wrap>
+            <Button size="small" icon={<PlusOutlined />} disabled={workbook.readonly || Boolean(loadingAction)} onClick={() => onAddRow(sheet.sheetName)}>
+              明細行を追加
+            </Button>
+            {onSyncRows && workbook.sheets.filter((item) => isCostQuantitySheet(item)).length > 1 ? (
+              <Button size="small" icon={<SyncOutlined />} disabled={workbook.readonly || Boolean(loadingAction)} onClick={() => onSyncRows(sheet.sheetName)}>
+                他数量へ同期
+              </Button>
+            ) : null}
+          </Space>
         </div>
       ) : null}
       <Table<GridRow>
@@ -2483,6 +2704,7 @@ function GridWorkbookPanel({
   onCommitCells,
   onAddRow,
   onDeleteRow,
+  onSyncRows,
   onEditFormula
 }: {
   workbook: GridWorkbook;
@@ -2496,6 +2718,7 @@ function GridWorkbookPanel({
   onCommitCells?: (sheetName: string, drafts: GridCellDraft[]) => void;
   onAddRow?: (sheetName: string) => void;
   onDeleteRow?: (sheetName: string, rowKey: string) => void;
+  onSyncRows?: (sheetName: string) => void;
   onEditFormula?: (sheetName: string, cell: GridCell) => void;
 }) {
   const quantitySheets = workbook.sheets.filter((sheet) => sheet.sheetRole === 'cost_quantity');
@@ -2516,6 +2739,7 @@ function GridQuantityWorkbookPanel({
   onCommitCells,
   onAddRow,
   onDeleteRow,
+  onSyncRows,
   onEditFormula,
   onAddQuantity,
   onDeleteQuantity,
@@ -2534,6 +2758,7 @@ function GridQuantityWorkbookPanel({
   onCommitCells: (sheetName: string, drafts: GridCellDraft[]) => void;
   onAddRow: (sheetName: string) => void;
   onDeleteRow: (sheetName: string, rowKey: string) => void;
+  onSyncRows: (sheetName: string) => void;
   onEditFormula: (sheetName: string, cell: GridCell) => void;
   onAddQuantity: (quantity: number) => void;
   onDeleteQuantity: (quantity: number) => void;
@@ -2568,6 +2793,7 @@ function GridQuantityWorkbookPanel({
         onCommitCells={onCommitCells}
         onAddRow={onAddRow}
         onDeleteRow={onDeleteRow}
+        onSyncRows={onSyncRows}
         onEditFormula={onEditFormula}
       />
     ) : null
@@ -2653,7 +2879,7 @@ function GridQuantityHeader({
     <div className="quantity-header">
       <div className="quantity-title">
         <strong>数量：{quantitySheetLabel(sheet.sheetName)}</strong>
-        <Tag color={errorCount ? 'error' : 'success'}>{errorCount ? '要確認' : '計算済み'}</Tag>
+        <Tag color={errorCount ? 'error' : 'success'}>{errorCount ? `計算エラー ${errorCount}件` : '計算済み'}</Tag>
       </div>
       <div className="kpi-chip-row">
         <KpiChip label="合計金額" value={yenFormatter.format(summary.totalAmount)} />
@@ -2759,21 +2985,31 @@ function WorkbookGridCell({
   };
 
   if (!editable || (formulaCell && !manualOverrideCell)) {
+    const canOpenFormulaEditor = Boolean(cell.formulaText && !readonly && !saving && onEditFormula);
     return (
       <div className="grid-cell-readonly">
-        <button type="button" className={active ? 'grid-cell grid-cell-active' : 'grid-cell'} onClick={() => onSelect(cell)}>
+        <button
+          type="button"
+          className={active ? 'grid-cell grid-cell-active' : 'grid-cell'}
+          onClick={() => {
+            onSelect(cell);
+            if (canOpenFormulaEditor) {
+              onEditFormula?.(sheetName, cell);
+            }
+          }}
+        >
           <span>{display}</span>
           {cell.formulaText ? <small>fx</small> : null}
           {cell.errorMessage ? <Tag color="error">ERR</Tag> : null}
         </button>
-        {cell.formulaText && !readonly && onEditFormula ? (
+        {canOpenFormulaEditor ? (
           <Button
             size="small"
             type="text"
             icon={<EditOutlined />}
             aria-label={`${cell.cellRef} 公式編集`}
             disabled={saving}
-            onClick={() => onEditFormula(sheetName, cell)}
+            onClick={() => onEditFormula?.(sheetName, cell)}
           />
         ) : null}
       </div>

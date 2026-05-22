@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -393,6 +394,22 @@ class TcpQuoteApiApplicationTests {
     assertCellValue(restored, "7500", "AF13", "230");
     assertCellValue(restored, "7500", "AH13", "1725000");
 
+    int initial7500Rows = detailRowCount(restored, "7500");
+    int initial5000Rows = detailRowCount(restored, "5000");
+    JsonNode rowAdded = addGridRow(workbookId, "7500");
+    assertEquals(initial7500Rows + 1, detailRowCount(rowAdded, "7500"));
+    assertEquals(initial5000Rows, detailRowCount(rowAdded, "5000"));
+    String addedRowKey = lastDetailRow(rowAdded, "7500").get("rowKey").asText();
+    JsonNode rowDeleted = deleteGridRow(workbookId, "7500", addedRowKey);
+    assertEquals(initial7500Rows, detailRowCount(rowDeleted, "7500"));
+    assertEquals(initial5000Rows, detailRowCount(rowDeleted, "5000"));
+
+    JsonNode rowAddedForSync = addGridRow(workbookId, "7500");
+    String syncedRowKey = lastDetailRow(rowAddedForSync, "7500").get("rowKey").asText();
+    assertFalse(hasRow(rowAddedForSync, "5000", syncedRowKey));
+    JsonNode syncedRows = syncGridRows(workbookId, "7500");
+    assertTrue(hasRow(syncedRows, "5000", syncedRowKey));
+
     JsonNode suppliedMaterialFlagged =
         patchCells(
             workbookId,
@@ -400,6 +417,28 @@ class TcpQuoteApiApplicationTests {
             { "cells": [{ "sheetName": "7500", "cellRef": "AS13", "rawValue": "true" }] }
             """);
     assertCellValue(suppliedMaterialFlagged, "7500", "AS13", "true");
+  }
+
+  @Test
+  void movicAcrylicTemplateCalculatesAmountOnInitialCreate() throws Exception {
+    long caseId = 3011;
+    insertCase(caseId, "QF-TEST-MOVIC-3011");
+    long firstVersionId = currentQuoteVersionId(caseId);
+    setQuantityTiers(caseId, 1000, 2000);
+    Long movicTemplateVersionId =
+        jdbcTemplate.queryForObject(
+            "select template_version_id from quote_cost_grid_template_versions where version_no = 'v11-movic'",
+            Long.class);
+
+    JsonNode workbook = createGridWorkbook(caseId, firstVersionId, movicTemplateVersionId);
+
+    assertCellValue(workbook, "1000", "AC13", "1000");
+    assertCellValue(workbook, "1000", "AF13", "227");
+    assertCellValue(workbook, "1000", "AH13", "227000");
+    assertCellValue(workbook, "1000", "AH43", "241500");
+    assertSheetHasNoCellErrors(workbook, "1000");
+    assertCellValue(workbook, "2000", "AH13", "454000");
+    assertSheetHasNoCellErrors(workbook, "2000");
   }
 
   @Test
@@ -805,13 +844,17 @@ class TcpQuoteApiApplicationTests {
   }
 
   private JsonNode createGridWorkbook(long caseId, long quoteVersionId) throws Exception {
+    return createGridWorkbook(caseId, quoteVersionId, 1L);
+  }
+
+  private JsonNode createGridWorkbook(long caseId, long quoteVersionId, long templateVersionId) throws Exception {
     return readJson(
         mockMvc
             .perform(
                 post("/api/quote/v1/cases/{caseId}/quote-versions/{versionId}/grid-workbook", caseId, quoteVersionId)
                     .header("Authorization", bearerToken())
                     .contentType("application/json")
-                    .content("{\"templateVersionId\":1}"))
+                    .content("{\"templateVersionId\":" + templateVersionId + "}"))
             .andExpect(status().isOk())
             .andReturn());
   }
@@ -834,6 +877,42 @@ class TcpQuoteApiApplicationTests {
                     .header("Authorization", bearerToken())
                     .contentType("application/json")
                     .content(body))
+            .andExpect(status().isOk())
+            .andReturn());
+  }
+
+  private JsonNode addGridRow(long workbookId, String sheetName) throws Exception {
+    return readJson(
+        mockMvc
+            .perform(
+                post("/api/quote/v1/grid-workbooks/{workbookId}/rows", workbookId)
+                    .header("Authorization", bearerToken())
+                    .contentType("application/json")
+                    .content("{\"sheetName\":\"" + sheetName + "\"}"))
+            .andExpect(status().isOk())
+            .andReturn());
+  }
+
+  private JsonNode deleteGridRow(long workbookId, String sheetName, String rowKey) throws Exception {
+    return readJson(
+        mockMvc
+            .perform(
+                delete("/api/quote/v1/grid-workbooks/{workbookId}/rows", workbookId)
+                    .header("Authorization", bearerToken())
+                    .contentType("application/json")
+                    .content("{\"sheetName\":\"" + sheetName + "\",\"rowKey\":\"" + rowKey + "\"}"))
+            .andExpect(status().isOk())
+            .andReturn());
+  }
+
+  private JsonNode syncGridRows(long workbookId, String sourceSheetName) throws Exception {
+    return readJson(
+        mockMvc
+            .perform(
+                post("/api/quote/v1/grid-workbooks/{workbookId}/quantity-sheets/sync-rows", workbookId)
+                    .header("Authorization", bearerToken())
+                    .contentType("application/json")
+                    .content("{\"sourceSheetName\":\"" + sourceSheetName + "\"}"))
             .andExpect(status().isOk())
             .andReturn());
   }
@@ -874,6 +953,49 @@ class TcpQuoteApiApplicationTests {
   private boolean hasSheet(JsonNode workbook, String sheetName) {
     for (JsonNode sheet : workbook.get("sheets")) {
       if (sheetName.equals(sheet.get("sheetName").asText())) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private JsonNode sheetByName(JsonNode workbook, String sheetName) {
+    for (JsonNode sheet : workbook.get("sheets")) {
+      if (sheetName.equals(sheet.get("sheetName").asText())) {
+        return sheet;
+      }
+    }
+    throw new AssertionError("Missing sheet " + sheetName + ": " + workbook);
+  }
+
+  private int detailRowCount(JsonNode workbook, String sheetName) {
+    int count = 0;
+    for (JsonNode row : sheetByName(workbook, sheetName).get("rows")) {
+      if (!"summary".equals(row.get("rowKey").asText())) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private JsonNode lastDetailRow(JsonNode workbook, String sheetName) {
+    JsonNode last = null;
+    for (JsonNode row : sheetByName(workbook, sheetName).get("rows")) {
+      if (!"summary".equals(row.get("rowKey").asText())) {
+        if (last == null || row.get("rowNo").asInt() >= last.get("rowNo").asInt()) {
+          last = row;
+        }
+      }
+    }
+    if (last == null) {
+      throw new AssertionError("Missing detail rows for " + sheetName + ": " + workbook);
+    }
+    return last;
+  }
+
+  private boolean hasRow(JsonNode workbook, String sheetName, String rowKey) {
+    for (JsonNode row : sheetByName(workbook, sheetName).get("rows")) {
+      if (rowKey.equals(row.get("rowKey").asText())) {
         return true;
       }
     }
@@ -950,6 +1072,13 @@ class TcpQuoteApiApplicationTests {
     assertNotNull(cell.get("calculatedValue"));
     assertFalse(cell.get("calculatedValue").asText().isBlank());
     assertNoCellError(cell);
+  }
+
+  private void assertSheetHasNoCellErrors(JsonNode workbook, String sheetName) {
+    JsonNode sheet = sheetByName(workbook, sheetName);
+    for (JsonNode cell : sheet.get("cells")) {
+      assertNoCellError(cell);
+    }
   }
 
   private void assertCellErrorContains(JsonNode workbook, String sheetName, String cellRef, String expectedError) {

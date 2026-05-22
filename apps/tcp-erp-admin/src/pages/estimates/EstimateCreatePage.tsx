@@ -5,17 +5,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader';
 import { loadSession, platformClient } from '../../services/platformClient';
+import { normalizeQuantityCandidates } from '../../utils/quantityCandidates';
 
 const { RangePicker } = DatePicker;
-
-function normalizeQuantityCandidates(value: unknown) {
-  const rawValues = Array.isArray(value) ? value : [];
-  const quantities = rawValues
-    .map((item) => Number(String(item).replace(/[,\s]/g, '')))
-    .filter((quantity) => Number.isFinite(quantity) && quantity > 0)
-    .map((quantity) => Math.trunc(quantity));
-  return [...new Set(quantities)].sort((left, right) => left - right);
-}
 
 function productOptionLabel(product: PlatformProduct) {
   return [product.productCode, product.productName, product.productCategory].filter(Boolean).join(' / ');
@@ -254,7 +246,9 @@ export function EstimateCreatePage() {
               <Form.Item
                 label="数量候補"
                 name="qtyCandidates"
+                required
                 rules={[
+                  { required: true, message: '数量候補を1件以上入力してください' },
                   {
                     validator: async (_, value) => {
                       if (normalizeQuantityCandidates(value).length > 0) return;

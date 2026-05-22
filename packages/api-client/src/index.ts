@@ -2354,6 +2354,14 @@ export class TcpApiClient {
     });
   }
 
+  async syncGridWorkbookQuantityRows(workbookId: number, input: { sourceSheetName: string }): Promise<GridWorkbook> {
+    return this.request(`/api/quote/v1/grid-workbooks/${workbookId}/quantity-sheets/sync-rows`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
   async addGridWorkbookQuantitySheet(workbookId: number, quantity: number): Promise<GridWorkbook> {
     return this.request(`/api/quote/v1/grid-workbooks/${workbookId}/quantity-sheets`, {
       method: 'POST',
