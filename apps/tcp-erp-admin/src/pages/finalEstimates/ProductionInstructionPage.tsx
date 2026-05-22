@@ -109,10 +109,6 @@ function rowTotal(row: ProductionSkuItem) {
   return n(row.massProductionQuantity) + proofInternalQuantity(row) + proofCustomerQuantity(row);
 }
 
-function proofProducedQuantity(row: ProductionSkuItem) {
-  return row.proofProducedQuantity ?? proofInternalQuantity(row) + proofCustomerQuantity(row);
-}
-
 function proofInternalQuantity(row: ProductionSkuItem) {
   return row.proofInternalDistributionQuantity ?? n(row.sampleTcpQuantity) + n(row.sampleMovicQuantity) + n(row.extraQuantity);
 }
@@ -1728,7 +1724,6 @@ export function ProductionInstructionPage() {
 	          { title: 'スタイル名 / 柄名', dataIndex: 'patternName', render: (_value, record) => <Input disabled={readonly || isReprintCase || record.excludedFromProduction} value={record.patternName} onChange={(event) => updateSkuById(record.skuItemId, { patternName: event.target.value })} /> },
 	          { title: '価格タグコード', dataIndex: 'priceLabelCode', render: (_value, record) => <Input disabled={readonly || record.excludedFromProduction} value={record.priceLabelCode} onChange={(event) => updateSkuById(record.skuItemId, { priceLabelCode: event.target.value })} /> },
 	          { title: '校正ラウンド数', render: (_value, record) => (record.proofSampleAttemptCount ?? 0).toLocaleString() },
-          { title: '校正生産サンプル数', render: (_value, record) => proofProducedQuantity(record).toLocaleString() },
           { title: '自社部門配布数量合計', render: (_value, record) => proofInternalQuantity(record).toLocaleString() },
           { title: '顧客送付数量', render: (_value, record) => proofCustomerQuantity(record).toLocaleString() },
           { title: '顧客確認量産数量', dataIndex: 'massProductionQuantity', render: (_value, record) => <InputNumber disabled={readonly || record.excludedFromProduction} min={0} value={record.massProductionQuantity} onChange={(value) => updateSkuById(record.skuItemId, { massProductionQuantity: asNumber(value) })} /> },

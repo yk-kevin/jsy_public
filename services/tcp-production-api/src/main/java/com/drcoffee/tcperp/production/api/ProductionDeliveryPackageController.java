@@ -548,7 +548,7 @@ class ProductionDeliveryPackageController {
         jdbcTemplate.query(
             """
             select production_sku_item_id, source_sample_item_id, source_feedback_item_id, source_design_file_id,
-                   proof_sample_attempt_count, proof_produced_quantity,
+                   proof_sample_attempt_count,
 	                   sort_order, sku_code, jan_code, price_label_code, character_name, pattern_name,
 	                   product_name, mass_production_quantity, sample_tcp_quantity, sample_movic_quantity,
                    sample_licensor_quantity, extra_quantity, manufacturing_total_quantity,
@@ -565,7 +565,6 @@ class ProductionDeliveryPackageController {
                     rs.getObject("source_feedback_item_id", Long.class),
                     rs.getObject("source_design_file_id", Long.class),
                     rs.getObject("proof_sample_attempt_count", Integer.class),
-                    rs.getObject("proof_produced_quantity", Integer.class),
                     rs.getInt("sort_order"),
                     rs.getString("sku_code"),
                     rs.getString("jan_code"),
@@ -601,13 +600,13 @@ class ProductionDeliveryPackageController {
                     """
 	                    insert into production_sku_items
 	                      (package_id, source_sample_item_id, source_feedback_item_id, source_design_file_id,
-	                       proof_sample_attempt_count, proof_produced_quantity,
+	                       proof_sample_attempt_count,
 	                       sort_order, sku_code, jan_code, price_label_code, character_name, pattern_name,
 	                       product_name, mass_production_quantity, sample_tcp_quantity, sample_movic_quantity,
 	                       sample_licensor_quantity, extra_quantity, manufacturing_total_quantity,
 	                       manufacturing_total_override_reason, carton_packing_quantity, carton_label_name,
 	                       is_added_after_proof, added_reason, excluded_from_production, excluded_reason, remark)
-	                    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	                    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	                    """,
 	                    Statement.RETURN_GENERATED_KEYS);
             statement.setLong(1, newPackageId);
@@ -615,28 +614,27 @@ class ProductionDeliveryPackageController {
             statement.setObject(3, row.sourceFeedbackItemId());
             statement.setObject(4, row.sourceDesignFileId());
             statement.setObject(5, row.proofSampleAttemptCount());
-            statement.setObject(6, row.proofProducedQuantity());
-	            statement.setInt(7, row.sortOrder());
-	            statement.setString(8, row.skuCode());
-	            statement.setString(9, row.janCode());
-	            statement.setString(10, row.priceLabelCode());
-	            statement.setString(11, row.characterName());
-	            statement.setString(12, row.patternName());
-	            statement.setString(13, row.productName());
-	            statement.setObject(14, row.massProductionQuantity());
-	            statement.setObject(15, row.sampleTcpQuantity());
-	            statement.setObject(16, row.sampleMovicQuantity());
-	            statement.setObject(17, row.sampleLicensorQuantity());
-	            statement.setObject(18, row.extraQuantity());
-	            statement.setObject(19, row.manufacturingTotalQuantity());
-	            statement.setString(20, row.manufacturingTotalOverrideReason());
-	            statement.setObject(21, row.cartonPackingQuantity());
-	            statement.setString(22, row.cartonLabelName());
-	            statement.setBoolean(23, row.addedAfterProof());
-	            statement.setString(24, row.addedReason());
-	            statement.setBoolean(25, excludedFromProduction);
-	            statement.setString(26, excludedReason);
-	            statement.setString(27, row.remark());
+	            statement.setInt(6, row.sortOrder());
+	            statement.setString(7, row.skuCode());
+	            statement.setString(8, row.janCode());
+	            statement.setString(9, row.priceLabelCode());
+	            statement.setString(10, row.characterName());
+	            statement.setString(11, row.patternName());
+	            statement.setString(12, row.productName());
+	            statement.setObject(13, row.massProductionQuantity());
+	            statement.setObject(14, row.sampleTcpQuantity());
+	            statement.setObject(15, row.sampleMovicQuantity());
+	            statement.setObject(16, row.sampleLicensorQuantity());
+	            statement.setObject(17, row.extraQuantity());
+	            statement.setObject(18, row.manufacturingTotalQuantity());
+	            statement.setString(19, row.manufacturingTotalOverrideReason());
+	            statement.setObject(20, row.cartonPackingQuantity());
+	            statement.setString(21, row.cartonLabelName());
+	            statement.setBoolean(22, row.addedAfterProof());
+	            statement.setString(23, row.addedReason());
+	            statement.setBoolean(24, excludedFromProduction);
+	            statement.setString(25, excludedReason);
+	            statement.setString(26, row.remark());
             return statement;
           },
           keyHolder);
@@ -1981,9 +1979,9 @@ class ProductionDeliveryPackageController {
           (package_id, source_sample_item_id, sort_order, pattern_name, product_name,
            source_feedback_item_id, source_design_file_id, sample_tcp_quantity,
            sample_movic_quantity, sample_licensor_quantity, extra_quantity,
-           mass_production_quantity, proof_sample_attempt_count, proof_produced_quantity,
+           mass_production_quantity, proof_sample_attempt_count,
            manufacturing_total_quantity, carton_label_name)
-        values (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, null, 0, 0, 0, ?)
+        values (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, null, 0, 0, ?)
         """,
         packageId,
         candidate.sampleItemId(),
@@ -2119,7 +2117,7 @@ class ProductionDeliveryPackageController {
               source_feedback_item_id = ?, source_design_file_id = ?,
               sample_tcp_quantity = ?, sample_movic_quantity = 0,
               sample_licensor_quantity = ?, extra_quantity = 0,
-              proof_sample_attempt_count = ?, proof_produced_quantity = ?,
+              proof_sample_attempt_count = ?,
               manufacturing_total_quantity = ?,
               carton_label_name = coalesce(carton_label_name, ?)
           where production_sku_item_id = ? and package_id = ?
@@ -2132,7 +2130,6 @@ class ProductionDeliveryPackageController {
           chain.internalDistributionQuantity(),
           chain.customerSendQuantity(),
           chain.sampleAttemptCount(),
-          chain.producedQuantity(),
           row.massProductionQuantity() + chain.internalDistributionQuantity() + chain.customerSendQuantity(),
           chain.itemName(),
           row.skuItemId(),
@@ -2157,7 +2154,6 @@ class ProductionDeliveryPackageController {
         customerFileId,
         latestFeedbackItemId(chainItemIds),
         sampleAttemptCount(chainItemIds),
-        sumProducedQuantity(chainItemIds),
         sumStockMovementQuantity(chainItemIds, "INTERNAL_DISTRIBUTION"),
         sumStockMovementQuantity(chainItemIds, "CUSTOMER_SEND"));
   }
@@ -2243,24 +2239,7 @@ class ProductionDeliveryPackageController {
   }
 
   private int sampleAttemptCount(List<Long> sampleItemIds) {
-    return (int)
-        countForSampleIds(
-            """
-            select count(*)
-            from production_proof_sample_production_results
-            where sample_item_id in (%s)
-            """,
-            sampleItemIds);
-  }
-
-  private int sumProducedQuantity(List<Long> sampleItemIds) {
-    return sumForSampleIds(
-        """
-        select coalesce(sum(produced_quantity), 0)
-        from production_proof_sample_production_results
-        where sample_item_id in (%s)
-        """,
-        sampleItemIds);
+    return sampleItemIds.size();
   }
 
   private int sumStockMovementQuantity(List<Long> sampleItemIds, String movementType) {
@@ -2518,7 +2497,7 @@ class ProductionDeliveryPackageController {
                s.sample_licensor_quantity, s.extra_quantity, s.manufacturing_total_quantity,
                s.manufacturing_total_override_reason, s.carton_packing_quantity, s.carton_label_name,
                s.is_added_after_proof, s.added_reason, s.excluded_from_production, s.excluded_reason, s.remark,
-               s.proof_sample_attempt_count, coalesce(s.proof_produced_quantity, 0) as proof_produced_quantity,
+               s.proof_sample_attempt_count,
                coalesce(s.sample_tcp_quantity, 0) as proof_internal_distribution_quantity,
                coalesce(s.sample_licensor_quantity, 0) as proof_customer_send_quantity
         from production_sku_items s
@@ -3274,7 +3253,6 @@ class ProductionDeliveryPackageController {
         rs.getObject("source_feedback_item_id", Long.class),
         rs.getObject("source_design_file_id", Long.class),
         rs.getObject("proof_sample_attempt_count", Integer.class),
-        rs.getObject("proof_produced_quantity", Integer.class),
         rs.getObject("proof_internal_distribution_quantity", Integer.class),
         rs.getObject("proof_customer_send_quantity", Integer.class),
 	        rs.getInt("sort_order"),
@@ -3652,7 +3630,6 @@ class ProductionDeliveryPackageController {
       Long sourceFeedbackItemId,
       Long sourceDesignFileId,
       Integer proofSampleAttemptCount,
-	      Integer proofProducedQuantity,
 	      int sortOrder,
 	      String skuCode,
 	      String janCode,
@@ -3791,7 +3768,6 @@ class ProductionDeliveryPackageController {
       Long customerFileId,
       Long feedbackItemId,
       int sampleAttemptCount,
-      int producedQuantity,
       int internalDistributionQuantity,
       int customerSendQuantity) {}
 
@@ -3889,7 +3865,6 @@ class ProductionDeliveryPackageController {
       Long sourceFeedbackItemId,
       Long sourceDesignFileId,
       Integer proofSampleAttemptCount,
-      Integer proofProducedQuantity,
       Integer proofInternalDistributionQuantity,
       Integer proofCustomerSendQuantity,
 	      int sortOrder,

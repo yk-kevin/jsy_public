@@ -830,7 +830,6 @@ const productionDeliveryPackageApi = {
       patternName: 'パタンA',
       productName: 'A4チラシ',
       proofSampleAttemptCount: 1,
-      proofProducedQuantity: 20,
       proofInternalDistributionQuantity: 4,
       proofCustomerSendQuantity: 16,
       massProductionQuantity: 10800,
@@ -1346,6 +1345,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   saveTestSession();
+  window.localStorage.removeItem('proof-prepress-ready');
   lastCostGridTemplateUpdateInput = undefined;
   lastPurchaseReceivingInput = undefined;
   lastProductionPackageUpdateInput = undefined;
@@ -1368,7 +1368,9 @@ beforeEach(() => {
   let quotePdfFiles: Array<typeof quotePdfFileApi | typeof quoteExcelFileApi> = [];
   let finalQuotePdfFiles: typeof finalQuotePdfFileApi[] = [];
   let createdReproof = false;
+  let sentPrepress = false;
   let productionLabelTitle = productionDeliveryPackageApi.labelTitle;
+  let uploadedCustomerSampleFile: typeof businessFileApi | undefined;
 
   const productionStatusHistory = () => [
     {
@@ -1743,7 +1745,30 @@ beforeEach(() => {
         return jsonResponse(quotePdfFiles[0], 201);
       }
       if (url.endsWith('/api/production/v1/proofs/PR-2025-00128')) {
-        return jsonResponse(createdReproof ? { ...receivingProofDetail, rounds: reproofDetail.rounds } : window.location.pathname.includes('/receiving') ? receivingProofDetail : proofDetail);
+        const readyToSendPrepress = window.localStorage.getItem('proof-prepress-ready') === '1';
+        const proofForPath = readyToSendPrepress && !sentPrepress
+          ? {
+              ...proofDetail,
+              main: { ...proofDetail.main, status: 'PROOF_REQUEST_CREATED' },
+              handoff: { ...proofDetail.handoff, prepressStatus: '未依頼' }
+            }
+          : proofDetail;
+        return jsonResponse(createdReproof ? { ...receivingProofDetail, rounds: reproofDetail.rounds } : window.location.pathname.includes('/receiving') ? receivingProofDetail : proofForPath);
+      }
+      if (url.endsWith('/api/production/v1/proofs/PR-2025-00128/sample-items')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { items?: Array<Record<string, unknown>> };
+        const sampleItems = (body.items ?? []).map((item, index) => ({
+          ...proofDetail.sampleItems[0],
+          ...item,
+          sampleItemId: Number(item.sampleItemId ?? index + 100),
+          proofRequestId: 128,
+          files: item.customerFileId && uploadedCustomerSampleFile ? [uploadedCustomerSampleFile] : []
+        }));
+        return jsonResponse({
+          ...proofDetail,
+          main: { ...proofDetail.main, status: 'PROOF_REQUEST_CREATED' },
+          sampleItems
+        });
       }
       if (parsedUrl.pathname === '/api/production/v1/proof-request-templates') {
         const category = parsedUrl.searchParams.get('productCategory');
@@ -1810,6 +1835,14 @@ beforeEach(() => {
       }
       if (url.endsWith('/api/production/v1/proof-handoffs/128/share-factory')) {
         return jsonResponse(sharedProofDetail);
+      }
+      if (url.endsWith('/api/production/v1/proof-handoffs/128/send-prepress')) {
+        sentPrepress = true;
+        return jsonResponse({
+          ...proofDetail,
+          main: { ...proofDetail.main, status: 'PLATEMAKING_IN_PROGRESS' },
+          handoff: { ...proofDetail.handoff, prepressStatus: '制版依頼済み' }
+        });
       }
       if (url.endsWith('/api/production/v1/proof-handoffs/128/confirm-materials')) {
         return jsonResponse({
@@ -2047,7 +2080,21 @@ beforeEach(() => {
       }
       if (url.endsWith('/api/files/upload')) {
         fileLinked = true;
-        return jsonResponse(businessFileApi, 201);
+        const formData = init?.body instanceof FormData ? init.body : undefined;
+        const file = formData?.get('file') as File | null | undefined;
+        const uploadedFile = {
+          ...businessFileApi,
+          id: 31,
+          bizType: String(formData?.get('bizType') ?? businessFileApi.bizType),
+          bizId: String(formData?.get('bizId') ?? businessFileApi.bizId),
+          fileType: String(formData?.get('fileType') ?? businessFileApi.fileType),
+          fileName: file?.name ?? businessFileApi.fileName,
+          mimeType: file?.type ?? businessFileApi.mimeType
+        };
+        if (uploadedFile.bizType === 'proof-sample-item') {
+          uploadedCustomerSampleFile = uploadedFile;
+        }
+        return jsonResponse(uploadedFile, 201);
       }
       if (url.endsWith('/api/delivery-finance/v1/completion-checks/568')) {
         return jsonResponse(completionChecksApi.map((item) => item.checkName === '仕入側完了' && purchaseImported ? { ...item, status: '完了' } : item.checkName === '売上側完了' && salesImported ? { ...item, status: '完了' } : item));
@@ -2138,6 +2185,39 @@ describe('App', () => {
     expect(screen.getAllByText(title).length).toBeGreaterThan(0);
   });
 
+  it('shows all proof role views to administrators', async () => {
+    saveTestSession(testUser('ADMIN'));
+    window.history.pushState({}, '', '/proofs/PR-2025-00128');
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByTestId('admin-proof-view-switcher')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('admin-proof-view-switcher'));
+    expect(await screen.findByTestId('admin-proof-view-menu-detail')).toBeTruthy();
+    expect(screen.getByTestId('admin-proof-view-menu-prepress')).toBeTruthy();
+    expect(screen.getByTestId('admin-proof-view-menu-factory')).toBeTruthy();
+    expect(screen.getByTestId('admin-proof-view-menu-receiving')).toBeTruthy();
+    expect(screen.getByTestId('admin-proof-view-menu-factory').closest('[role="menuitem"]')?.getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByTestId('admin-proof-view-menu-receiving').closest('[role="menuitem"]')?.getAttribute('aria-disabled')).toBe('true');
+
+    fireEvent.click(screen.getByTestId('admin-proof-view-menu-prepress'));
+
+    await waitFor(() => expect(window.location.pathname).toBe('/proofs/PR-2025-00128/prepress'));
+    expect(screen.getByTestId('admin-proof-view-switcher').textContent).toContain('管理者ページ切替: 制版処理');
+    fireEvent.click(screen.getByTestId('admin-proof-view-switcher'));
+    expect(await screen.findByTestId('admin-proof-view-menu-detail')).toBeTruthy();
+    expect(screen.getByTestId('admin-proof-view-menu-factory')).toBeTruthy();
+    expect(screen.getByTestId('admin-proof-view-menu-receiving')).toBeTruthy();
+  });
+
+  it('keeps proof role view switcher admin-only', async () => {
+    saveTestSession(testUser('SALES'));
+    window.history.pushState({}, '', '/proofs/PR-2025-00128');
+    render(<App />);
+
+    await waitFor(() => expect(screen.getAllByText('校正依頼書').length).toBeGreaterThan(0));
+    expect(screen.queryByTestId('admin-proof-view-switcher')).toBeNull();
+  });
+
   it('shows flexible cost quantity row and formula edit controls', async () => {
     saveTestSession(testUser('ADMIN'));
     window.history.pushState({}, '', '/estimates/QF-2025-00568/calculation');
@@ -2188,10 +2268,10 @@ describe('App', () => {
     expect(screen.queryByText('出荷済み')).toBeNull();
   });
 
-  it('shows factory shared status after sharing proof handoff', async () => {
-    window.history.pushState({}, '', '/proofs/PR-2025-00128');
+  it('opens factory view immediately after sharing proof handoff', async () => {
+    window.history.pushState({}, '', '/proofs/PR-2025-00128/prepress');
     render(<App />);
-    await waitFor(() => expect(screen.getAllByText('株式会社山田商事').length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getAllByText('制版処理').length).toBeGreaterThan(0));
     fireEvent.click(screen.getByText('資料確認済みにする'));
     await waitFor(() => expect(screen.getAllByText(/確認済み/).length).toBeGreaterThan(0));
     fireEvent.click(screen.getAllByText('工場へ共有')[0]);
@@ -2201,7 +2281,28 @@ describe('App', () => {
     fireEvent.mouseDown(screen.getByLabelText('サンプル工場'));
     fireEvent.click(await screen.findByText('東京第一工場 / 自社工場'));
     fireEvent.click(screen.getByText('選択して工場へ共有'));
-    await waitFor(() => expect(screen.getAllByText('工場共有済み').length).toBeGreaterThan(0));
+    await waitFor(() => expect(window.location.pathname).toBe('/proofs/PR-2025-00128/factory'));
+    await waitFor(() => expect(screen.getAllByText('工場校正サンプル制作').length).toBeGreaterThan(0));
+  });
+
+  it('shows a prepress internal link after sales sends proof to prepress', async () => {
+    window.localStorage.setItem('proof-prepress-ready', '1');
+    window.history.pushState({}, '', '/proofs/PR-2025-00128');
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('制版へ送信')).toBeTruthy());
+    fireEvent.click(screen.getByText('制版へ送信'));
+    await waitFor(() => expect(screen.getByText('制版へ送信しました')).toBeTruthy());
+    expect(screen.getByDisplayValue(/\/proofs\/PR-2025-00128\/prepress/)).toBeTruthy();
+  });
+
+  it('returns to the requested prepress page after login', async () => {
+    window.localStorage.clear();
+    window.history.pushState({}, '', '/proofs/PR-2025-00128/prepress');
+    render(<App />);
+    await waitFor(() => expect(window.location.pathname).toBe('/login'));
+    fireEvent.click(screen.getByRole('button', { name: 'ログイン' }));
+    await waitFor(() => expect(window.location.pathname).toBe('/proofs/PR-2025-00128/prepress'));
+    await waitFor(() => expect(screen.getAllByText('制版処理').length).toBeGreaterThan(0));
   });
 
   it('renders quote generation settings as an editable estimate sheet', async () => {
@@ -2310,7 +2411,7 @@ describe('App', () => {
     expect(screen.getByText(/コピー元校正依頼: PR-2025-00128/)).toBeTruthy();
   });
 
-  it('opens the new reproof detail with copied files and proof rounds', async () => {
+  it('opens the new reproof detail with locked previous patterns and current pattern entry', async () => {
     window.history.pushState({}, '', '/proofs/PR-2025-00128/receiving');
     render(<App />);
     await waitFor(() => expect(screen.getAllByText('NG').length).toBeGreaterThan(0));
@@ -2322,8 +2423,27 @@ describe('App', () => {
     await waitFor(() => expect(screen.getAllByText(/第3回校正/).length).toBeGreaterThan(0));
     expect(screen.getAllByText(/PR-2025-00128/).length).toBeGreaterThan(0);
     expect(screen.getByText('前回パタン（ロック済み）')).toBeTruthy();
-    expect(screen.getAllByText('proof_v2.pdf').length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/copied/).length).toBeGreaterThan(0);
+    expect(screen.getByText('今回の校正パタン（顧客原稿 / 依頼内容）')).toBeTruthy();
+    expect(screen.queryByText('proof_v2.pdf')).toBeNull();
+    expect(screen.queryByText(/copied/)).toBeNull();
+  });
+
+  it('uploads customer artwork from the current proof pattern', async () => {
+    window.localStorage.setItem('proof-prepress-ready', '1');
+    window.history.pushState({}, '', '/proofs/PR-2025-00128');
+    const { container } = render(<App />);
+    await waitFor(() => expect(screen.getByText('今回の校正パタン（顧客原稿 / 依頼内容）')).toBeTruthy());
+    await waitFor(() => expect((screen.getByText('アップロード PNG/PDF').closest('button') as HTMLButtonElement).disabled).toBe(false));
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(fileInput.disabled).toBe(false);
+
+    fireEvent.change(fileInput, {
+      target: {
+        files: [new File(['sample'], 'pattern-a.png', { type: 'image/png' })]
+      }
+    });
+
+    await waitFor(() => expect(screen.getByText('pattern-a.png')).toBeTruthy());
   });
 
   it('keeps original sample OK flow available', async () => {
@@ -2575,7 +2695,7 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: /保存支給資材/ })).toBeTruthy();
   });
 
-	  it('shows style breakdown quantities from proof sample production and distribution data', async () => {
+	  it('shows style breakdown quantities from proof sample distribution data', async () => {
     saveTestSession(testUser('ADMIN'));
     window.history.pushState({}, '', '/production/QF-2025-00568/instruction');
     render(<App />);
@@ -2584,7 +2704,6 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('tab', { name: /柄別内訳/ }));
     await waitFor(() => expect(screen.getByDisplayValue('パタンA')).toBeTruthy());
     expect(screen.getAllByText('1').length).toBeGreaterThan(0);
-    expect(screen.getByText('20')).toBeTruthy();
     expect(screen.getByText('4')).toBeTruthy();
     expect(screen.getByText('16')).toBeTruthy();
 	    expect(screen.getAllByText('10,820').length).toBeGreaterThan(0);

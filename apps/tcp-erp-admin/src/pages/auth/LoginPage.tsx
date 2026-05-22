@@ -1,7 +1,7 @@
 import { LockOutlined, UserOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Form, Input, Typography, message } from 'antd';
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { platformClient, saveSession } from '../../services/platformClient';
 
 type LoginForm = {
@@ -9,8 +9,16 @@ type LoginForm = {
   password: string;
 };
 
+function safeNextPath(value: string | null) {
+  if (!value || !value.startsWith('/') || value.startsWith('//')) {
+    return '/dashboard';
+  }
+  return value;
+}
+
 export function LoginPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -21,7 +29,7 @@ export function LoginPage() {
       const session = await platformClient.login(values);
       saveSession(session);
       message.success('ログインしました');
-      navigate('/dashboard', { replace: true });
+      navigate(safeNextPath(searchParams.get('next')), { replace: true });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'ログインに失敗しました');
     } finally {

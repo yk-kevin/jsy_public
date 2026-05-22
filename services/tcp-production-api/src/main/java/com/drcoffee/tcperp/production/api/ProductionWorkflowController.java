@@ -697,19 +697,20 @@ class ProductionWorkflowController {
                     connection.prepareStatement(
                         """
                         insert into production_proof_sample_items
-                          (proof_request_id, case_id, item_name, customer_requirement, customer_file_id,
-                           planned_quantity, status, sort_order)
-                        values (?, ?, ?, ?, ?, ?, ?, ?)
+                          (proof_request_id, case_id, revision_source_sample_item_id, item_name,
+                           customer_requirement, customer_file_id, planned_quantity, status, sort_order)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         Statement.RETURN_GENERATED_KEYS);
                 statement.setLong(1, identity.proofRequestId());
                 statement.setLong(2, identity.caseId());
-                statement.setString(3, defaultString(item.itemName(), samplePatternName(itemIndex)));
-                statement.setString(4, item.customerRequirement());
-                statement.setObject(5, item.customerFileId());
-                statement.setObject(6, item.plannedQuantity());
-                statement.setString(7, status);
-                statement.setInt(8, sortOrder);
+                statement.setObject(3, item.revisionSourceSampleItemId());
+                statement.setString(4, defaultString(item.itemName(), samplePatternName(itemIndex)));
+                statement.setString(5, item.customerRequirement());
+                statement.setObject(6, item.customerFileId());
+                statement.setObject(7, item.plannedQuantity());
+                statement.setString(8, status);
+                statement.setInt(9, sortOrder);
                 return statement;
               },
               keyHolder);
@@ -725,10 +726,11 @@ class ProductionWorkflowController {
           jdbcTemplate.update(
               """
               update production_proof_sample_items
-              set item_name = ?, customer_requirement = ?, customer_file_id = ?, planned_quantity = ?,
-                  status = ?, sort_order = ?
+              set revision_source_sample_item_id = ?, item_name = ?, customer_requirement = ?,
+                  customer_file_id = ?, planned_quantity = ?, status = ?, sort_order = ?
               where sample_item_id = ? and proof_request_id = ?
               """,
+              item.revisionSourceSampleItemId(),
               lockedItemName,
               item.customerRequirement(),
               item.customerFileId(),
@@ -747,44 +749,6 @@ class ProductionWorkflowController {
       }
     }
     return proof(proofNo);
-  }
-
-  @PutMapping("/proof-sample-items/{sampleItemId}/production-result")
-  ProofDetailDto saveSampleProductionResult(
-      @PathVariable("sampleItemId") long sampleItemId,
-      @RequestBody SaveSampleProductionResultInput input,
-      CurrentUser user) {
-    requireRole(user, "ADMIN", "FACTORY");
-    SampleItemIdentity identity = sampleItemIdentity(sampleItemId);
-    requireProofOperation(identity.proofRequestId(), Set.of(PROOF_SAMPLE_IN_PROGRESS));
-    if (!sampleRequiresProduction(sampleItemId)) {
-      throw business(HttpStatus.BAD_REQUEST, "PROOF_SAMPLE_NOT_PRODUCTION_TARGET", "サンプル提出不要または前回引き継ぎのパタンは生産結果を登録できません。");
-    }
-    int producedQuantity = requirePositive(input.producedQuantity());
-    int discardedQuantity = requireNonNegative(input.discardedQuantity());
-    jdbcTemplate.update(
-        """
-        insert into production_proof_sample_production_results
-          (sample_item_id, proof_request_id, case_id, produced_quantity, discarded_quantity,
-           remark, produced_at, updated_by)
-        values (?, ?, ?, ?, ?, ?, ?, ?)
-        on duplicate key update
-          produced_quantity = values(produced_quantity),
-          discarded_quantity = values(discarded_quantity),
-          remark = values(remark),
-          produced_at = values(produced_at),
-          updated_by = values(updated_by),
-          updated_at = current_timestamp
-        """,
-        sampleItemId,
-        identity.proofRequestId(),
-        identity.caseId(),
-        producedQuantity,
-        discardedQuantity,
-        input.remark(),
-        parseDate(input.producedAt()),
-        user == null ? null : user.userId());
-    return proof(String.valueOf(identity.proofRequestId()));
   }
 
   @PostMapping("/proofs/{proofNo}/sample-shipments")
@@ -869,19 +833,13 @@ class ProductionWorkflowController {
   }
 
   @PostMapping("/proofs/{proofNo}/factory-complete")
-  ProofDetailDto completeFactoryProductionAndShipment(
+  ProofDetailDto completeFactoryProofSampleAndShipment(
       @PathVariable("proofNo") String proofNo,
       CurrentUser user) {
     requireRole(user, "ADMIN", "FACTORY");
     ProofIdentity proof = proofIdentity(proofNo);
     requireProofOperation(proof.proofRequestId(), Set.of(PROOF_SAMPLE_IN_PROGRESS));
-    if (factoryCompletionNotReady(proof.proofRequestId())) {
-      throw business(
-          HttpStatus.CONFLICT,
-          "FACTORY_COMPLETION_NOT_READY",
-          "工場での校正品制作または発送が未完了です。");
-    }
-    updateProofStatus(proof.proofRequestId(), PROOF_SAMPLE_RECEIVING, "工場生産・発送完了");
+    updateProofStatus(proof.proofRequestId(), PROOF_SAMPLE_RECEIVING, "校正サンプル制作完了");
     return proof(proofNo);
   }
 
@@ -1095,8 +1053,10 @@ class ProductionWorkflowController {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "この在庫移動区分は利用できません。");
     }
     int quantity = requirePositive(input.quantity());
-    if (!SALES_EFFECTIVE_RECEIVE.equals(movementType)
-        && quantity > salesAvailableQuantity(proof.proofRequestId(), input.sampleItemId())) {
+    if (SALES_EFFECTIVE_RECEIVE.equals(movementType)) {
+      validateSalesEffectiveReceiveQuantity(
+          proof.proofRequestId(), input.sampleItemId(), input.sourceShipmentId(), quantity);
+    } else if (quantity > salesAvailableQuantity(proof.proofRequestId(), input.sampleItemId())) {
       throw business(HttpStatus.CONFLICT, "SAMPLE_STOCK_NOT_ENOUGH", "校正品の在庫が不足しています。");
     }
     insertSampleStockMovement(
@@ -1980,54 +1940,79 @@ class ProductionWorkflowController {
     return (received == null ? 0 : received) - (outbound == null ? 0 : outbound);
   }
 
-  private boolean factoryCompletionNotReady(long proofRequestId) {
-    Integer totalCount =
-        jdbcTemplate.queryForObject(
-            "select count(*) from production_proof_sample_items where proof_request_id = ?",
-            Integer.class,
-            proofRequestId);
-    if (totalCount == null || totalCount == 0) {
-      return true;
+  private void validateSalesEffectiveReceiveQuantity(
+      long proofRequestId, long sampleItemId, Long sourceShipmentId, int quantity) {
+    if (sourceShipmentId != null) {
+      List<Integer> remainingRows =
+          jdbcTemplate.query(
+              """
+              select s.quantity - coalesce(sum(m.quantity), 0) as remaining_quantity
+              from production_proof_sample_shipments s
+              left join production_proof_sample_stock_movements m
+                on m.source_shipment_id = s.shipment_id
+               and m.movement_type = ?
+              where s.shipment_id = ?
+                and s.proof_request_id = ?
+                and s.sample_item_id = ?
+                and s.destination_type = 'SALES'
+              group by s.shipment_id, s.quantity
+              """,
+              (rs, rowNum) -> rs.getInt("remaining_quantity"),
+              SALES_EFFECTIVE_RECEIVE,
+              sourceShipmentId,
+              proofRequestId,
+              sampleItemId);
+      if (remainingRows.isEmpty()) {
+        throw business(HttpStatus.BAD_REQUEST, "PROOF_SAMPLE_SHIPMENT_NOT_FOUND", "参照工場発送が見つかりません。");
+      }
+      if (quantity > Math.max(remainingRows.getFirst(), 0)) {
+        throw business(HttpStatus.CONFLICT, "SALES_EFFECTIVE_SAMPLE_EXCEEDS_FACTORY_SHIPMENT", "営業有効サンプル数量が未登録の工場発送数量を超えています。");
+      }
+      return;
     }
-    Integer requiredCount =
+
+    int factoryToSales = factoryShipmentQuantity(proofRequestId, sampleItemId, "SALES");
+    if (factoryToSales <= 0) {
+      return;
+    }
+    int unregistered = factoryToSales - stockMovementQuantity(proofRequestId, sampleItemId, SALES_EFFECTIVE_RECEIVE);
+    if (quantity > Math.max(unregistered, 0)) {
+      throw business(HttpStatus.CONFLICT, "SALES_EFFECTIVE_SAMPLE_EXCEEDS_FACTORY_SHIPMENT", "営業有効サンプル数量が未登録の工場発送数量を超えています。");
+    }
+  }
+
+  private int factoryShipmentQuantity(long proofRequestId, long sampleItemId, String destinationType) {
+    Integer quantity =
         jdbcTemplate.queryForObject(
             """
-            select count(*)
-            from production_proof_sample_items
+            select coalesce(sum(quantity), 0)
+            from production_proof_sample_shipments
             where proof_request_id = ?
-              and status not in (?, ?)
+              and sample_item_id = ?
+              and destination_type = ?
             """,
             Integer.class,
             proofRequestId,
-            SAMPLE_NOT_REQUIRED,
-            CARRIED_OVER_LOCKED);
-    if (requiredCount == null || requiredCount == 0) {
-      return false;
-    }
-    Integer missingCount =
+            sampleItemId,
+            destinationType);
+    return quantity == null ? 0 : quantity;
+  }
+
+  private int stockMovementQuantity(long proofRequestId, long sampleItemId, String movementType) {
+    Integer quantity =
         jdbcTemplate.queryForObject(
             """
-            select count(*)
-            from production_proof_sample_items i
-            left join production_proof_sample_production_results pr
-              on pr.sample_item_id = i.sample_item_id
-            left join (
-              select sample_item_id, sum(quantity) as shipped_quantity
-              from production_proof_sample_shipments
-              where proof_request_id = ?
-              group by sample_item_id
-            ) s on s.sample_item_id = i.sample_item_id
-            where i.proof_request_id = ?
-              and i.status not in (?, ?)
-              and (coalesce(pr.produced_quantity, 0) <= 0
-                   or coalesce(s.shipped_quantity, 0) <= 0)
+            select coalesce(sum(quantity), 0)
+            from production_proof_sample_stock_movements
+            where proof_request_id = ?
+              and sample_item_id = ?
+              and movement_type = ?
             """,
             Integer.class,
             proofRequestId,
-            proofRequestId,
-            SAMPLE_NOT_REQUIRED,
-            CARRIED_OVER_LOCKED);
-    return missingCount != null && missingCount > 0;
+            sampleItemId,
+            movementType);
+    return quantity == null ? 0 : quantity;
   }
 
   private boolean hasNextProofRound(long proofRequestId) {
@@ -2408,7 +2393,6 @@ class ProductionWorkflowController {
     jdbcTemplate.update("delete from production_proof_sample_feedback_items where sample_item_id = ?", sampleItemId);
     jdbcTemplate.update("delete from production_proof_sample_stock_movements where sample_item_id = ?", sampleItemId);
     jdbcTemplate.update("delete from production_proof_sample_shipments where sample_item_id = ?", sampleItemId);
-    jdbcTemplate.update("delete from production_proof_sample_production_results where sample_item_id = ?", sampleItemId);
     jdbcTemplate.update("delete from business_files where biz_type = 'proof-sample-item' and biz_id = ?", String.valueOf(sampleItemId));
     jdbcTemplate.update("delete from production_proof_sample_items where sample_item_id = ?", sampleItemId);
   }
@@ -2661,19 +2645,26 @@ class ProductionWorkflowController {
     normalizeReproofSampleItemNames(proofRequestId);
     return jdbcTemplate.query(
         """
-        select sample_item_id, proof_request_id, case_id, source_sample_item_id, item_name,
-               customer_requirement, customer_file_id, planned_quantity, status, sort_order
-        from production_proof_sample_items
-        where proof_request_id = ?
-        order by sort_order, sample_item_id
+        select i.sample_item_id, i.proof_request_id, i.case_id, i.source_sample_item_id,
+               i.revision_source_sample_item_id, revision_source.item_name as revision_source_item_name,
+               i.item_name, i.customer_requirement, i.customer_file_id, i.planned_quantity,
+               i.status, i.sort_order
+        from production_proof_sample_items i
+        left join production_proof_sample_items revision_source
+          on revision_source.sample_item_id = i.revision_source_sample_item_id
+        where i.proof_request_id = ?
+        order by i.sort_order, i.sample_item_id
         """,
         (rs, rowNum) -> {
           long sampleItemId = rs.getLong("sample_item_id");
+          Long sourceSampleItemId = rs.getObject("source_sample_item_id", Long.class);
           return new ProofSampleItemDto(
               sampleItemId,
               rs.getLong("proof_request_id"),
               rs.getLong("case_id"),
-              rs.getObject("source_sample_item_id", Long.class),
+              sourceSampleItemId,
+              rs.getObject("revision_source_sample_item_id", Long.class),
+              rs.getString("revision_source_item_name"),
               rs.getString("item_name"),
               rs.getString("customer_requirement"),
               rs.getObject("customer_file_id", Long.class),
@@ -2681,8 +2672,7 @@ class ProductionWorkflowController {
               rs.getString("status"),
               rs.getInt("sort_order"),
               sampleItemFiles(sampleItemId),
-              sampleProductionResult(sampleItemId),
-              sampleFeedbackItem(sampleItemId));
+              sampleFeedbackItemForDisplay(sampleItemId, sourceSampleItemId));
         },
         proofRequestId);
   }
@@ -2795,28 +2785,6 @@ class ProductionWorkflowController {
         String.valueOf(sampleItemId));
   }
 
-  private ProofSampleProductionResultDto sampleProductionResult(long sampleItemId) {
-    List<ProofSampleProductionResultDto> rows =
-        jdbcTemplate.query(
-            """
-            select production_result_id, sample_item_id, produced_quantity, discarded_quantity,
-                   remark, produced_at, updated_at
-            from production_proof_sample_production_results
-            where sample_item_id = ?
-            """,
-            (rs, rowNum) ->
-                new ProofSampleProductionResultDto(
-                    rs.getLong("production_result_id"),
-                    rs.getLong("sample_item_id"),
-                    rs.getInt("produced_quantity"),
-                    rs.getInt("discarded_quantity"),
-                    rs.getString("remark"),
-                    rs.getDate("produced_at") == null ? null : rs.getDate("produced_at").toLocalDate().toString(),
-                    rs.getTimestamp("updated_at") == null ? null : rs.getTimestamp("updated_at").toLocalDateTime().toString()),
-            sampleItemId);
-    return rows.isEmpty() ? null : rows.getFirst();
-  }
-
   private ProofSampleFeedbackItemDto sampleFeedbackItem(long sampleItemId) {
     List<ProofSampleFeedbackItemDto> rows =
         jdbcTemplate.query(
@@ -2835,6 +2803,14 @@ class ProductionWorkflowController {
                     rs.getTimestamp("registered_at") == null ? null : rs.getTimestamp("registered_at").toLocalDateTime().toString()),
             sampleItemId);
     return rows.isEmpty() ? null : rows.getFirst();
+  }
+
+  private ProofSampleFeedbackItemDto sampleFeedbackItemForDisplay(long sampleItemId, Long sourceSampleItemId) {
+    ProofSampleFeedbackItemDto own = sampleFeedbackItem(sampleItemId);
+    if (own != null || sourceSampleItemId == null) {
+      return own;
+    }
+    return sampleFeedbackItem(sourceSampleItemId);
   }
 
   private List<ProofSampleShipmentDto> sampleShipments(long proofRequestId) {
@@ -2972,7 +2948,7 @@ class ProductionWorkflowController {
     if (sheetId == null) {
       return List.of();
     }
-    int quantity = sampleProductionQuantityTotal(proofRequestId);
+    int quantity = sampleRequestedQuantityTotal(proofRequestId);
     List<ProofSuppliedMaterialSource> sources =
         jdbcTemplate.query(
             """
@@ -3093,13 +3069,12 @@ class ProductionWorkflowController {
     return sheetIds.isEmpty() ? null : sheetIds.getFirst();
   }
 
-  private int sampleProductionQuantityTotal(long proofRequestId) {
+  private int sampleRequestedQuantityTotal(long proofRequestId) {
     Integer total =
         jdbcTemplate.queryForObject(
             """
-            select coalesce(sum(coalesce(pr.produced_quantity, item.planned_quantity, 0)), 0)
+            select coalesce(sum(coalesce(item.planned_quantity, 0)), 0)
             from production_proof_sample_items item
-            left join production_proof_sample_production_results pr on pr.sample_item_id = item.sample_item_id
             where item.proof_request_id = ?
             """,
             Integer.class,
@@ -3437,6 +3412,8 @@ class ProductionWorkflowController {
       long proofRequestId,
       long caseId,
       Long sourceSampleItemId,
+      Long revisionSourceSampleItemId,
+      String revisionSourceItemName,
       String itemName,
       String customerRequirement,
       Long customerFileId,
@@ -3444,7 +3421,6 @@ class ProductionWorkflowController {
       String status,
       int sortOrder,
       List<ProofSampleItemFileDto> files,
-      ProofSampleProductionResultDto productionResult,
       ProofSampleFeedbackItemDto feedback) {}
 
   record ProofSampleItemFileDto(
@@ -3454,15 +3430,6 @@ class ProductionWorkflowController {
       String fileUrl,
       String remark,
       String uploadedAt) {}
-
-  record ProofSampleProductionResultDto(
-      long productionResultId,
-      long sampleItemId,
-      int producedQuantity,
-      int discardedQuantity,
-      String remark,
-      String producedAt,
-      String updatedAt) {}
 
   record ProofSampleFeedbackItemDto(
       long feedbackItemId,
@@ -3542,18 +3509,13 @@ class ProductionWorkflowController {
 
   record SaveSampleItemInput(
       Long sampleItemId,
+      Long revisionSourceSampleItemId,
       String itemName,
       String customerRequirement,
       Long customerFileId,
       Integer plannedQuantity,
       String status,
       Integer sortOrder) {}
-
-  record SaveSampleProductionResultInput(
-      Integer producedQuantity,
-      Integer discardedQuantity,
-      String remark,
-      String producedAt) {}
 
   record SaveSampleShipmentInput(
       Long sampleItemId,

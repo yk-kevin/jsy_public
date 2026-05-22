@@ -1051,16 +1051,6 @@ export type ProofSampleItemFile = {
   uploadedAt?: string;
 };
 
-export type ProofSampleProductionResult = {
-  productionResultId: number;
-  sampleItemId: number;
-  producedQuantity: number;
-  discardedQuantity: number;
-  remark?: string;
-  producedAt?: string;
-  updatedAt?: string;
-};
-
 export type ProofSampleFeedbackItem = {
   feedbackItemId: number;
   sampleItemId: number;
@@ -1075,6 +1065,8 @@ export type ProofSampleItem = {
   proofRequestId: number;
   caseId: number;
   sourceSampleItemId?: number;
+  revisionSourceSampleItemId?: number;
+  revisionSourceItemName?: string;
   itemName: string;
   customerRequirement?: string;
   customerFileId?: number;
@@ -1082,7 +1074,6 @@ export type ProofSampleItem = {
   status: string;
   sortOrder: number;
   files: ProofSampleItemFile[];
-  productionResult?: ProofSampleProductionResult;
   feedback?: ProofSampleFeedbackItem;
 };
 
@@ -1205,7 +1196,6 @@ export type ProductionSkuItem = {
   sourceFeedbackItemId?: number;
   sourceDesignFileId?: number;
   proofSampleAttemptCount?: number;
-  proofProducedQuantity?: number;
   proofInternalDistributionQuantity?: number;
   proofCustomerSendQuantity?: number;
 	  sortOrder: number;
@@ -2586,14 +2576,6 @@ export class TcpApiClient {
     });
   }
 
-  async saveProofSampleProductionResult(sampleItemId: number, input: { producedQuantity?: number; discardedQuantity?: number; producedAt?: string; remark?: string }): Promise<ProofDetail> {
-    return this.request(`/api/production/v1/proof-sample-items/${sampleItemId}/production-result`, {
-      method: 'PUT',
-      headers: jsonHeaders,
-      body: JSON.stringify(input)
-    });
-  }
-
   async createProofSampleShipment(proofNo: string, input: { sampleItemId: number; destinationType: string; recipientName: string; quantity: number; shippedDate?: string; trackingNo?: string; deliveryCompany?: string; remark?: string }): Promise<ProofDetail> {
     return this.request(`/api/production/v1/proofs/${encodeURIComponent(proofNo)}/sample-shipments`, {
       method: 'POST',
@@ -2621,7 +2603,7 @@ export class TcpApiClient {
     });
   }
 
-  async completeProofFactoryProduction(proofNo: string): Promise<ProofDetail> {
+  async completeProofFactorySampleWork(proofNo: string): Promise<ProofDetail> {
     return this.request(`/api/production/v1/proofs/${encodeURIComponent(proofNo)}/factory-complete`, { method: 'POST' });
   }
 
@@ -3043,7 +3025,10 @@ export class TcpApiClient {
   }
 
   private async readError(response: Response): Promise<{ message: string; hasBody: boolean }> {
-    const fallback = `TCP API の呼び出しに失敗しました。（HTTP ${response.status}）`;
+    const fallback =
+      response.status === 413
+        ? 'ファイルサイズが大きすぎます。100MB以下のファイルをアップロードしてください。'
+        : `TCP API の呼び出しに失敗しました。（HTTP ${response.status}）`;
     let raw = '';
     try {
       raw = await response.text();

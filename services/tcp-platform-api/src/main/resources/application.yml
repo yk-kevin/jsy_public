@@ -4,6 +4,10 @@ server:
 spring:
   application:
     name: tcp-platform-api
+  servlet:
+    multipart:
+      max-file-size: ${TCP_ERP_MAX_FILE_SIZE:100MB}
+      max-request-size: ${TCP_ERP_MAX_REQUEST_SIZE:100MB}
   datasource:
     url: ${TCP_ERP_DB_URL:jdbc:mysql://localhost:3306/tcp_erp?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Tokyo}
     username: ${TCP_ERP_DB_USERNAME:tcp}

@@ -8,6 +8,7 @@ import { StatusTag } from '../../components/StatusTag';
 import { PermissionButton, currentUser, hasRole } from '../../auth/permissions';
 import { useDropdownOptions } from '../../hooks/useDropdownOptions';
 import { platformClient } from '../../services/platformClient';
+import { AdminProofViewSwitcher } from './AdminProofViewSwitcher';
 
 const movementLabels: Record<string, string> = {
   SALES_EFFECTIVE_RECEIVE: '営業受領有効サンプル',
@@ -38,6 +39,12 @@ function salesAvailableQuantity(proof: ProofDetail | undefined, sampleItemId: nu
     movementQuantity(proof, sampleItemId, 'INTERNAL_DISTRIBUTION') +
     movementQuantity(proof, sampleItemId, 'SALES_KEEP');
   return received - out;
+}
+
+function salesUnregisteredReceiveQuantity(proof: ProofDetail | undefined, sampleItemId: number) {
+  const factoryToSales = shipmentQuantity(proof, sampleItemId, 'SALES');
+  const received = movementQuantity(proof, sampleItemId, 'SALES_EFFECTIVE_RECEIVE');
+  return Math.max(factoryToSales - received, 0);
 }
 
 type FeedbackInputItem = {
@@ -81,10 +88,11 @@ function defaultEffectiveReceiveItems(proof: ProofDetail, operatorName?: string)
   const movedDate = todayDateString();
   return proof.sampleItems.filter(sampleRequiresProduction).map((item) => {
     const shipments = factoryToSalesShipmentsForItem(proof, item.sampleItemId);
+    const unregisteredQuantity = salesUnregisteredReceiveQuantity(proof, item.sampleItemId);
     return {
       sampleItemId: item.sampleItemId,
-      sourceShipmentId: shipments.length === 1 ? shipments[0].shipmentId : undefined,
-      quantity: shipments.reduce((sum, shipment) => sum + shipment.quantity, 0),
+      sourceShipmentId: shipments.length === 1 && unregisteredQuantity > 0 ? shipments[0].shipmentId : undefined,
+      quantity: unregisteredQuantity,
       movedDate,
       operatorName
     };
@@ -165,6 +173,7 @@ export function ProofReceivingPage() {
 
   const main = proof?.main;
   const user = currentUser();
+  const isAdmin = hasRole(user, ['ADMIN']);
   const latestRound = Math.max(...(proof?.rounds ?? []).map((round) => round.roundNo), main?.roundNo ?? 1);
   const readonly = !main || main.roundNo < latestRound || ['PROOF_APPROVED', 'COMPLETED', '済み完結'].includes(main.status);
   const canEditSales = hasRole(user, ['ADMIN', 'SALES', 'SALES_MANAGER']) && !readonly && main?.status === 'PROOF_SAMPLE_RECEIVING';
@@ -189,10 +198,13 @@ export function ProofReceivingPage() {
   const totalSalesDistributed = productionRows.reduce((sum, item) => sum + item.customerSent + item.internalDepartment, 0);
   const factoryToSalesShipments = (proof?.sampleShipments ?? []).filter((shipment) => shipment.destinationType === 'SALES');
   const salesDistributionMovements = (proof?.sampleStockMovements ?? []).filter((movement) => distributionMovementTypes.has(movement.movementType));
-  const sampleOptions = productionRows.map((item) => ({
+  const receiveSampleOptions = productionRows.map((item) => ({
     value: item.sampleItemId,
-    label: `${item.itemName} / 可分配 ${item.salesAvailable} 件`
+    label: `${item.itemName} / 工場→営業 ${item.factoryToSales} 件 / 未登録 ${Math.max(item.factoryToSales - item.salesReceived, 0)} 件`
   }));
+  const distributionQuantityLimit = productionRows.length
+    ? Math.max(0, Math.min(...productionRows.map((item) => item.salesAvailable)))
+    : 0;
 
   useEffect(() => {
     if (distributionType !== 'CUSTOMER_SEND') {
@@ -239,18 +251,26 @@ export function ProofReceivingPage() {
       message.error('数量を入力してください');
       return;
     }
-    const updated = await platformClient.createProofSampleStockMovementBatch(id, {
-      movementType: values.movementType,
-      destinationName: customerSend ? (main?.customerName ?? values.destinationName ?? '') : (values.destinationName ?? ''),
-      quantity,
-      movedDate: values.movedDate,
-      operatorName: values.operatorName || user?.displayName,
-      remark: values.remark
-    });
-    setProof(updated);
-    distributionForm.resetFields();
-    distributionForm.setFieldsValue({ movementType: 'INTERNAL_DISTRIBUTION', movedDate: todayDateString(), operatorName: user?.displayName });
-    message.success('サンプル配布・発送記録を保存しました');
+    if (quantity > distributionQuantityLimit) {
+      message.error(`配布数量は営業配布可能残数（最大 ${distributionQuantityLimit} 件）以内で入力してください`);
+      return;
+    }
+    try {
+      const updated = await platformClient.createProofSampleStockMovementBatch(id, {
+        movementType: values.movementType,
+        destinationName: customerSend ? (main?.customerName ?? values.destinationName ?? '') : (values.destinationName ?? ''),
+        quantity,
+        movedDate: values.movedDate,
+        operatorName: values.operatorName || user?.displayName,
+        remark: values.remark
+      });
+      setProof(updated);
+      distributionForm.resetFields();
+      distributionForm.setFieldsValue({ movementType: 'INTERNAL_DISTRIBUTION', movedDate: todayDateString(), operatorName: user?.displayName });
+      message.success('サンプル配布・発送記録を保存しました');
+    } catch (caught) {
+      message.error(caught instanceof Error ? caught.message : 'サンプル配布・発送記録の保存に失敗しました');
+    }
   }
 
   async function saveStyleFeedback() {
@@ -306,8 +326,8 @@ export function ProofReceivingPage() {
         breadcrumb={['校正管理', id ?? '—', '校正品受入・仕分け']}
         actions={
           <Space wrap>
-            <Button disabled={!id} onClick={() => id && navigate(`/proofs/${id}`)}>戻る校正依頼書</Button>
-            <Button disabled={!id} onClick={() => id && navigate(`/proofs/${id}/factory`)}>閲覧工場生産・発送</Button>
+            {isAdmin ? <AdminProofViewSwitcher proofNo={main?.proofNo ?? id} current="receiving" status={main?.status} factoryShareStatus={proof?.handoff?.factoryShareStatus} /> : null}
+            {!isAdmin ? <Button disabled={!id} onClick={() => id && navigate(`/proofs/${id}`)}>戻る校正依頼書</Button> : null}
           </Space>
         }
       />
@@ -339,8 +359,6 @@ export function ProofReceivingPage() {
           columns={[
             { title: 'パタン', dataIndex: 'itemName' },
             { title: '予定', dataIndex: 'plannedQuantity', render: (value?: number) => value ?? '-' },
-            { title: '生産数', render: (_: unknown, item: ProofSampleItem) => item.productionResult?.producedQuantity ?? 0 },
-            { title: '廃棄数', render: (_: unknown, item: ProofSampleItem) => item.productionResult?.discardedQuantity ?? 0 },
             { title: '工場→営業', dataIndex: 'factoryToSales' },
             { title: '工場→顧客', dataIndex: 'factoryToCustomer' },
             { title: '営業有効サンプル', dataIndex: 'salesReceived' },
@@ -371,7 +389,7 @@ export function ProofReceivingPage() {
                   return (
                     <div className="proof-stock-form proof-sales-stock-form" key={field.key}>
                       <Form.Item label="パタン" name={[field.name, 'sampleItemId']} rules={[{ required: true, message: 'パタンを選択してください' }]}>
-                        <Select options={sampleOptions} />
+                        <Select options={receiveSampleOptions} />
                       </Form.Item>
                       <Form.Item label="参考工場発送" name={[field.name, 'sourceShipmentId']}>
                         <Select allowClear options={shipmentOptions} />
@@ -429,7 +447,21 @@ export function ProofReceivingPage() {
                 <Input disabled placeholder="案件情報から顧客名を反映します" />
               )}
             </Form.Item>
-            <Form.Item label="パタンごと数量" name="quantity" rules={[{ required: true, message: '数量を入力してください' }]}>
+            <Form.Item
+              label="パタンごと数量"
+              name="quantity"
+              rules={[
+                { required: true, message: '数量を入力してください' },
+                {
+                  validator: async (_, value) => {
+                    const quantity = Number(value ?? 0);
+                    if (Number.isFinite(quantity) && quantity > distributionQuantityLimit) {
+                      throw new Error(`営業配布可能残数 ${distributionQuantityLimit} 件以内で入力してください`);
+                    }
+                  }
+                }
+              ]}
+            >
               <InputNumber min={1} style={{ width: '100%' }} />
             </Form.Item>
             <Form.Item label="日付" name="movedDate"><Input type="date" /></Form.Item>
@@ -468,7 +500,11 @@ export function ProofReceivingPage() {
                 type="info"
                 showIcon
                 title={`${item.itemName} は前回パタン（ロック済み）`}
-                description="参照用のため、今回の顧客フィードバック判定には含めません。"
+                description={
+                  item.feedback
+                    ? `前回判定: ${item.feedback.decision}${item.feedback.reason ? ` / 理由・変更点: ${item.feedback.reason}` : ''}${item.feedback.comment ? ` / 補足: ${item.feedback.comment}` : ''}`
+                    : '参照用のため、今回の顧客フィードバック判定には含めません。'
+                }
               />
             ))}
           </div>

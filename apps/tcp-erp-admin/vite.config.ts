@@ -1,11 +1,15 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
-const devApiHost = process.env.TCP_ERP_ADMIN_DEV_API_HOST ?? 'http://host.docker.internal';
+const devApiHost = process.env.TCP_ERP_ADMIN_DEV_API_HOST ?? 'http://127.0.0.1';
 
 export default defineConfig({
   plugins: [react()],
   server: {
+    host: 'localhost',
+    hmr: {
+      host: 'localhost'
+    },
     proxy: {
       '/api/core': `${devApiHost}:8081`,
       '/api/quote': `${devApiHost}:8082`,

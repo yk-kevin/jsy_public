@@ -194,7 +194,6 @@ class TcpProductionApiApplicationTests {
     jdbcTemplate.update("delete from production_proof_sample_stock_movements where case_id >= 990000");
     jdbcTemplate.update("delete from production_proof_supplied_materials where case_id >= 990000");
     jdbcTemplate.update("delete from production_proof_sample_shipments where case_id >= 990000");
-    jdbcTemplate.update("delete from production_proof_sample_production_results where case_id >= 990000");
     jdbcTemplate.update("delete from production_proof_sample_items where case_id >= 990000");
     jdbcTemplate.update("delete from production_proof_handoffs where case_id >= 990000");
     jdbcTemplate.update("delete from production_proof_requests where case_id >= 990000");
@@ -771,27 +770,13 @@ class TcpProductionApiApplicationTests {
           proof_request_id bigint,
           case_id bigint,
           source_sample_item_id bigint,
+          revision_source_sample_item_id bigint,
           item_name varchar(200),
           customer_requirement varchar(1000),
           customer_file_id bigint,
           planned_quantity int,
           status varchar(80),
           sort_order int
-        )
-        """);
-    jdbcTemplate.execute(
-        """
-        create table if not exists production_proof_sample_production_results (
-          production_result_id bigint auto_increment primary key,
-          sample_item_id bigint,
-          proof_request_id bigint,
-          case_id bigint,
-          produced_quantity int,
-          discarded_quantity int,
-          remark varchar(1000),
-          produced_at date,
-          updated_by bigint,
-          updated_at timestamp default current_timestamp
         )
         """);
     jdbcTemplate.execute(
@@ -1143,7 +1128,6 @@ class TcpProductionApiApplicationTests {
           sample_licensor_quantity int,
           extra_quantity int,
           proof_sample_attempt_count int,
-          proof_produced_quantity int,
           manufacturing_total_quantity int,
           manufacturing_total_override_reason varchar(1000),
           carton_packing_quantity int,
@@ -1752,7 +1736,7 @@ class TcpProductionApiApplicationTests {
   }
 
   @Test
-  void allowsEffectiveReceiveAboveFactorySalesShipmentAndRejectsOverDistribution() throws Exception {
+  void capsEffectiveReceiveByFactorySalesShipmentAndRejectsOverDistribution() throws Exception {
     ProofSeed seed = seedProof("PROOF_SAMPLE_RECEIVING");
     insertShipment(seed, "SALES", 1);
     insertShipment(seed, "CUSTOMER", 99);
@@ -1769,6 +1753,24 @@ class TcpProductionApiApplicationTests {
                       "movementType": "SALES_EFFECTIVE_RECEIVE",
                       "destinationName": "営業",
                       "quantity": 5
+                    }
+                    """
+                        .formatted(seed.sampleItemId())))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code", is("SALES_EFFECTIVE_SAMPLE_EXCEEDS_FACTORY_SHIPMENT")));
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proofs/{proofNo}/sample-stock-movements", seed.proofNo())
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "sampleItemId": %d,
+                      "movementType": "SALES_EFFECTIVE_RECEIVE",
+                      "destinationName": "営業",
+                      "quantity": 1
                     }
                     """
                         .formatted(seed.sampleItemId())))
@@ -1792,6 +1794,29 @@ class TcpProductionApiApplicationTests {
                         .formatted(seed.sampleItemId())))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code", is("SAMPLE_STOCK_NOT_ENOUGH")));
+  }
+
+  @Test
+  void allowsManualEffectiveReceiveWhenFactoryShipmentWasNotRegistered() throws Exception {
+    ProofSeed seed = seedProof("PROOF_SAMPLE_RECEIVING");
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proofs/{proofNo}/sample-stock-movements", seed.proofNo())
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "sampleItemId": %d,
+                      "movementType": "SALES_EFFECTIVE_RECEIVE",
+                      "destinationName": "営業",
+                      "quantity": 5
+                    }
+                    """
+                        .formatted(seed.sampleItemId())))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.sampleStockMovements[0].quantity", is(5)));
   }
 
   @Test
@@ -1841,18 +1866,8 @@ class TcpProductionApiApplicationTests {
   }
 
   @Test
-  void completesFactoryOnlyAfterEverySampleIsProducedAndShipped() throws Exception {
+  void completesFactorySampleWorkWithoutShipmentGate() throws Exception {
     ProofSeed seed = seedProof("PROOF_SAMPLE_IN_PROGRESS");
-
-    mockMvc
-        .perform(
-            post("/api/production/v1/proofs/{proofNo}/factory-complete", seed.proofNo())
-                .header("Authorization", bearerToken()))
-        .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.code", is("FACTORY_COMPLETION_NOT_READY")));
-
-    insertProductionResult(seed, 5, 1);
-    insertShipment(seed, "SALES", 5);
 
     mockMvc
         .perform(
@@ -2005,6 +2020,56 @@ class TcpProductionApiApplicationTests {
   }
 
   @Test
+  void savesEditableReproofPatternWithRevisionSourceReference() throws Exception {
+    ProofSeed seed = seedProof("REPROOF_REQUIRED");
+    insertFeedback(seed, "NG", "青味が強い");
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proofs/{proofNo}/reproof", seed.proofNo())
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content("{\"reasonTypes\":[\"青味が強い\"],\"copyFiles\":true}"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.proof.sampleItems[0].status", is("CARRIED_OVER_LOCKED")));
+
+    String reproofNo =
+        jdbcTemplate.queryForObject(
+            "select management_no from production_proof_requests where previous_proof_id = ?",
+            String.class,
+            seed.proofId());
+
+    mockMvc
+        .perform(
+            put("/api/production/v1/proofs/{proofNo}/sample-items", reproofNo)
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "items": [
+                        {
+                          "revisionSourceSampleItemId": %d,
+                          "itemName": "パタンA 修正版",
+                          "customerRequirement": "青味を調整し、A柄/B柄の差分を確認",
+                          "plannedQuantity": 2,
+                          "status": "PLANNED",
+                          "sortOrder": 20
+                        }
+                      ]
+                    }
+                    """
+                        .formatted(seed.sampleItemId())))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.sampleItems.length()", is(2)))
+        .andExpect(jsonPath("$.sampleItems[0].status", is("CARRIED_OVER_LOCKED")))
+        .andExpect(jsonPath("$.sampleItems[1].sourceSampleItemId", is(nullValue())))
+        .andExpect(jsonPath("$.sampleItems[1].revisionSourceSampleItemId", is((int) seed.sampleItemId())))
+        .andExpect(jsonPath("$.sampleItems[1].revisionSourceItemName", is("パタンA")))
+        .andExpect(jsonPath("$.sampleItems[1].itemName", is("パタンA 修正版")));
+  }
+
+  @Test
   void proofRequestFormSelectsCategoryTemplateAndRejectsOtherCategoryTemplate() throws Exception {
     ProofSeed seed = seedProof("PROOF_REQUEST_CREATED");
 
@@ -2150,7 +2215,6 @@ class TcpProductionApiApplicationTests {
   @Test
 	  void productionContactReadsAndSavesQuoteSuppliedMaterialsOnly() throws Exception {
     ProofSeed seed = seedProof("WAITING_PRODUCTION_ORDER");
-    insertProductionResult(seed, 20, 0);
     insertFeedback(seed, "OK", null);
     jdbcTemplate.update(
         "update production_proof_sample_items set customer_file_id = ? where sample_item_id = ?",
@@ -2280,7 +2344,6 @@ class TcpProductionApiApplicationTests {
         .andExpect(jsonPath("$.skuItems[0].sourceFeedbackItemId", not(nullValue())))
         .andExpect(jsonPath("$.skuItems[0].sourceDesignFileId", is(12345)))
         .andExpect(jsonPath("$.skuItems[0].proofSampleAttemptCount", is(1)))
-        .andExpect(jsonPath("$.skuItems[0].proofProducedQuantity", is(20)))
         .andExpect(jsonPath("$.skuItems[0].proofInternalDistributionQuantity", is(5)))
         .andExpect(jsonPath("$.skuItems[0].proofCustomerSendQuantity", is(15)))
         .andExpect(jsonPath("$.skuItems[0].sampleTcpQuantity", is(5)))
@@ -2364,7 +2427,6 @@ class TcpProductionApiApplicationTests {
 	  @Test
 	  void plateReleaseProductionFilesPrintItemsAndOutputPriceVisibility() throws Exception {
 	    ProofSeed seed = seedProof("PROOF_APPROVED");
-	    insertProductionResult(seed, 20, 0);
 	    insertFeedback(seed, "OK", null);
 	    insertQuoteSuppliedMaterialSource(seed.caseId());
 	    long packageId = IDS.incrementAndGet();
@@ -2530,10 +2592,8 @@ class TcpProductionApiApplicationTests {
 	  void productionContactAggregatesSkuItemsByOriginalReproofStyleChain() throws Exception {
     ProofSeed seed = seedProof("PROOF_APPROVED");
     long okFirstRoundSampleItemId = insertSampleItem(seed.proofId(), seed.caseId(), "パタンB");
-    insertProductionResult(seed, 20, 0);
     ProofSeed okFirstRoundSeed =
         new ProofSeed(seed.caseId(), seed.artworkDataId(), seed.proofId(), seed.proofNo(), okFirstRoundSampleItemId);
-    insertProductionResult(okFirstRoundSeed, 20, 0);
     insertFeedback(okFirstRoundSeed, "OK", null);
     jdbcTemplate.update(
         """
@@ -2589,15 +2649,6 @@ class TcpProductionApiApplicationTests {
         seed.sampleItemId());
     jdbcTemplate.update(
         """
-        insert into production_proof_sample_production_results
-          (sample_item_id, proof_request_id, case_id, produced_quantity, discarded_quantity)
-        values (?, ?, ?, 20, 0)
-        """,
-        reproofSampleItemId,
-        reproofId,
-        seed.caseId());
-    jdbcTemplate.update(
-        """
         insert into production_proof_sample_stock_movements
           (proof_request_id, sample_item_id, case_id, movement_type, destination_name, quantity)
         values
@@ -2643,13 +2694,11 @@ class TcpProductionApiApplicationTests {
         .andExpect(jsonPath("$.skuItems[0].patternName", is("パタンA")))
         .andExpect(jsonPath("$.skuItems[0].sourceDesignFileId", is(22222)))
         .andExpect(jsonPath("$.skuItems[0].proofSampleAttemptCount", is(2)))
-        .andExpect(jsonPath("$.skuItems[0].proofProducedQuantity", is(40)))
         .andExpect(jsonPath("$.skuItems[0].proofInternalDistributionQuantity", is(8)))
         .andExpect(jsonPath("$.skuItems[0].proofCustomerSendQuantity", is(32)))
         .andExpect(jsonPath("$.skuItems[0].manufacturingTotalQuantity", is(40)))
         .andExpect(jsonPath("$.skuItems[1].patternName", is("パタンB")))
         .andExpect(jsonPath("$.skuItems[1].proofSampleAttemptCount", is(1)))
-        .andExpect(jsonPath("$.skuItems[1].proofProducedQuantity", is(20)))
         .andExpect(jsonPath("$.skuItems[1].proofInternalDistributionQuantity", is(2)))
         .andExpect(jsonPath("$.skuItems[1].proofCustomerSendQuantity", is(18)))
         .andExpect(jsonPath("$.skuItems[1].manufacturingTotalQuantity", is(20)));
@@ -2853,20 +2902,6 @@ class TcpProductionApiApplicationTests {
         destinationType,
         destinationType,
         quantity);
-  }
-
-  private void insertProductionResult(ProofSeed seed, int producedQuantity, int discardedQuantity) {
-    jdbcTemplate.update(
-        """
-        insert into production_proof_sample_production_results
-          (sample_item_id, proof_request_id, case_id, produced_quantity, discarded_quantity)
-        values (?, ?, ?, ?, ?)
-        """,
-        seed.sampleItemId(),
-        seed.proofId(),
-        seed.caseId(),
-        producedQuantity,
-        discardedQuantity);
   }
 
   private void insertFeedback(ProofSeed seed, String decision, String reason) {

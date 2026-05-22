@@ -168,7 +168,8 @@ export function MainLayout() {
   useEffect(() => {
     const session = loadSession();
     if (!session) {
-      navigate('/login', { replace: true });
+      const next = `${location.pathname}${location.search}`;
+      navigate(`/login?next=${encodeURIComponent(next)}`, { replace: true });
       return;
     }
     void platformClient
@@ -179,12 +180,13 @@ export function MainLayout() {
       })
       .catch(() => {
         if (!loadSession()) {
-          navigate('/login', { replace: true });
+          const next = `${location.pathname}${location.search}`;
+          navigate(`/login?next=${encodeURIComponent(next)}`, { replace: true });
           return;
         }
         setCurrentUser(session.user);
       });
-  }, [navigate]);
+  }, [location.pathname, location.search, navigate]);
 
   useEffect(() => {
     window.localStorage.setItem(SIDER_COLLAPSED_STORAGE_KEY, String(siderCollapsed));

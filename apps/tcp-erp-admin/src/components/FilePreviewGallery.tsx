@@ -1,5 +1,5 @@
 import { DownloadOutlined, FileOutlined } from '@ant-design/icons';
-import { Button, Empty, Image, message } from 'antd';
+import { Button, Empty, Image, Tag, message } from 'antd';
 import { useEffect, useState } from 'react';
 import { loadSession } from '../services/platformClient';
 
@@ -77,7 +77,17 @@ async function downloadFile(file: PreviewGalleryFile) {
   }
 }
 
-export function FilePreviewGallery({ files, emptyText }: { files: PreviewGalleryFile[]; emptyText: string }) {
+export function FilePreviewGallery({
+  files,
+  emptyText,
+  latestFileId,
+  latestLabel = '使用中/最新'
+}: {
+  files: PreviewGalleryFile[];
+  emptyText: string;
+  latestFileId?: number;
+  latestLabel?: string;
+}) {
   if (!files.length) {
     return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyText} />;
   }
@@ -93,7 +103,10 @@ export function FilePreviewGallery({ files, emptyText }: { files: PreviewGallery
             </div>
           )}
           <div className="proof-file-preview-meta">
-            <strong>{file.fileName}</strong>
+            <strong>
+              {file.fileName}
+              {latestFileId === file.id ? <Tag color="green">{latestLabel}</Tag> : null}
+            </strong>
             {file.remark ? <span>{file.remark}</span> : null}
             <span>{file.uploadedAt ?? file.fileType ?? '資料'}</span>
             <Button size="small" icon={<DownloadOutlined />} onClick={() => void downloadFile(file)}>

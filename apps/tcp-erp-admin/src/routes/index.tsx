@@ -24,6 +24,7 @@ import { ProofRequestTemplateDetailPage, ProofRequestTemplateMasterPage } from '
 import { ProofDetailPage } from '../pages/proofs/ProofDetailPage';
 import { ProofFactoryPage } from '../pages/proofs/ProofFactoryPage';
 import { ProofListPage } from '../pages/proofs/ProofListPage';
+import { ProofPrepressPage } from '../pages/proofs/ProofPrepressPage';
 import { ProofReceivingPage } from '../pages/proofs/ProofReceivingPage';
 import { UserPermissionPage } from '../pages/settings/UserPermissionPage';
 import { WorkflowCaseListPage } from '../pages/WorkflowCaseListPage';
@@ -45,6 +46,7 @@ export function AppRoutes() {
           <Route path="/estimates/:id/quote-document" element={<EstimateQuoteDocumentPage />} />
           <Route path="/proofs" element={<ProofListPage />} />
           <Route path="/proofs/:id" element={<ProofDetailPage />} />
+          <Route path="/proofs/:id/prepress" element={<ProofPrepressPage />} />
           <Route path="/proofs/:id/factory" element={<ProofFactoryPage />} />
           <Route path="/proofs/:id/receiving" element={<ProofReceivingPage />} />
           <Route path="/production/:id/instruction" element={<ProductionInstructionPage />} />

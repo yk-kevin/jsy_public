@@ -1,6 +1,6 @@
-import { DeleteOutlined, DownloadOutlined, DownOutlined, PlusOutlined, RollbackOutlined, SaveOutlined, UpOutlined } from '@ant-design/icons';
-import type { BusinessFile, PlatformCustomer, PlatformUser, ProofDetail, ProofRequestForm, ProofRequestFormField, ProofSampleItem, ProofSuppliedMaterial } from '@tcp/api-client';
-import { Alert, Button, Card, Checkbox, Descriptions, Empty, Form, Input, InputNumber, Modal, Select, Space, Table, message } from 'antd';
+import { DownloadOutlined, DownOutlined, RollbackOutlined, UpOutlined } from '@ant-design/icons';
+import type { BusinessFile, PlatformCustomer, PlatformUser, ProofDetail, ProofRequestForm, ProofRequestFormField, ProofSampleItem } from '@tcp/api-client';
+import { Alert, Button, Card, Descriptions, Empty, Form, Input, InputNumber, Modal, Select, Space, Table, message } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -9,16 +9,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { StatusTag } from '../../components/StatusTag';
 import { currentUser, hasRole } from '../../auth/permissions';
 import { platformClient } from '../../services/platformClient';
-
-type ProductionFormItem = {
-  sampleItemId?: number;
-  producedQuantity?: number;
-  discardedQuantity?: number;
-  producedAt?: string;
-  remark?: string;
-};
-
-type SuppliedMaterialFormItem = Partial<ProofSuppliedMaterial>;
+import { AdminProofViewSwitcher } from './AdminProofViewSwitcher';
 
 type ShipmentFormValues = {
   destinationType?: string;
@@ -50,7 +41,13 @@ function customerSampleFiles(item?: ProofSampleItem) {
 }
 
 function prepressDesignFiles(item?: ProofSampleItem) {
-  return (item?.files ?? []).filter((file) => file.fileType === 'prepress_design');
+  return (item?.files ?? [])
+    .filter((file) => file.fileType === 'prepress_design')
+    .sort((left, right) => (right.uploadedAt ?? '').localeCompare(left.uploadedAt ?? '') || right.id - left.id);
+}
+
+function latestPrepressDesignFileId(item?: ProofSampleItem) {
+  return prepressDesignFiles(item)[0]?.id;
 }
 
 function firstSalesRecipient(users: PlatformUser[]) {
@@ -70,11 +67,9 @@ export function ProofFactoryPage() {
   const [proof, setProof] = useState<ProofDetail>();
   const [proofFiles, setProofFiles] = useState<BusinessFile[]>([]);
   const [requestForm, setRequestForm] = useState<ProofRequestForm>();
-  const [productionForm] = Form.useForm();
   const [shipmentForm] = Form.useForm();
-  const [suppliedMaterialForm] = Form.useForm();
-  const [proofRequestSheetOpen, setProofRequestSheetOpen] = useState(false);
-  const [designMaterialsOpen, setDesignMaterialsOpen] = useState(false);
+  const [proofRequestSheetOpen, setProofRequestSheetOpen] = useState(true);
+  const [designMaterialsOpen, setDesignMaterialsOpen] = useState(true);
   const [shipmentRecipientDefaults, setShipmentRecipientDefaults] = useState<ShipmentRecipientDefaults>(defaultShipmentRecipients);
 
   async function loadProof() {
@@ -92,31 +87,11 @@ export function ProofFactoryPage() {
       CUSTOMER: customerResult.status === 'fulfilled' ? customerRecipient(customerResult.value, loaded) : loaded.main.customerName
     };
     setShipmentRecipientDefaults(shipmentDefaults);
-    productionForm.setFieldsValue({
-      items: loaded.sampleItems.filter(sampleRequiresProduction).map((item) => ({
-        sampleItemId: item.sampleItemId,
-        producedQuantity: item.productionResult?.producedQuantity ?? item.plannedQuantity ?? 0,
-        discardedQuantity: item.productionResult?.discardedQuantity ?? 0,
-        producedAt: item.productionResult?.producedAt ?? dayjs().format('YYYY-MM-DD'),
-        remark: item.productionResult?.remark
-      }))
-    });
     shipmentForm.setFieldsValue({
       destinationType: 'SALES',
       recipientName: shipmentDefaults.SALES,
       quantity: 0,
       shippedDate: dayjs().format('YYYY-MM-DD')
-    });
-    suppliedMaterialForm.setFieldsValue({
-      items: (loaded.suppliedMaterials ?? []).map((item) => ({
-        suppliedMaterialId: item.suppliedMaterialId,
-        materialName: item.materialName,
-        orderTarget: item.orderTarget,
-        quantity: item.quantity,
-        detailText: item.detailText,
-        checked: item.checked,
-        sortOrder: item.sortOrder
-      }))
     });
     try {
       const [loadedForm, loadedFiles] = await Promise.all([
@@ -133,7 +108,7 @@ export function ProofFactoryPage() {
   }
 
   useEffect(() => {
-    void loadProof().catch((caught) => message.error(caught instanceof Error ? caught.message : '工場生産情報の取得に失敗しました'));
+    void loadProof().catch((caught) => message.error(caught instanceof Error ? caught.message : '工場校正サンプル制作情報の取得に失敗しました'));
   }, [id]);
 
   const main = proof?.main;
@@ -142,40 +117,22 @@ export function ProofFactoryPage() {
   const readonly = !main || main.roundNo < latestRound || ['REPROOF_REQUIRED', 'PROOF_APPROVED', 'COMPLETED'].includes(main.status);
   const factoryWorking = main?.status === 'PROOF_SAMPLE_IN_PROGRESS';
   const user = currentUser();
+  const isAdmin = hasRole(user, ['ADMIN']);
   const isFactoryUser = hasRole(user, ['FACTORY']) && !hasRole(user, ['ADMIN', 'SALES', 'SALES_MANAGER', 'PREPRESS']);
   const canEditFactory = hasRole(user, ['ADMIN', 'FACTORY']) && !readonly && factoryWorking && handoff?.factoryShareStatus === '工場共有済み';
   const productionSampleItems = (proof?.sampleItems ?? []).filter(sampleRequiresProduction);
   const noSampleItems = (proof?.sampleItems ?? []).filter((item) => !sampleRequiresProduction(item));
-
-  async function saveProductionResults() {
-    if (!canEditFactory) return;
-    const values = await productionForm.validateFields();
-    let updated: ProofDetail | undefined;
-    for (const item of (values.items ?? []) as ProductionFormItem[]) {
-      if (!item.sampleItemId) continue;
-      updated = await platformClient.saveProofSampleProductionResult(item.sampleItemId, {
-        producedQuantity: item.producedQuantity,
-        discardedQuantity: item.discardedQuantity,
-        producedAt: item.producedAt,
-        remark: item.remark
-      });
-    }
-    if (updated) {
-      setProof(updated);
-      message.success('工場生産結果を保存しました');
-    }
-  }
 
   async function createShipment() {
     if (!id || !canEditFactory) return;
     const values = (await shipmentForm.validateFields()) as ShipmentFormValues;
     const quantity = Number(values.quantity ?? 0);
     if (!Number.isFinite(quantity) || quantity <= 0) {
-      message.error('パタンごと発送数量を入力してください');
+      message.error('パタンごと送付数量を入力してください');
       return;
     }
     if (!productionSampleItems.length) {
-      message.error('発送対象のパタンがありません');
+      message.error('送付対象のパタンがありません');
       return;
     }
     const updated = await platformClient.createProofSampleShipmentBatch(id, {
@@ -200,41 +157,18 @@ export function ProofFactoryPage() {
       remark: values.remark,
       quantity: 0
     });
-    message.success('パタン別の発送記録を保存しました');
+    message.success('パタン別の送付記録を保存しました');
   }
 
-  async function completeFactoryProduction() {
+  async function completeFactorySampleWork() {
     if (!id || !canEditFactory) return;
     try {
-      const updated = await platformClient.completeProofFactoryProduction(id);
+      const updated = await platformClient.completeProofFactorySampleWork(id);
       setProof(updated);
-      message.success('今回分の生産・発送を完了しました。営業側のサンプル受領・配布へ進みます。');
+      message.success('今回分の校正サンプル制作を完了しました。営業側のサンプル受領・配布へ進みます。');
     } catch (caught) {
-      message.error(caught instanceof Error ? caught.message : '生産・発送完了処理に失敗しました');
+      message.error(caught instanceof Error ? caught.message : '校正サンプル制作完了処理に失敗しました');
     }
-  }
-
-  async function saveSuppliedMaterials() {
-    if (!id || !canEditFactory) return;
-    const values = await suppliedMaterialForm.validateFields();
-    const updated = await platformClient.saveProofSuppliedMaterials(id, {
-      items: ((values.items ?? []) as SuppliedMaterialFormItem[]).map((item, index) => ({
-        suppliedMaterialId: item.suppliedMaterialId,
-        materialName: item.materialName || '',
-        orderTarget: item.orderTarget,
-        quantity: item.quantity,
-        detailText: item.detailText,
-        checked: Boolean(item.checked),
-        sortOrder: item.sortOrder ?? (index + 1) * 10
-      }))
-    });
-    setProof(updated);
-    suppliedMaterialForm.setFieldsValue({
-      items: (updated.suppliedMaterials ?? []).map((item) => ({
-        ...item
-      }))
-    });
-    message.success('支給資材リストを保存しました');
   }
 
   function returnToPrepress() {
@@ -290,16 +224,19 @@ export function ProofFactoryPage() {
   return (
     <div className="page">
       <PageHeader
-        title="工場生産・発送"
-        breadcrumb={['校正管理', id ?? '—', '工場製作・発送']}
+        title="工場校正サンプル制作"
+        breadcrumb={['校正管理', id ?? '—', '工場校正サンプル制作']}
         actions={
           <Space wrap>
-            <Button disabled={!id} onClick={() => id && navigate(`/proofs/${id}`)}>
+            {isAdmin ? <AdminProofViewSwitcher proofNo={main?.proofNo ?? id} current="factory" status={main?.status} factoryShareStatus={handoff?.factoryShareStatus} /> : null}
+            {!isAdmin ? <Button disabled={!id} onClick={() => id && navigate(`/proofs/${id}`)}>
               {isFactoryUser ? '閲覧校正デザイン資料' : '戻る校正依頼'}
-            </Button>
-            <Button icon={<RollbackOutlined />} disabled={!canEditFactory} onClick={() => returnToPrepress()}>制版へ戻す</Button>
-            <Button type="primary" disabled={!canEditFactory} onClick={() => void completeFactoryProduction()}>生産・発送完了</Button>
-            <Button type="primary" disabled={!id} onClick={() => id && navigate(`/proofs/${id}/receiving`)}>サンプル受領/仕分け</Button>
+            </Button> : null}
+            {canEditFactory ? <Button icon={<RollbackOutlined />} onClick={() => returnToPrepress()}>制版へ戻す</Button> : null}
+            {canEditFactory ? <Button type="primary" onClick={() => void completeFactorySampleWork()}>校正サンプル制作完了</Button> : null}
+            {!canEditFactory && main?.status === 'PROOF_SAMPLE_RECEIVING' ? (
+              <Button type="primary" disabled={!id} onClick={() => id && navigate(`/proofs/${id}/receiving`)}>サンプル受領/仕分け</Button>
+            ) : null}
           </Space>
         }
       />
@@ -318,6 +255,9 @@ export function ProofFactoryPage() {
               : '未確認'}
           </Descriptions.Item>
           <Descriptions.Item label="工場共有"><StatusTag status={handoff?.factoryShareStatus ?? '未共有'} /></Descriptions.Item>
+          <Descriptions.Item label="サンプル工場">{handoff?.sampleFactoryName ?? handoff?.sampleFactoryType ?? '-'}</Descriptions.Item>
+          <Descriptions.Item label="量産工場">{handoff?.productionFactoryName ?? handoff?.productionFactoryType ?? '-'}</Descriptions.Item>
+          <Descriptions.Item label="工場選択理由">{handoff?.factorySelectionNote ?? '-'}</Descriptions.Item>
           <Descriptions.Item label="ステータス"><StatusTag status={main?.status ?? '未着手'} /></Descriptions.Item>
         </Descriptions>
       </Card>
@@ -326,7 +266,7 @@ export function ProofFactoryPage() {
           type="info"
           showIcon
           title="この画面は現在閲覧モードです。"
-          description="最新輪次ではない、工場共有前、または工場確認・生産・発送が完了した後は、生産数と発送記録を編集できません。"
+          description="最新輪次ではない、工場共有前、または工場側の校正サンプル制作が完了した後は、送付記録を編集できません。"
         />
       ) : null}
       <Card
@@ -349,7 +289,7 @@ export function ProofFactoryPage() {
       </Card>
       <Card
         className="qf-card"
-        title="校正デザイン資料"
+        title="工場制作資料"
         extra={
           <Button
             type="text"
@@ -362,83 +302,28 @@ export function ProofFactoryPage() {
       >
         {designMaterialsOpen ? (
           <div className="proof-card-stack">
-            {(proof?.sampleItems ?? []).map((item) => (
+            <Alert
+              type="info"
+              showIcon
+              title="工場制作対象は今回輪次のサンプル提出ありパタンのみです。"
+              description="前回パタン（ロック済み）とサンプル提出不要パタンは参考資料として表示し、今回の制作対象には含めません。"
+            />
+            {productionSampleItems.map((item) => (
               <StyleMaterialCard key={item.sampleItemId} item={item} />
             ))}
-            {proof?.sampleItems?.length ? null : <Empty description="まだパタン資料がありません" />}
+            {productionSampleItems.length ? null : <Empty description="今回の工場制作対象パタンはありません" />}
+            {noSampleItems.length ? (
+              <>
+                <h3>参考パタン</h3>
+                {noSampleItems.map((item) => (
+                  <StyleMaterialCard key={item.sampleItemId} item={item} />
+                ))}
+              </>
+            ) : null}
           </div>
         ) : null}
       </Card>
-      <Card
-        className="qf-card"
-        title="パタン別生産結果"
-        extra={<Button type="primary" icon={<SaveOutlined />} disabled={!canEditFactory} onClick={() => void saveProductionResults()}>保存生産数</Button>}
-      >
-        <Form form={productionForm} layout="vertical" disabled={!canEditFactory}>
-          <Form.List name="items">
-            {(fields) => (
-              <div className="proof-card-stack">
-                {fields.map((field) => {
-                  const item = productionSampleItems[field.name];
-                  return (
-                    <div className="proof-production-row" key={field.key}>
-                      <Form.Item name={[field.name, 'sampleItemId']} hidden><Input /></Form.Item>
-                      <div className="proof-sample-name">
-                        <strong>{item?.itemName ?? `パタン${field.name + 1}`}</strong>
-                        <span>予定数量: {item?.plannedQuantity ?? '-'}</span>
-                      </div>
-                      <Form.Item label="生産数" name={[field.name, 'producedQuantity']}><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
-                      <Form.Item label="廃棄数" name={[field.name, 'discardedQuantity']}><InputNumber min={0} style={{ width: '100%' }} /></Form.Item>
-                      <Form.Item label="生産日" name={[field.name, 'producedAt']}><Input type="date" /></Form.Item>
-                      <Form.Item label="備考" name={[field.name, 'remark']}><Input /></Form.Item>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </Form.List>
-        </Form>
-      </Card>
-      <Card
-        className="qf-card"
-        title="支給資材"
-        extra={<Button type="primary" icon={<SaveOutlined />} disabled={!canEditFactory} onClick={() => void saveSuppliedMaterials()}>保存支給資材</Button>}
-      >
-        <Form form={suppliedMaterialForm} layout="vertical" disabled={!canEditFactory}>
-          <Form.List name="items">
-            {(fields, { add, remove }) => (
-              <div className="proof-card-stack">
-                {fields.map((field, index) => (
-                  <div className="proof-production-row" key={field.key}>
-                    <Form.Item name={[field.name, 'suppliedMaterialId']} hidden><Input /></Form.Item>
-                    <Form.Item name={[field.name, 'sortOrder']} hidden initialValue={(index + 1) * 10}><InputNumber /></Form.Item>
-                    <Form.Item label="部材名" name={[field.name, 'materialName']} rules={[{ required: true, message: '部材名を入力してください' }]}>
-                      <Input placeholder="例: 台紙、取説、OPP" />
-                    </Form.Item>
-                    <Form.Item label="発注対象" name={[field.name, 'orderTarget']}>
-                      <Input placeholder="例: 資料、城北商会" />
-                    </Form.Item>
-                    <Form.Item label="使用数量" name={[field.name, 'quantity']}>
-                      <InputNumber min={0} style={{ width: '100%' }} />
-                    </Form.Item>
-                    <Form.Item label="詳細" name={[field.name, 'detailText']}>
-                      <Input.TextArea rows={2} placeholder="仕様、希望仕入内容、注意点" />
-                    </Form.Item>
-                    <Form.Item label="確認" name={[field.name, 'checked']} valuePropName="checked">
-                      <Checkbox>運営側の仕入確認が必要</Checkbox>
-                    </Form.Item>
-                    <Button danger icon={<DeleteOutlined />} disabled={!canEditFactory} onClick={() => remove(field.name)}>削除</Button>
-                  </div>
-                ))}
-                <Button icon={<PlusOutlined />} disabled={!canEditFactory} onClick={() => add({ checked: true, sortOrder: (fields.length + 1) * 10 })}>
-                  追加支給資材
-                </Button>
-              </div>
-            )}
-          </Form.List>
-        </Form>
-      </Card>
-      <Card className="qf-card" title="発送登録">
+      <Card className="qf-card" title="校正サンプル送付登録">
         <Form form={shipmentForm} layout="vertical" disabled={!canEditFactory} onFinish={() => void createShipment()}>
           <div className="proof-shipment-form">
             <Form.Item label="送付先種別" name="destinationType" initialValue="SALES">
@@ -455,10 +340,10 @@ export function ProofFactoryPage() {
             <Form.Item label="受取方" name="recipientName" rules={[{ required: true }]}>
               <Input />
             </Form.Item>
-            <Form.Item label="パタンごと発送数量" name="quantity" rules={[{ required: true }]}>
+            <Form.Item label="パタンごと送付数量" name="quantity" rules={[{ required: true }]}>
               <InputNumber min={1} style={{ width: '100%' }} />
             </Form.Item>
-            <Form.Item label="発送日" name="shippedDate"><Input type="date" /></Form.Item>
+            <Form.Item label="送付日" name="shippedDate"><Input type="date" /></Form.Item>
             <Form.Item label="送り状番号" name="trackingNo"><Input /></Form.Item>
             <Form.Item label="配送会社" name="deliveryCompany"><Input /></Form.Item>
             <Form.Item label="備考" name="remark"><Input /></Form.Item>
@@ -469,9 +354,8 @@ export function ProofFactoryPage() {
                 <div>
                   <strong>{item.itemName ?? `パタン${index + 1}`}</strong>
                   <div className="muted">予定数量: {item.plannedQuantity ?? '-'}</div>
-                  <div className="muted">生産数量: {item.productionResult?.producedQuantity ?? item.plannedQuantity ?? '-'}</div>
                 </div>
-                <div className="muted">今回の発送に含める</div>
+                <div className="muted">今回の送付に含める</div>
               </div>
             ))}
             {noSampleItems.map((item) => (
@@ -480,14 +364,14 @@ export function ProofFactoryPage() {
                 type="info"
                 showIcon
                 title={item.status === CARRIED_OVER_LOCKED ? `${item.itemName} は前回パタン（ロック済み）` : `${item.itemName} はサンプル提出不要`}
-                description={item.status === CARRIED_OVER_LOCKED ? '参照用のため、今回の工場生産・発送対象には含めません。' : (item.customerRequirement || '校正依頼書の変更点を確認してください。')}
+                description={item.status === CARRIED_OVER_LOCKED ? '参照用のため、今回の工場制作対象には含めません。' : (item.customerRequirement || '校正依頼書の変更点を確認してください。')}
               />
             ))}
-            <Button htmlType="submit" type="primary" disabled={!canEditFactory}>登録発送</Button>
+            <Button htmlType="submit" type="primary" disabled={!canEditFactory}>送付を登録</Button>
           </div>
         </Form>
       </Card>
-      <Card className="qf-card" title="発送記録">
+      <Card className="qf-card" title="校正サンプル送付記録">
         <Table
           rowKey="shipmentId"
           size="small"
@@ -498,7 +382,7 @@ export function ProofFactoryPage() {
             { title: '送付先', dataIndex: 'destinationType', render: (value: string) => value === 'CUSTOMER' ? '顧客' : '営業' },
             { title: '受取方', dataIndex: 'recipientName' },
             { title: '数量', dataIndex: 'quantity' },
-            { title: '発送日', dataIndex: 'shippedDate' },
+            { title: '送付日', dataIndex: 'shippedDate' },
             { title: '送り状番号', dataIndex: 'trackingNo', render: (value?: string) => value ?? '-' },
             { title: '配送会社', dataIndex: 'deliveryCompany', render: (value?: string) => value ?? '-' }
           ]}
@@ -598,7 +482,7 @@ function StyleMaterialCard({ item }: { item: ProofSampleItem }) {
         <strong>顧客原稿資料</strong>
         <FilePreviewGallery files={customerSampleFiles(item)} emptyText="未アップロード顧客原稿資料" />
         <strong>制版デザイン資料</strong>
-        <FilePreviewGallery files={prepressDesignFiles(item)} emptyText="未アップロード制版デザイン資料" />
+        <FilePreviewGallery files={prepressDesignFiles(item)} latestFileId={latestPrepressDesignFileId(item)} emptyText="未アップロード制版デザイン資料" />
       </div>
     </div>
   );
