@@ -54,6 +54,7 @@ platform:
   POST /users/batch
   POST /api/files/upload
   GET /api/files?bizType={bizType}&bizId={bizId}
+  GET /api/files/{fileId}/download
   DELETE /api/files/{fileId}
 
 delivery_finance:
