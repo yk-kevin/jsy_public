@@ -50,6 +50,9 @@ docker/                   # Docker 相关文件
 
 ## 本地开发
 
+完整启动、停止、健康检查和 SQL 操作说明见
+[docs/operations/local-start-and-sql.md](docs/operations/local-start-and-sql.md)。
+
 ```bash
 npm install
 npm run build
