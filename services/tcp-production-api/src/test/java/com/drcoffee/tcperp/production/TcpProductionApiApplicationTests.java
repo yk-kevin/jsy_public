@@ -2420,7 +2420,7 @@ class TcpProductionApiApplicationTests {
         .andExpect(jsonPath("$.skuItems[0].proofCustomerSendQuantity", is(15)))
         .andExpect(jsonPath("$.skuItems[0].sampleTcpQuantity", is(5)))
         .andExpect(jsonPath("$.skuItems[0].sampleLicensorQuantity", is(15)))
-        .andExpect(jsonPath("$.skuItems[0].manufacturingTotalQuantity", is(20)))
+        .andExpect(jsonPath("$.skuItems[0].manufacturingTotalQuantity", is(0)))
         .andExpect(jsonPath("$.suppliedMaterials.length()", is(1)))
         .andExpect(jsonPath("$.suppliedMaterials[0].sourceGridWorkbookId", is((int) quoteSource.workbookId())))
         .andExpect(jsonPath("$.suppliedMaterials[0].sourceGridSheetName", is(quoteSource.sheetName())))
@@ -2584,9 +2584,9 @@ class TcpProductionApiApplicationTests {
 	        """
 	        insert into business_files
 	          (biz_type, biz_id, case_id, file_type, file_name, file_url)
-	        values ('production_sku_item', ?, ?, 'plate_release_artwork', '柄A-下版後生産資料.pdf', '/files/v9-artwork.pdf')
+	        values ('production_delivery_package', ?, ?, 'plate_release_artwork', '柄A-下版後生産資料.pdf', '/files/v9-artwork.pdf')
 	        """,
-	        String.valueOf(skuItemId),
+	        String.valueOf(packageId),
 	        seed.caseId());
 	    mockMvc
 	        .perform(
@@ -2631,7 +2631,7 @@ class TcpProductionApiApplicationTests {
 	            get("/api/production/v1/production-delivery-packages/by-case/{caseId}", seed.caseId())
 	                .header("Authorization", bearerToken()))
 	        .andExpect(status().isOk())
-	        .andExpect(jsonPath("$.skuItems[0].plateReleaseFiles[0].bizType", is("production_sku_item")))
+	        .andExpect(jsonPath("$.skuItems[0].plateReleaseFiles[0].bizType", is("production_delivery_package")))
 	        .andExpect(jsonPath("$.skuItems[0].plateReleaseFiles[0].fileType", is("plate_release_artwork")))
 	        .andExpect(jsonPath("$.plateReleasePrintItems[0].evidenceFiles[0].bizType", is("production_plate_release_print_item")))
 	        .andExpect(jsonPath("$.plateReleasePrintItems[0].evidenceFiles[0].fileType", is("order_transmission_evidence")));
@@ -2690,9 +2690,9 @@ class TcpProductionApiApplicationTests {
         """
         insert into business_files
           (biz_type, biz_id, case_id, file_type, file_name, file_url)
-        values ('production_sku_item', ?, ?, 'plate_release_artwork', '柄A-下版後生産資料.pdf', '/files/v29-artwork.pdf')
+        values ('production_delivery_package', ?, ?, 'plate_release_artwork', '柄A-下版後生産資料.pdf', '/files/v29-artwork.pdf')
         """,
-        String.valueOf(skuItemId),
+        String.valueOf(packageId),
         seed.caseId());
 
     mockMvc
@@ -2723,10 +2723,15 @@ class TcpProductionApiApplicationTests {
         .isEqualTo(0L);
     org.assertj.core.api.Assertions.assertThat(
             jdbcTemplate.queryForObject(
-                "select count(*) from business_files where biz_type = 'production_sku_item' and biz_id = ?",
+                """
+                select count(*) from business_files
+                where biz_type = 'production_delivery_package'
+                  and biz_id = ?
+                  and file_type = 'plate_release_artwork'
+                """,
                 Long.class,
-                String.valueOf(skuItemId)))
-        .isEqualTo(0L);
+                String.valueOf(packageId)))
+        .isEqualTo(1L);
   }
 
   @Test
@@ -2984,12 +2989,12 @@ class TcpProductionApiApplicationTests {
         .andExpect(jsonPath("$.skuItems[0].proofSampleAttemptCount", is(2)))
         .andExpect(jsonPath("$.skuItems[0].proofInternalDistributionQuantity", is(8)))
         .andExpect(jsonPath("$.skuItems[0].proofCustomerSendQuantity", is(32)))
-        .andExpect(jsonPath("$.skuItems[0].manufacturingTotalQuantity", is(40)))
+        .andExpect(jsonPath("$.skuItems[0].manufacturingTotalQuantity", is(0)))
         .andExpect(jsonPath("$.skuItems[1].patternName", is("柄B")))
         .andExpect(jsonPath("$.skuItems[1].proofSampleAttemptCount", is(1)))
         .andExpect(jsonPath("$.skuItems[1].proofInternalDistributionQuantity", is(2)))
         .andExpect(jsonPath("$.skuItems[1].proofCustomerSendQuantity", is(18)))
-        .andExpect(jsonPath("$.skuItems[1].manufacturingTotalQuantity", is(20)));
+        .andExpect(jsonPath("$.skuItems[1].manufacturingTotalQuantity", is(0)));
   }
 
   @Test

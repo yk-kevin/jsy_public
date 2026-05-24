@@ -165,7 +165,7 @@ function n(value?: number) {
 }
 
 function rowTotal(row: ProductionSkuItem) {
-  return n(row.massProductionQuantity) + proofInternalQuantity(row) + proofCustomerQuantity(row);
+  return n(row.massProductionQuantity);
 }
 
 function proofInternalQuantity(row: ProductionSkuItem) {
@@ -523,7 +523,7 @@ function productionPackageOutputHtml(output: ProductionPackageOutput) {
   </div>
   <table>
     <thead>
-      <tr><th>柄名 / 商品名</th><th>価格タグコード</th><th>製造合計数</th><th>下版後生産資料</th>${priceColumns}</tr>
+      <tr><th>柄名 / 商品名</th><th>価格タグコード</th><th>量産数量</th><th>下版後生産資料</th>${priceColumns}</tr>
     </thead>
     <tbody>${rows}</tbody>
   </table>
@@ -861,6 +861,7 @@ export function ProductionInstructionPage() {
   const packingDiagramFiles = files.filter((file) => file.fileType === 'packing_diagram');
   const typeDetailImages = files.filter((file) => file.fileType === 'type_detail_image');
   const deliveryAddressMaterials = files.filter((file) => file.fileType === 'delivery_address_material');
+  const plateReleaseFiles = files.filter((file) => file.fileType === 'plate_release_artwork');
   const customerAddressOptions = customerAddresses.map((address) => ({
     value: address.addressId,
     label: [address.addressCode, address.addressName, address.address].filter(Boolean).join(' / ')
@@ -953,23 +954,38 @@ export function ProductionInstructionPage() {
     });
   }
 
-  async function openDesignFiles(record: ProductionSkuItem) {
-    setDesignPreviewTitle(`${record.patternName || record.productName || 'スタイル'} / デザイン資料`);
-    let loadedFiles: BusinessFile[] = [];
-    if (record.sourceSampleItemId) {
-      loadedFiles = await platformClient.listBusinessFiles('proof-sample-item', String(record.sourceSampleItemId));
-    }
-    if (loadedFiles.length === 0 && record.sourceDesignFileId) {
-      loadedFiles = [{
-        id: record.sourceDesignFileId,
+  function hasSharedDesignSources() {
+    return skuRows.some((row) => row.sourceSampleItemId || row.sourceDesignFileId);
+  }
+
+  async function openSharedDesignFiles() {
+    setDesignPreviewTitle('校正・制版資料');
+    const sourceSampleItemIds = Array.from(new Set(
+      skuRows
+        .map((row) => row.sourceSampleItemId)
+        .filter((value): value is number => value !== undefined && value !== null)
+    ));
+    const sourceFiles = (await Promise.all(
+      sourceSampleItemIds.map((sampleItemId) => platformClient.listBusinessFiles('proof-sample-item', String(sampleItemId)))
+    )).flat();
+    const fallbackFiles = skuRows
+      .filter((row) => row.sourceDesignFileId)
+      .map((row) => ({
+        id: row.sourceDesignFileId as number,
         bizType: 'proof-sample-item',
-        bizId: String(record.sourceSampleItemId ?? ''),
+        bizId: String(row.sourceSampleItemId ?? ''),
         caseId: packageData?.caseId,
         fileType: 'design',
-        fileName: `デザイン資料-${record.sourceDesignFileId}`,
+        fileName: `デザイン資料-${row.sourceDesignFileId}`,
         remark: '校正・制版段階から反映'
-      }];
-    }
+      }));
+    const seen = new Set<string>();
+    const loadedFiles = [...sourceFiles, ...fallbackFiles].filter((file) => {
+      const key = `${file.bizType}:${file.id}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
     setDesignPreviewFiles(loadedFiles);
     setDesignPreviewOpen(true);
   }
@@ -1014,24 +1030,6 @@ export function ProductionInstructionPage() {
     }));
     setAddressNoteNames((current) => ({ ...current, [address.addressId]: '' }));
     message.success(`${file.name} を保存しました`);
-	    return false;
-	  }
-
-	  async function uploadSkuPlateReleaseFile(file: File, row: ProductionSkuItem) {
-	    if (!packageData || row.skuItemId <= 0) {
-	      message.warning('柄別内訳を保存してから下版後生産資料をアップロードしてください');
-	      return false;
-	    }
-	    const uploaded = await platformClient.uploadBusinessFile(file, {
-	      bizType: 'production_sku_item',
-	      bizId: String(row.skuItemId),
-	      caseId: packageData.caseId,
-	      fileType: 'plate_release_artwork'
-	    });
-	    setSkuRows((current) => current.map((item) => item.skuItemId === row.skuItemId
-	      ? { ...item, plateReleaseFiles: [uploaded, ...(item.plateReleaseFiles ?? [])] }
-	      : item));
-	    message.success(`${file.name} を保存しました`);
 	    return false;
 	  }
 
@@ -1653,7 +1651,7 @@ export function ProductionInstructionPage() {
           <strong>{patternCount}</strong>
         </Card>
         <Card className="qf-card" size="small">
-          <span>数量</span>
+          <span>量産数量合計</span>
           <strong>{finalProductionTotal.toLocaleString()} pcs</strong>
           <small>柄別内訳から集計</small>
         </Card>
@@ -1868,16 +1866,44 @@ export function ProductionInstructionPage() {
   );
 
   const renderPatternBreakdown = () => {
-    const isReprintCase = packageData.caseType === 'REPRINT';
+    const isReprintCase = packageData.caseType === 'REPRINT' || packageData.releaseType === 'REPRINT';
+    const proofQuantityColumns = isReprintCase ? [] : [
+      { title: '自社部門配布数量合計', render: (_value: unknown, record: ProductionSkuItem) => proofInternalQuantity(record).toLocaleString() },
+      { title: '顧客送付数量', render: (_value: unknown, record: ProductionSkuItem) => proofCustomerQuantity(record).toLocaleString() }
+    ];
     return (
     <Card
       className="qf-card"
       title="柄別内訳"
     >
+      <Space style={{ marginBottom: 16 }} wrap>
+        <Button disabled={!hasSharedDesignSources()} onClick={() => void openSharedDesignFiles()}>
+          校正・制版資料を閲覧
+        </Button>
+        <Upload
+          multiple
+          showUploadList={false}
+          disabled={readonly}
+          beforeUpload={(file) => uploadProductionFile(file, 'plate_release_artwork')}
+        >
+          <Button icon={<InboxOutlined />} disabled={readonly}>下版後生産資料をアップロード</Button>
+        </Upload>
+        <Button
+          disabled={plateReleaseFiles.length === 0}
+          onClick={() => {
+            setDesignPreviewTitle('下版後生産資料');
+            setDesignPreviewFiles(plateReleaseFiles);
+            setDesignPreviewOpen(true);
+          }}
+        >
+          下版後生産資料をプレビュー
+        </Button>
+        <small>{plateReleaseFiles.length.toLocaleString()} 件</small>
+      </Space>
       <Table
         rowKey="skuItemId"
         pagination={false}
-        scroll={{ x: 1300 }}
+        scroll={{ x: 1100 }}
         dataSource={skuRows}
 	        columns={[
 	          { title: 'スタイル名 / 柄名', dataIndex: 'patternName', render: (_value, record) => (
@@ -1902,44 +1928,11 @@ export function ProductionInstructionPage() {
 	              ) : null}
 	            </Space.Compact>
 	          ) },
-	          { title: '価格タグコード', dataIndex: 'priceLabelCode', render: (_value, record) => <Input disabled={readonly || record.excludedFromProduction} value={record.priceLabelCode} onChange={(event) => updateSkuById(record.skuItemId, { priceLabelCode: event.target.value })} /> },
+	          { title: '価格タグコード（ラベル3行目）', dataIndex: 'priceLabelCode', render: (_value, record) => <Input disabled={readonly || record.excludedFromProduction} value={record.priceLabelCode} onChange={(event) => updateSkuById(record.skuItemId, { priceLabelCode: event.target.value })} /> },
 	          { title: '校正ラウンド数', render: (_value, record) => (record.proofSampleAttemptCount ?? 0).toLocaleString() },
-          { title: '自社部門配布数量合計', render: (_value, record) => proofInternalQuantity(record).toLocaleString() },
-          { title: '顧客送付数量', render: (_value, record) => proofCustomerQuantity(record).toLocaleString() },
+          ...proofQuantityColumns,
           { title: '顧客確認量産数量', dataIndex: 'massProductionQuantity', render: (_value, record) => <InputNumber disabled={readonly || record.excludedFromProduction} min={0} value={record.massProductionQuantity} onChange={(value) => updateSkuById(record.skuItemId, { massProductionQuantity: asNumber(value) })} /> },
-          { title: '累計生産数量', render: (_value, record) => rowTotal(record).toLocaleString() },
-	          {
-	            title: '校正 / 制版資料',
-	            render: (_value, record) => (
-	              <Button disabled={!record.sourceSampleItemId && !record.sourceDesignFileId} onClick={() => void openDesignFiles(record)}>
-	                閲覧デザイン資料
-	              </Button>
-	            )
-	          },
-	          {
-	            title: '下版後生産資料',
-	            render: (_value, record) => (
-	              <Space direction="vertical" size={6}>
-	                <Space wrap>
-	                  <Upload showUploadList={false} disabled={readonly || record.excludedFromProduction || record.skuItemId <= 0} beforeUpload={(file) => uploadSkuPlateReleaseFile(file, record)}>
-	                    <Button size="small" icon={<InboxOutlined />} disabled={readonly || record.excludedFromProduction || record.skuItemId <= 0}>アップロード</Button>
-	                  </Upload>
-	                  <Button
-	                    size="small"
-	                    disabled={(record.plateReleaseFiles ?? []).length === 0}
-	                    onClick={() => {
-	                      setDesignPreviewTitle(`${record.patternName || record.productName || 'スタイル'} / 下版後生産資料`);
-	                      setDesignPreviewFiles(record.plateReleaseFiles ?? []);
-	                      setDesignPreviewOpen(true);
-	                    }}
-	                  >
-	                    プレビュー
-	                  </Button>
-	                </Space>
-	                <small>{(record.plateReleaseFiles ?? []).map((file) => file.fileName).join(' / ') || `${(record.plateReleaseFiles ?? []).length.toLocaleString()} 件`}</small>
-	              </Space>
-	            )
-	          }
+          { title: '量産数量小計', render: (_value, record) => rowTotal(record).toLocaleString() }
 	        ]}
       />
       <Space style={{ marginTop: 16 }} wrap>
@@ -2115,7 +2108,7 @@ export function ProductionInstructionPage() {
 	          columns={[
 	            { title: '柄名 / 商品名', render: (_value, record) => record.patternName || record.productName || record.skuCode || '-' },
 	            { title: '価格タグコード', dataIndex: 'priceLabelCode', render: (value?: string) => value || '-' },
-	            { title: '製造合計数', dataIndex: 'manufacturingTotalQuantity', render: (value?: number) => (value ?? 0).toLocaleString() },
+	            { title: '量産数量', dataIndex: 'manufacturingTotalQuantity', render: (value?: number) => (value ?? 0).toLocaleString() },
 	            { title: '下版後生産資料', render: (_value, record) => (record.plateReleaseFiles ?? []).map((file) => file.fileName).join(' / ') || '-' },
 	            ...(outputPreview?.showManufacturingPrice ? [
 	              { title: '製造単価', dataIndex: 'manufacturingUnitPrice', render: (value?: number) => value ?? '-' },

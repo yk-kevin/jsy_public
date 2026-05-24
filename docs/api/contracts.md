@@ -118,7 +118,9 @@ delivery_finance:
 `ProductionSkuItem` 新增：
 
 - `priceLabelCode`: 柄別的 `価格タグコード`。
-- `plateReleaseFiles`: 下版后的每柄生产资料，文件归属为 `business_files.biz_type = production_sku_item`、`file_type = plate_release_artwork`。
+- `plateReleaseFiles`: 下版后的生产资料。V28 起资料按资料包共用，文件归属为 `business_files.biz_type = production_delivery_package`、`biz_id = production_delivery_packages.production_delivery_package_id`、`file_type = plate_release_artwork`；返回到各 `ProductionSkuItem` 只是为了资料包输出时沿用既有 DTO 结构。
+
+`manufacturingTotalQuantity` 默认等于 `massProductionQuantity`。校正阶段的自社部門配布数量和顧客送付数量只作为新版参考展示，不进入正式量産数量合计。
 
 `DELETE /api/production/v1/production-delivery-packages/{packageId}/sku-items/{skuItemId}`
 

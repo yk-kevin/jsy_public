@@ -180,13 +180,15 @@ V9 起柄別明细新增：
 production_sku_items.price_label_code
 ```
 
-`price_label_code` 用于ラベル第三行的 `価格タグコード`。每柄下版后的生产资料不复用校正 / 制版来源文件，而是通过 `business_files` 独立归属：
+`price_label_code` 用于ラベル第三行的 `価格タグコード`，也会被価格タグシール输出沿用。V28 起，下版后的生产资料不复用校正 / 制版来源文件，也不按每个柄拆上传；一套资料归属到资料包：
 
 ```text
-biz_type = production_sku_item
-biz_id = production_sku_items.production_sku_item_id
+biz_type = production_delivery_package
+biz_id = production_delivery_packages.production_delivery_package_id
 file_type = plate_release_artwork
 ```
+
+`manufacturing_total_quantity` 默认只统计各柄的 `mass_production_quantity`。校正样品的自社部門配布数量和顧客送付数量可在新版案件中参考展示，但不进入量産数量合计。
 
 ## ProductionPlateReleasePrintItem 非本体印刷品
 
