@@ -836,14 +836,14 @@ const productionDeliveryPackageApi = {
       massProductionQuantity: 10800,
       sampleTcpQuantity: 4,
       sampleLicensorQuantity: 16,
-      manufacturingTotalQuantity: 10820,
+      manufacturingTotalQuantity: 10800,
       isAddedAfterProof: false,
       excludedFromProduction: false,
       plateReleaseFiles: [
         {
           id: 61,
-          bizType: 'production_sku_item',
-          bizId: '1',
+          bizType: 'production_delivery_package',
+          bizId: '568',
           caseId: 568,
           fileType: 'plate_release_artwork',
           fileName: 'パタンA-下版後生産資料.pdf',
@@ -1909,7 +1909,7 @@ beforeEach(() => {
             manufacturingTotalQuantity: item.manufacturingTotalQuantity,
             plateReleaseFiles: item.plateReleaseFiles,
             manufacturingUnitPrice: 12.34,
-            manufacturingAmount: 133518.8
+            manufacturingAmount: 133272
           }))
         });
       }
@@ -2078,6 +2078,9 @@ beforeEach(() => {
         }
         if (parsed.searchParams.get('bizType') === 'final_quote') {
           return jsonResponse(finalQuotePdfFiles);
+        }
+        if (parsed.searchParams.get('bizType') === 'production_delivery_package' && parsed.searchParams.get('bizId') === '568') {
+          return jsonResponse(productionDeliveryPackageApi.skuItems[0].plateReleaseFiles);
         }
         if (parsed.searchParams.get('bizType') === 'proof' && parsed.searchParams.get('bizId') === '129') {
           return jsonResponse(createdReproof ? [proofCopiedFileApi] : []);
@@ -2719,10 +2722,11 @@ describe('App', () => {
     expect(screen.getAllByText('1').length).toBeGreaterThan(0);
     expect(screen.getByText('4')).toBeTruthy();
     expect(screen.getByText('16')).toBeTruthy();
-	    expect(screen.getAllByText('10,820').length).toBeGreaterThan(0);
+	    expect(screen.getAllByText('10,800').length).toBeGreaterThan(0);
 	    expect(screen.getByDisplayValue('PT-A4-001')).toBeTruthy();
-	    expect(screen.getAllByText('下版後生産資料').length).toBeGreaterThan(0);
-	    expect((screen.getByRole('button', { name: /閲覧デザイン資料/ }) as HTMLButtonElement).disabled).toBe(false);
+	    expect(screen.getAllByText(/下版後生産資料/).length).toBeGreaterThan(0);
+	    expect((screen.getByRole('button', { name: /校正・制版資料を閲覧/ }) as HTMLButtonElement).disabled).toBe(false);
+	    expect(screen.queryByRole('button', { name: /閲覧デザイン資料/ })).toBeNull();
 	  });
 
   it('locks reprint pattern rows and hides excluded sku rows by default', async () => {
@@ -2737,6 +2741,8 @@ describe('App', () => {
     expect(screen.queryByDisplayValue('対象外パタン')).toBeNull();
     expect(screen.queryByRole('button', { name: /スタイル追加/ })).toBeNull();
     expect((screen.getByDisplayValue('パタンA') as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByText('自社部門配布数量合計')).toBeNull();
+    expect(screen.queryByText('顧客送付数量')).toBeNull();
 
     fireEvent.click(screen.getByRole('switch'));
     await waitFor(() => expect(screen.getByDisplayValue('対象外パタン')).toBeTruthy());

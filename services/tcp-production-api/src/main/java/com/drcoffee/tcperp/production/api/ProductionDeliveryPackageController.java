@@ -2130,7 +2130,7 @@ class ProductionDeliveryPackageController {
           chain.internalDistributionQuantity(),
           chain.customerSendQuantity(),
           chain.sampleAttemptCount(),
-          row.massProductionQuantity() + chain.internalDistributionQuantity() + chain.customerSendQuantity(),
+          row.massProductionQuantity(),
           chain.itemName(),
           row.skuItemId(),
           packageId);
@@ -2312,7 +2312,7 @@ class ProductionDeliveryPackageController {
         throw business(
             HttpStatus.BAD_REQUEST,
             "MANUFACTURING_TOTAL_OVERRIDE_REASON_REQUIRED",
-            "製造合計数を手修正する理由を入力してください。");
+            "量産数量を手修正する理由を入力してください。");
       }
       manufacturingTotal = item.manufacturingTotalQuantity();
     }
@@ -3206,6 +3206,21 @@ class ProductionDeliveryPackageController {
         bizId);
   }
 
+  private List<BusinessFileDto> businessFiles(String bizType, String bizId, String fileType) {
+    return jdbcTemplate.query(
+        """
+        select id, biz_type, biz_id, case_id, file_type, file_name, file_url, file_size,
+               mime_type, storage_provider, storage_key, uploaded_by, uploaded_at, remark
+        from business_files
+        where biz_type = ? and biz_id = ? and file_type = ?
+        order by id desc
+        """,
+        this::businessFile,
+        bizType,
+        bizId,
+        fileType);
+  }
+
   private BusinessFileDto businessFile(ResultSet rs, int rowNum) throws SQLException {
     return new BusinessFileDto(
         rs.getLong("id"),
@@ -3276,7 +3291,10 @@ class ProductionDeliveryPackageController {
 	        rs.getBoolean("excluded_from_production"),
 	        rs.getString("excluded_reason"),
 	        rs.getString("remark"),
-	        businessFiles("production_sku_item", String.valueOf(rs.getLong("production_sku_item_id"))));
+	        businessFiles(
+	            "production_delivery_package",
+	            String.valueOf(rs.getLong("package_id")),
+	            "plate_release_artwork"));
 	  }
 
   private ProductionRouteDto route(ResultSet rs, int rowNum) throws SQLException {
@@ -3420,11 +3438,7 @@ class ProductionDeliveryPackageController {
   }
 
   private static Integer calculatedManufacturingTotal(SkuItemInput item) {
-    return safe(item.sampleTcpQuantity())
-        + safe(item.sampleMovicQuantity())
-        + safe(item.sampleLicensorQuantity())
-        + safe(item.massProductionQuantity())
-        + safe(item.extraQuantity());
+    return safe(item.massProductionQuantity());
   }
 
   private static int safe(Integer value) {
