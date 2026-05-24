@@ -1,4 +1,0 @@
-interface:
-  display_name: "Deploy Server Runbook"
-  short_description: "Deploy tcp-erp-monorepo to the saved app host at 160.16.89.206."
-  default_prompt: "Use the saved deployment server runbook for tcp-erp-monorepo to connect, verify, troubleshoot, and execute deployment tasks, defaulting application deployments to 160.16.89.206 unless the user says otherwise."
