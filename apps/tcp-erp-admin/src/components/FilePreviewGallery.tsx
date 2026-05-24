@@ -61,7 +61,7 @@ function AuthenticatedImage({ file }: { file: PreviewGalleryFile }) {
   return src ? <Image src={src} alt={file.fileName} className="proof-file-preview-image" /> : <div className="proof-file-preview-generic"><FileOutlined /></div>;
 }
 
-async function downloadFile(file: PreviewGalleryFile) {
+export async function downloadBusinessFile(file: PreviewGalleryFile) {
   try {
     const blob = await fetchFileBlob(file.id);
     const url = URL.createObjectURL(blob);
@@ -109,7 +109,7 @@ export function FilePreviewGallery({
             </strong>
             {file.remark ? <span>{file.remark}</span> : null}
             <span>{file.uploadedAt ?? file.fileType ?? '資料'}</span>
-            <Button size="small" icon={<DownloadOutlined />} onClick={() => void downloadFile(file)}>
+            <Button size="small" icon={<DownloadOutlined />} onClick={() => void downloadBusinessFile(file)}>
               ダウンロード
             </Button>
           </div>
