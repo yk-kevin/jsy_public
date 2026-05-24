@@ -27,7 +27,7 @@ export function WorkflowCaseListPage({ title, routeForCase, breadcrumbParent, st
 
   return (
     <div className="page">
-      <PageHeader title={title} breadcrumb={['SalesOne', breadcrumbParent ?? title, title]} />
+      <PageHeader title={title} breadcrumb={['SL-Flow', breadcrumbParent ?? title, title]} />
       <Card className="qf-card">
         <Table
           rowKey="caseId"

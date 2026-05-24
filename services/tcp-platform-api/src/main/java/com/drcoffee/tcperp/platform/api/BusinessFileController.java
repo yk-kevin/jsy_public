@@ -112,7 +112,11 @@ class BusinessFileController {
   }
 
   @DeleteMapping("/{fileId}")
-  void delete(@PathVariable("fileId") long fileId) {
+  void delete(@PathVariable("fileId") long fileId, CurrentUser currentUser) {
+    FileEditContext context = fileEditContext(fileId);
+    if (context != null && "proof".equals(context.bizType())) {
+      requireProofBusinessFileEditable(context, currentUser);
+    }
     jdbcTemplate.update("delete from business_files where id = ?", fileId);
   }
 
@@ -154,6 +158,87 @@ class BusinessFileController {
         """,
         this::file,
         fileId);
+  }
+
+  private FileEditContext fileEditContext(long fileId) {
+    List<FileEditContext> rows =
+        jdbcTemplate.query(
+            """
+            select id, biz_type, biz_id, file_type
+            from business_files
+            where id = ?
+            """,
+            (rs, rowNum) ->
+                new FileEditContext(
+                    rs.getLong("id"),
+                    rs.getString("biz_type"),
+                    rs.getString("biz_id"),
+                    rs.getString("file_type")),
+            fileId);
+    return rows.isEmpty() ? null : rows.getFirst();
+  }
+
+  private void requireProofBusinessFileEditable(FileEditContext file, CurrentUser user) {
+    long proofRequestId;
+    try {
+      proofRequestId = Long.parseLong(file.bizId());
+    } catch (NumberFormatException exception) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "校正依頼に紐づく資料ではありません。");
+    }
+    List<ProofFileEditState> rows =
+        jdbcTemplate.query(
+            """
+            select r.status, r.round_no,
+                   (select max(round_no) from production_proof_requests where case_id = r.case_id) as latest_round,
+                   (select count(*) from production_delivery_packages p where p.proof_request_id = r.proof_request_id) as package_count
+            from production_proof_requests r
+            where r.proof_request_id = ?
+            """,
+            (rs, rowNum) ->
+                new ProofFileEditState(
+                    rs.getString("status"),
+                    rs.getInt("round_no"),
+                    rs.getInt("latest_round"),
+                    rs.getInt("package_count")),
+            proofRequestId);
+    if (rows.isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "校正依頼が見つかりません。");
+    }
+    ProofFileEditState state = rows.getFirst();
+    if (state.packageCount() > 0) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "正式生産用データが確定済みのため、校正資料は削除できません。");
+    }
+    if (state.roundNo() < state.latestRound() || isClosedProofStatus(state.status())) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "この校正ラウンドは参照専用です。");
+    }
+    String role = user == null ? "" : user.roleCode();
+    if ("ADMIN".equals(role)) {
+      return;
+    }
+    if ("PREPRESS".equals(role) && isPrepressEditableStatus(state.status())) {
+      return;
+    }
+    if (("SALES".equals(role) || "SALES_MANAGER".equals(role))
+        && (isSalesEditableStatus(state.status()) || isPrepressEditableStatus(state.status()))) {
+      return;
+    }
+    throw new ResponseStatusException(HttpStatus.FORBIDDEN, "校正資料を削除する権限がありません。");
+  }
+
+  private boolean isClosedProofStatus(String status) {
+    return "REPROOF_REQUIRED".equals(status)
+        || "PROOF_APPROVED".equals(status)
+        || "COMPLETED".equals(status)
+        || "已完结".equals(status)
+        || "済み完結".equals(status);
+  }
+
+  private boolean isSalesEditableStatus(String status) {
+    return status == null || status.isBlank() || "PROOF_REQUEST_CREATED".equals(status);
+  }
+
+  private boolean isPrepressEditableStatus(String status) {
+    return "PLATEMAKING_IN_PROGRESS".equals(status) || "制版処理中".equals(status);
   }
 
   private StorageResult store(MultipartFile file, String bizType) {
@@ -201,6 +286,10 @@ class BusinessFileController {
   record StorageResult(String storageProvider, String storageKey, String fileUrl) {}
 
   record StoredFile(String fileName, String mimeType, String storageProvider, String storageKey) {}
+
+  record FileEditContext(long id, String bizType, String bizId, String fileType) {}
+
+  record ProofFileEditState(String status, int roundNo, int latestRound, int packageCount) {}
 
   record BusinessFileDto(
       long id,

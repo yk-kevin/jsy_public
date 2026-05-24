@@ -14,11 +14,17 @@ import { AdminProofViewSwitcher } from './AdminProofViewSwitcher';
 type ShipmentFormValues = {
   destinationType?: string;
   recipientName?: string;
-  quantity?: number;
   shippedDate?: string;
   trackingNo?: string;
   deliveryCompany?: string;
   remark?: string;
+  items?: ShipmentFormItem[];
+};
+
+type ShipmentFormItem = {
+  sampleItemId?: number;
+  colorCandidateId?: number;
+  quantity?: number;
 };
 
 type ShipmentDestinationType = 'SALES' | 'CUSTOMER';
@@ -30,24 +36,17 @@ const defaultShipmentRecipients: ShipmentRecipientDefaults = {
   CUSTOMER: ''
 };
 const SAMPLE_NOT_REQUIRED = 'SAMPLE_NOT_REQUIRED';
-const CARRIED_OVER_LOCKED = 'CARRIED_OVER_LOCKED';
 
 function sampleRequiresProduction(item: ProofSampleItem) {
-  return item.status !== SAMPLE_NOT_REQUIRED && item.status !== CARRIED_OVER_LOCKED;
+  return item.status !== SAMPLE_NOT_REQUIRED;
 }
 
 function customerSampleFiles(item?: ProofSampleItem) {
   return (item?.files ?? []).filter((file) => ['customer_sample', 'customer_original', 'sample_jpg'].includes(file.fileType));
 }
 
-function prepressDesignFiles(item?: ProofSampleItem) {
-  return (item?.files ?? [])
-    .filter((file) => file.fileType === 'prepress_design')
-    .sort((left, right) => (right.uploadedAt ?? '').localeCompare(left.uploadedAt ?? '') || right.id - left.id);
-}
-
-function latestPrepressDesignFileId(item?: ProofSampleItem) {
-  return prepressDesignFiles(item)[0]?.id;
+function prepressDesignMaterialFiles(files: BusinessFile[]) {
+  return files.filter((file) => file.fileType === 'prepress_design_material');
 }
 
 function firstSalesRecipient(users: PlatformUser[]) {
@@ -59,6 +58,21 @@ function firstSalesRecipient(users: PlatformUser[]) {
 
 function customerRecipient(customer: PlatformCustomer | undefined, proof: ProofDetail) {
   return customer?.defaultContact?.contactName || customer?.customerName || proof.main.customerName || '';
+}
+
+function shipmentUnits(items: ProofSampleItem[]) {
+  return items.flatMap((item) =>
+    (item.colorCandidates ?? [])
+      .filter((color) => color.colorCandidateId !== undefined)
+      .map((color) => ({
+        key: `${item.sampleItemId}-${color.colorCandidateId}`,
+        sampleItemId: item.sampleItemId,
+        colorCandidateId: color.colorCandidateId!,
+        itemName: item.itemName,
+        colorName: color.colorName,
+        plannedQuantity: color.plannedQuantity ?? 0
+      }))
+  );
 }
 
 export function ProofFactoryPage() {
@@ -90,8 +104,12 @@ export function ProofFactoryPage() {
     shipmentForm.setFieldsValue({
       destinationType: 'SALES',
       recipientName: shipmentDefaults.SALES,
-      quantity: 0,
-      shippedDate: dayjs().format('YYYY-MM-DD')
+      shippedDate: dayjs().format('YYYY-MM-DD'),
+      items: shipmentUnits((loaded.sampleItems ?? []).filter(sampleRequiresProduction)).map((item) => ({
+        sampleItemId: item.sampleItemId,
+        colorCandidateId: item.colorCandidateId,
+        quantity: item.plannedQuantity
+      }))
     });
     try {
       const [loadedForm, loadedFiles] = await Promise.all([
@@ -121,18 +139,21 @@ export function ProofFactoryPage() {
   const isFactoryUser = hasRole(user, ['FACTORY']) && !hasRole(user, ['ADMIN', 'SALES', 'SALES_MANAGER', 'PREPRESS']);
   const canEditFactory = hasRole(user, ['ADMIN', 'FACTORY']) && !readonly && factoryWorking && handoff?.factoryShareStatus === '工場共有済み';
   const productionSampleItems = (proof?.sampleItems ?? []).filter(sampleRequiresProduction);
+  const shipmentUnitRows = shipmentUnits(productionSampleItems);
   const noSampleItems = (proof?.sampleItems ?? []).filter((item) => !sampleRequiresProduction(item));
 
   async function createShipment() {
     if (!id || !canEditFactory) return;
     const values = (await shipmentForm.validateFields()) as ShipmentFormValues;
-    const quantity = Number(values.quantity ?? 0);
-    if (!Number.isFinite(quantity) || quantity <= 0) {
-      message.error('パタンごと送付数量を入力してください');
-      return;
-    }
-    if (!productionSampleItems.length) {
-      message.error('送付対象のパタンがありません');
+    const items = (values.items ?? [])
+      .filter((item) => item.sampleItemId && item.colorCandidateId && Number(item.quantity ?? 0) > 0)
+      .map((item) => ({
+        sampleItemId: item.sampleItemId!,
+        colorCandidateId: item.colorCandidateId!,
+        quantity: Number(item.quantity ?? 0)
+      }));
+    if (!items.length) {
+      message.error('柄・色ごとの送付数量を1件以上入力してください');
       return;
     }
     const updated = await platformClient.createProofSampleShipmentBatch(id, {
@@ -142,10 +163,7 @@ export function ProofFactoryPage() {
       trackingNo: values.trackingNo,
       deliveryCompany: values.deliveryCompany,
       remark: values.remark,
-      items: productionSampleItems.map((item) => ({
-        sampleItemId: item.sampleItemId,
-        quantity
-      }))
+      items
     });
     setProof(updated);
     shipmentForm.setFieldsValue({
@@ -155,9 +173,13 @@ export function ProofFactoryPage() {
       trackingNo: values.trackingNo,
       deliveryCompany: values.deliveryCompany,
       remark: values.remark,
-      quantity: 0
+      items: shipmentUnits((updated.sampleItems ?? []).filter(sampleRequiresProduction)).map((item) => ({
+        sampleItemId: item.sampleItemId,
+        colorCandidateId: item.colorCandidateId,
+        quantity: item.plannedQuantity
+      }))
     });
-    message.success('パタン別の送付記録を保存しました');
+    message.success('柄・色別の送付記録を保存しました');
   }
 
   async function completeFactorySampleWork() {
@@ -179,7 +201,7 @@ export function ProofFactoryPage() {
       content: (
         <Input.TextArea
           rows={4}
-          placeholder="例: 白版位置がずれているため、パタンAの白版データ再作成をお願いします。"
+          placeholder="例: 白版位置がずれているため、柄Aの白版データ再作成をお願いします。"
           onChange={(event) => {
             reason = event.target.value;
           }}
@@ -305,16 +327,19 @@ export function ProofFactoryPage() {
             <Alert
               type="info"
               showIcon
-              title="工場制作対象は今回輪次のサンプル提出ありパタンのみです。"
-              description="前回パタン（ロック済み）とサンプル提出不要パタンは参考資料として表示し、今回の制作対象には含めません。"
+              title="工場制作対象は今回輪次のサンプル提出あり柄のみです。"
+              description="サンプル提出不要柄は参考として表示し、今回の制作対象には含めません。"
             />
+            <Card size="small" title="制版側ファイル">
+              <FilePreviewGallery files={prepressDesignMaterialFiles(proofFiles)} emptyText="制版デザイン材料はまだ登録されていません" />
+            </Card>
             {productionSampleItems.map((item) => (
               <StyleMaterialCard key={item.sampleItemId} item={item} />
             ))}
-            {productionSampleItems.length ? null : <Empty description="今回の工場制作対象パタンはありません" />}
+            {productionSampleItems.length ? null : <Empty description="今回の工場制作対象柄はありません" />}
             {noSampleItems.length ? (
               <>
-                <h3>参考パタン</h3>
+                <h3>参考柄</h3>
                 {noSampleItems.map((item) => (
                   <StyleMaterialCard key={item.sampleItemId} item={item} />
                 ))}
@@ -340,34 +365,47 @@ export function ProofFactoryPage() {
             <Form.Item label="受取方" name="recipientName" rules={[{ required: true }]}>
               <Input />
             </Form.Item>
-            <Form.Item label="パタンごと送付数量" name="quantity" rules={[{ required: true }]}>
-              <InputNumber min={1} style={{ width: '100%' }} />
-            </Form.Item>
             <Form.Item label="送付日" name="shippedDate"><Input type="date" /></Form.Item>
             <Form.Item label="送り状番号" name="trackingNo"><Input /></Form.Item>
             <Form.Item label="配送会社" name="deliveryCompany"><Input /></Form.Item>
             <Form.Item label="備考" name="remark"><Input /></Form.Item>
           </div>
           <div className="proof-card-stack">
-            {productionSampleItems.map((item, index) => (
-              <div className="proof-production-row" key={item.sampleItemId}>
-                <div>
-                  <strong>{item.itemName ?? `パタン${index + 1}`}</strong>
-                  <div className="muted">予定数量: {item.plannedQuantity ?? '-'}</div>
-                </div>
-                <div className="muted">今回の送付に含める</div>
-              </div>
-            ))}
+            {productionSampleItems.length && !shipmentUnitRows.length ? (
+              <Alert type="warning" showIcon title="送付対象の色候補がありません。先に校正依頼書で柄ごとの色候補を登録してください。" />
+            ) : null}
+            <Form.List name="items">
+              {(fields) => (
+                <>
+                  {fields.map((field) => {
+                    const row = shipmentUnitRows[field.name];
+                    return (
+                      <div className="proof-production-row" key={field.key}>
+                        <div>
+                          <strong>{row?.itemName ?? `柄${field.name + 1}`}</strong>
+                          <div className="muted">色: {row?.colorName ?? '未設定'} / 予定数量: {row?.plannedQuantity ?? '-'}</div>
+                        </div>
+                        <Form.Item name={[field.name, 'sampleItemId']} hidden><Input /></Form.Item>
+                        <Form.Item name={[field.name, 'colorCandidateId']} hidden><Input /></Form.Item>
+                        <Form.Item label="今回送付数量" name={[field.name, 'quantity']} rules={[{ required: true, message: '数量を入力してください' }]}>
+                          <InputNumber min={0} precision={0} style={{ width: 180 }} />
+                        </Form.Item>
+                      </div>
+                    );
+                  })}
+                </>
+              )}
+            </Form.List>
             {noSampleItems.map((item) => (
               <Alert
                 key={item.sampleItemId}
                 type="info"
                 showIcon
-                title={item.status === CARRIED_OVER_LOCKED ? `${item.itemName} は前回パタン（ロック済み）` : `${item.itemName} はサンプル提出不要`}
-                description={item.status === CARRIED_OVER_LOCKED ? '参照用のため、今回の工場制作対象には含めません。' : (item.customerRequirement || '校正依頼書の変更点を確認してください。')}
+                title={`${item.itemName} はサンプル提出不要`}
+                description={item.customerRequirement || '校正依頼書の変更点を確認してください。'}
               />
             ))}
-            <Button htmlType="submit" type="primary" disabled={!canEditFactory}>送付を登録</Button>
+            <Button htmlType="submit" type="primary" disabled={!canEditFactory || !shipmentUnitRows.length}>送付を登録</Button>
           </div>
         </Form>
       </Card>
@@ -378,7 +416,8 @@ export function ProofFactoryPage() {
           dataSource={proof?.sampleShipments ?? []}
           pagination={false}
           columns={[
-            { title: 'パタン', dataIndex: 'itemName' },
+            { title: '柄', dataIndex: 'itemName' },
+            { title: '色', dataIndex: 'colorName', render: (value?: string) => value ?? '-' },
             { title: '送付先', dataIndex: 'destinationType', render: (value: string) => value === 'CUSTOMER' ? '顧客' : '営業' },
             { title: '受取方', dataIndex: 'recipientName' },
             { title: '数量', dataIndex: 'quantity' },
@@ -465,25 +504,25 @@ function ProofReadOnlyField({ label, value }: { label: string; value?: string | 
 }
 
 function StyleMaterialCard({ item }: { item: ProofSampleItem }) {
+  const referenceFiles = customerSampleFiles(item);
   const statusLabel =
-    item.status === CARRIED_OVER_LOCKED
-      ? '前回パタン（ロック済み）'
-      : item.status === SAMPLE_NOT_REQUIRED
+    item.status === SAMPLE_NOT_REQUIRED
         ? 'サンプル提出不要'
         : `予定数量: ${item.plannedQuantity ?? '-'}`;
   return (
-    <div className="proof-sample-demand-card">
-      <div className="proof-sample-demand-fields">
+    <div className={referenceFiles.length ? 'proof-sample-demand-card proof-factory-material-card' : 'proof-sample-demand-card proof-factory-material-card proof-factory-material-card-empty'}>
+      <div className="proof-sample-demand-fields proof-factory-material-fields">
         <strong>{item.itemName}</strong>
         <span>{statusLabel}</span>
         {item.customerRequirement ? <p>{item.customerRequirement}</p> : null}
+        {!referenceFiles.length ? <span className="proof-factory-no-assets">柄参考資料なし</span> : null}
       </div>
-      <div className="proof-sample-demand-assets">
-        <strong>顧客原稿資料</strong>
-        <FilePreviewGallery files={customerSampleFiles(item)} emptyText="未アップロード顧客原稿資料" />
-        <strong>制版デザイン資料</strong>
-        <FilePreviewGallery files={prepressDesignFiles(item)} latestFileId={latestPrepressDesignFileId(item)} emptyText="未アップロード制版デザイン資料" />
-      </div>
+      {referenceFiles.length ? (
+        <div className="proof-sample-demand-assets proof-factory-material-assets">
+          <strong>柄参考資料</strong>
+          <FilePreviewGallery files={referenceFiles} emptyText="柄別の参考資料はありません" />
+        </div>
+      ) : null}
     </div>
   );
 }

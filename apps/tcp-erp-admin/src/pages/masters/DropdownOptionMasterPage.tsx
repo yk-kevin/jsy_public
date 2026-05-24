@@ -39,12 +39,12 @@ type MenuLocation = {
 };
 
 const realMenuLocations: MenuLocation[] = [
-  { mainMenuLabel: '見積案件管理', subMenuLabel: '見積案件一覧', pageLabel: '見積案件一覧' },
-  { mainMenuLabel: '見積案件管理', subMenuLabel: '見積案件一覧', pageLabel: '案件更新' },
-  { mainMenuLabel: '見積案件管理', subMenuLabel: '見積案件一覧', pageLabel: '数量別原価計算・概算見積ワークベンチ' },
-  { mainMenuLabel: '見積案件管理', subMenuLabel: '見積案件一覧', pageLabel: '概算見積書生成' },
-  { mainMenuLabel: '見積案件管理', subMenuLabel: '見積案件一覧', pageLabel: '顧客向け概算見積書' },
-  { mainMenuLabel: '見積案件管理', subMenuLabel: '新規見積案件', pageLabel: '新規見積案件' },
+  { mainMenuLabel: '案件管理', subMenuLabel: '案件一覧', pageLabel: '案件一覧' },
+  { mainMenuLabel: '案件管理', subMenuLabel: '案件一覧', pageLabel: '案件更新' },
+  { mainMenuLabel: '案件管理', subMenuLabel: '案件一覧', pageLabel: '数量別原価計算・概算見積ワークベンチ' },
+  { mainMenuLabel: '案件管理', subMenuLabel: '案件一覧', pageLabel: '概算見積書生成' },
+  { mainMenuLabel: '案件管理', subMenuLabel: '案件一覧', pageLabel: '顧客向け概算見積書' },
+  { mainMenuLabel: '案件管理', subMenuLabel: '新規案件', pageLabel: '新規案件' },
   { mainMenuLabel: '校正管理', subMenuLabel: '校正依頼一覧', pageLabel: '校正依頼一覧' },
   { mainMenuLabel: '校正管理', subMenuLabel: '校正依頼一覧', pageLabel: '校正依頼書' },
   { mainMenuLabel: '校正管理', subMenuLabel: '校正依頼一覧', pageLabel: '校正品受入・仕分け' },
@@ -168,7 +168,7 @@ export function DropdownOptionMasterPage() {
     <div className="page">
       <PageHeader
         title="選択肢マスタ"
-        breadcrumb={['SalesOne', 'マスタ管理', '選択肢マスタ']}
+        breadcrumb={['SL-Flow', 'マスタ管理', '選択肢マスタ']}
         actions={<Button type="primary" onClick={() => openDrawer()}>追加</Button>}
       />
       <Alert

@@ -10,7 +10,7 @@ type PageHeaderProps = {
 };
 
 export function PageHeader({ title, breadcrumb, actions, sticky = false, actionsPlacement = 'top' }: PageHeaderProps) {
-  const items = breadcrumb.map((title) => ({ title: title === 'QuoteFlow' ? 'TCP SalesOne' : title }));
+  const items = breadcrumb.map((title) => ({ title: title === 'QuoteFlow' ? 'SL-Flow' : title }));
   const className = [
     'page-header',
     sticky ? 'page-header-sticky' : undefined,

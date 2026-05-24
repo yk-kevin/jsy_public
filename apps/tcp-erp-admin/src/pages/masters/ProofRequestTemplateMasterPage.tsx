@@ -118,7 +118,7 @@ export function ProofRequestTemplateMasterPage() {
     <div className="page">
       <PageHeader
         title="校正依頼書テンプレート"
-        breadcrumb={['SalesOne', 'マスタ管理', '校正依頼書テンプレート']}
+        breadcrumb={['SL-Flow', 'マスタ管理', '校正依頼書テンプレート']}
         actions={
           <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/masters/proof-request-templates/new')}>
             新規テンプレート
@@ -235,7 +235,7 @@ export function ProofRequestTemplateDetailPage() {
     <div className="page">
       <PageHeader
         title={isNew ? '校正依頼書テンプレート作成' : '校正依頼書テンプレート編集'}
-        breadcrumb={['SalesOne', 'マスタ管理', '校正依頼書テンプレート', isNew ? '新規' : String(templateId ?? '')]}
+        breadcrumb={['SL-Flow', 'マスタ管理', '校正依頼書テンプレート', isNew ? '新規' : String(templateId ?? '')]}
         actions={
           <Space>
             <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/masters/proof-request-templates')}>

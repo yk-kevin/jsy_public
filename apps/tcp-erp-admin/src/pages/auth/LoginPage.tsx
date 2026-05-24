@@ -44,7 +44,7 @@ export function LoginPage() {
           <img src="/brand/tcp-customer-logo.png" alt="TOTAL CREATIVE PLANNING" className="login-product-logo" />
         </div>
         <Typography.Title level={2}>販売管理システム</Typography.Title>
-        <Typography.Text type="secondary">SalesOne</Typography.Text>
+        <Typography.Text type="secondary">SL-Flow</Typography.Text>
         {error ? <Alert type="error" showIcon title={error} /> : null}
         <Form<LoginForm>
           layout="vertical"

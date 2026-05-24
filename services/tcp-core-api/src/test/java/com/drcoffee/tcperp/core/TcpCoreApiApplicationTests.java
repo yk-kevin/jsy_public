@@ -72,7 +72,8 @@ class TcpCoreApiApplicationTests {
                           "salesUserId": 1,
                           "productName": "Acrylic stand",
                           "productCategory": "acrylic",
-                          "expectedQuantity": 1000
+                          "expectedQuantity": 1000,
+                          "styleCount": 3
                         }
                         """))
             .andExpect(status().isCreated())
@@ -80,6 +81,7 @@ class TcpCoreApiApplicationTests {
             .andExpect(jsonPath("$.quoteStatus", is("FIRST_QUOTE_IN_PROGRESS")))
             .andExpect(jsonPath("$.quoteStatusLabel", is("初回見積中")))
             .andExpect(jsonPath("$.quoteRoundNo", is(1)))
+            .andExpect(jsonPath("$.styleCount", is(3)))
             .andReturn();
 
     JsonNode body = objectMapper.readTree(created.getResponse().getContentAsString());
@@ -94,9 +96,9 @@ class TcpCoreApiApplicationTests {
         .perform(
             get("/api/core/v1/cases")
                 .header("Authorization", bearerToken())
-                .param("quoteStatus", "FIRST_QUOTE_IN_PROGRESS"))
+                .param("caseStatus", "INQUIRY_DRAFT"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$[0].quoteStatus", is("FIRST_QUOTE_IN_PROGRESS")));
+        .andExpect(jsonPath("$[0].status", is("INQUIRY_DRAFT")));
 
     mockMvc
         .perform(
@@ -146,7 +148,8 @@ class TcpCoreApiApplicationTests {
                           "salesUserId": 1,
                           "productName": "Acrylic key holder",
                           "productCategory": "acrylic",
-                          "expectedQuantity": 500
+                          "expectedQuantity": 500,
+                          "styleCount": 2
                         }
                         """))
             .andExpect(status().isCreated())
@@ -186,6 +189,27 @@ class TcpCoreApiApplicationTests {
           .andExpect(status().isOk())
           .andExpect(jsonPath("$.status", is(target)));
     }
+  }
+
+  @Test
+  void rejectsCaseCreationWithoutStyleCount() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/core/v1/cases")
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "caseNo": "TEST-CORE-NO-STYLE",
+                      "customerName": "TCP Sample Customer",
+                      "salesUserId": 1,
+                      "productName": "Acrylic stand",
+                      "productCategory": "acrylic",
+                      "expectedQuantity": 1000
+                    }
+                    """))
+        .andExpect(status().isBadRequest());
   }
 
   private String bearerToken() {

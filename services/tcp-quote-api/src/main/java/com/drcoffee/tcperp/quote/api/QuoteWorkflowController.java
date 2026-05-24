@@ -402,7 +402,7 @@ class QuoteWorkflowController {
     if ("cost_quantity".equals(sheetRole)) {
       addCostQuantityWorkbookRow(workbookId, input);
     } else {
-      addStyleDetailWorkbookRow(workbookId, input);
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "明細行を追加できるのは原価計算シートのみです。");
     }
     recalculateGridWorkbook(workbookId);
     return gridWorkbook(workbookId);
@@ -419,7 +419,7 @@ class QuoteWorkflowController {
     if ("cost_quantity".equals(sheetRole)) {
       deleteCostQuantityWorkbookRow(workbookId, input);
     } else {
-      deleteStyleDetailWorkbookRow(workbookId, input);
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "明細行を削除できるのは原価計算シートのみです。");
     }
     recalculateGridWorkbook(workbookId);
     return gridWorkbook(workbookId);
@@ -1276,6 +1276,7 @@ class QuoteWorkflowController {
   }
 
   private void ensureSampleProofRequest(long caseId, String comment, CurrentUser user) {
+    CaseBriefDto brief = caseBrief(caseId);
     List<Long> existing =
         jdbcTemplate.query(
             """
@@ -1288,9 +1289,9 @@ class QuoteWorkflowController {
             (rs, rowNum) -> rs.getLong("proof_request_id"),
             caseId);
     if (!existing.isEmpty()) {
+      initializeProofSampleItems(existing.getFirst(), caseId, brief.styleCount());
       return;
     }
-    CaseBriefDto brief = caseBrief(caseId);
     Integer plannedQuantity = proofPlannedQuantity(caseId, brief);
     KeyHolder artworkKey = new GeneratedKeyHolder();
     jdbcTemplate.update(
@@ -1355,6 +1356,33 @@ class QuoteWorkflowController {
         proofRequestId,
         caseId,
         user == null ? null : user.displayName());
+    initializeProofSampleItems(proofRequestId, caseId, brief.styleCount());
+  }
+
+  private void initializeProofSampleItems(long proofRequestId, long caseId, Integer styleCount) {
+    Integer existing =
+        jdbcTemplate.queryForObject(
+            "select count(*) from production_proof_sample_items where proof_request_id = ?",
+            Integer.class,
+            proofRequestId);
+    if (existing != null && existing > 0) {
+      return;
+    }
+    if (styleCount == null || styleCount < 1) {
+      throw new IllegalArgumentException("案件の柄数を入力してください。");
+    }
+    for (int index = 1; index <= styleCount; index++) {
+      jdbcTemplate.update(
+          """
+          insert into production_proof_sample_items
+            (proof_request_id, case_id, item_name, customer_requirement, planned_quantity, status, sort_order)
+          values (?, ?, ?, null, null, 'PLANNED', ?)
+          """,
+          proofRequestId,
+          caseId,
+          "柄" + index,
+          index * 10);
+    }
   }
 
   private Integer proofPlannedQuantity(long caseId, CaseBriefDto brief) {
@@ -4775,107 +4803,6 @@ class QuoteWorkflowController {
     return buffer.toString();
   }
 
-  private void addStyleDetailWorkbookRow(long workbookId, GridWorkbookRowMutationInput input) {
-    long workbookSheetId = styleDetailWorkbookSheetId(workbookId, input);
-    int rowNo =
-        jdbcTemplate.queryForObject(
-            """
-            select coalesce(max(row_no), 0) + 1
-            from quote_cost_grid_workbook_rows
-            where workbook_sheet_id = ?
-            """,
-            Integer.class,
-            workbookSheetId);
-    String rowKey = "style_line_" + rowNo;
-    while (rowKeyExists(workbookSheetId, rowKey)) {
-      rowNo += 1;
-      rowKey = "style_line_" + rowNo;
-    }
-    String label = input.label() == null || input.label().isBlank() ? "明細" + rowNo : input.label().trim();
-    jdbcTemplate.update(
-        """
-        insert into quote_cost_grid_workbook_rows
-          (workbook_sheet_id, row_key, row_no, label, sort_order)
-        values (?, ?, ?, ?, ?)
-        """,
-        workbookSheetId,
-        rowKey,
-        rowNo,
-        label,
-        rowNo);
-
-    List<Map<String, Object>> columns =
-        jdbcTemplate.queryForList(
-            """
-            select column_key, column_ref, value_type, sort_order
-            from quote_cost_grid_workbook_columns
-            where workbook_sheet_id = ?
-            order by sort_order, column_ref
-            """,
-            workbookSheetId);
-    for (Map<String, Object> column : columns) {
-      String columnKey = String.valueOf(column.get("column_key"));
-      String columnRef = String.valueOf(column.get("column_ref"));
-      String formulaText = styleDetailFormula(columns, columnKey, rowNo);
-      jdbcTemplate.update(
-          """
-          insert into quote_cost_grid_workbook_cells
-            (workbook_sheet_id, row_key, column_key, cell_ref, cell_role, value_type,
-             raw_value, formula_text, editable, sensitive_flag, sort_order)
-          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          """,
-          workbookSheetId,
-          rowKey,
-          columnKey,
-          columnRef + rowNo,
-          formulaText == null ? "input" : "formula",
-          String.valueOf(column.get("value_type")),
-          null,
-          formulaText,
-          formulaText == null,
-          false,
-          rowNo * 100 + ((Number) column.get("sort_order")).intValue());
-    }
-  }
-
-  private void deleteStyleDetailWorkbookRow(long workbookId, GridWorkbookRowMutationInput input) {
-    long workbookSheetId = styleDetailWorkbookSheetId(workbookId, input);
-    if (input.rowKey() == null || input.rowKey().isBlank()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "行キーを入力してください。");
-    }
-    jdbcTemplate.update(
-        "delete from quote_cost_grid_workbook_cells where workbook_sheet_id = ? and row_key = ?",
-        workbookSheetId,
-        input.rowKey());
-    jdbcTemplate.update(
-        "delete from quote_cost_grid_workbook_rows where workbook_sheet_id = ? and row_key = ?",
-        workbookSheetId,
-        input.rowKey());
-  }
-
-  private long styleDetailWorkbookSheetId(long workbookId, GridWorkbookRowMutationInput input) {
-    if (input == null || input.sheetName() == null || input.sheetName().isBlank()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "シート名を入力してください。");
-    }
-    List<Map<String, Object>> rows =
-        jdbcTemplate.queryForList(
-            """
-            select workbook_sheet_id, sheet_role
-            from quote_cost_grid_workbook_sheets
-            where grid_workbook_id = ? and sheet_name = ?
-            """,
-            workbookId,
-            input.sheetName());
-    if (rows.isEmpty()) {
-      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "原価計算シートが見つかりません。");
-    }
-    Map<String, Object> row = rows.get(0);
-    if (!"style_detail_template".equals(String.valueOf(row.get("sheet_role")))) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "行を追加・削除できるのは柄別内訳シートのみです。");
-    }
-    return ((Number) row.get("workbook_sheet_id")).longValue();
-  }
-
   private boolean rowKeyExists(long workbookSheetId, String rowKey) {
     Integer count =
         jdbcTemplate.queryForObject(
@@ -4888,28 +4815,6 @@ class QuoteWorkflowController {
             workbookSheetId,
             rowKey);
     return count != null && count > 0;
-  }
-
-  private String styleDetailFormula(List<Map<String, Object>> columns, String columnKey, int rowNo) {
-    if (!"production_total_quantity".equals(columnKey)) {
-      return null;
-    }
-    String sampleSubmit = columnRef(columns, "sample_submit_quantity");
-    String sampleSpare = columnRef(columns, "sample_spare_quantity");
-    String delivery = columnRef(columns, "delivery_quantity");
-    String deliverySpare = columnRef(columns, "delivery_spare_quantity");
-    if (sampleSubmit == null || sampleSpare == null || delivery == null || deliverySpare == null) {
-      return null;
-    }
-    return sampleSubmit + rowNo + "+" + sampleSpare + rowNo + "+" + delivery + rowNo + "+" + deliverySpare + rowNo;
-  }
-
-  private String columnRef(List<Map<String, Object>> columns, String columnKey) {
-    return columns.stream()
-        .filter(column -> columnKey.equals(String.valueOf(column.get("column_key"))))
-        .map(column -> String.valueOf(column.get("column_ref")))
-        .findFirst()
-        .orElse(null);
   }
 
   private void recalculateGridWorkbook(long workbookId) {

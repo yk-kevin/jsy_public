@@ -12,11 +12,11 @@ import {
   ToolOutlined,
   UserOutlined
 } from '@ant-design/icons';
-import { Avatar, Badge, Button, Input, Layout, Menu, Space, Tooltip, Typography } from 'antd';
+import { Avatar, Badge, Button, Dropdown, Empty, Input, Layout, List, Menu, Space, Tooltip, Typography, message } from 'antd';
 import type { MenuProps } from 'antd';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useEffect, useMemo, useState } from 'react';
-import type { PlatformUser } from '@tcp/api-client';
+import type { PlatformNotification, PlatformUser } from '@tcp/api-client';
 import { clearSession, loadSession, platformClient, saveUserToSession } from '../services/platformClient';
 import { canAccessMenu } from '../auth/permissions';
 
@@ -28,10 +28,10 @@ const menuItems: MenuProps['items'] = [
   {
     key: 'estimates',
     icon: <FileSearchOutlined />,
-    label: '見積案件管理',
+    label: '案件管理',
     children: [
-      { key: '/estimates', label: '見積案件一覧' },
-      { key: '/estimates/new', label: '新規見積案件' }
+      { key: '/estimates', label: '案件一覧' },
+      { key: '/estimates/new', label: '新規案件' }
     ]
   },
   {
@@ -66,6 +66,7 @@ const menuItems: MenuProps['items'] = [
       { key: '/masters/customers', label: '顧客マスタ' },
       { key: '/masters/products', label: '商品マスタ' },
       { key: '/masters/spec-templates', label: '仕様テンプレート' },
+      { key: '/masters/label-templates', label: 'ラベルテンプレート' },
       { key: '/masters/product-types', label: '商品区分マスタ' },
       { key: '/masters/proof-request-templates', label: '校正依頼書テンプレート' },
       {
@@ -156,6 +157,8 @@ export function MainLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [currentUser, setCurrentUser] = useState<PlatformUser | undefined>(() => loadSession()?.user);
+  const [notifications, setNotifications] = useState<PlatformNotification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [siderCollapsed, setSiderCollapsed] = useState(
     () => window.localStorage.getItem(SIDER_COLLAPSED_STORAGE_KEY) === 'true'
   );
@@ -194,6 +197,70 @@ export function MainLayout() {
 
   const toggleSiderCollapsed = () => setSiderCollapsed((current) => !current);
 
+  async function loadNotifications() {
+    try {
+      const [items, count] = await Promise.all([
+        platformClient.listNotifications(false),
+        platformClient.getUnreadNotificationCount()
+      ]);
+      setNotifications(items);
+      setUnreadCount(count.unreadCount);
+    } catch {
+      setNotifications([]);
+      setUnreadCount(0);
+    }
+  }
+
+  useEffect(() => {
+    if (currentUser) {
+      void loadNotifications();
+    }
+  }, [currentUser?.userId]);
+
+  async function openNotification(item: PlatformNotification) {
+    try {
+      if (!item.readAt) {
+        await platformClient.markNotificationRead(item.notificationId);
+      }
+      await loadNotifications();
+      navigate(item.jumpPath);
+    } catch (caught) {
+      message.error(caught instanceof Error ? caught.message : '通知を開けませんでした');
+    }
+  }
+
+  const notificationPanel = (
+    <div className="notification-panel">
+      <div className="notification-panel-head">
+        <strong>通知</strong>
+        <Button
+          size="small"
+          type="link"
+          disabled={!unreadCount}
+          onClick={async () => {
+            await platformClient.markAllNotificationsRead();
+            await loadNotifications();
+          }}
+        >
+          すべて既読
+        </Button>
+      </div>
+      {notifications.length ? (
+        <List
+          size="small"
+          dataSource={notifications}
+          renderItem={(item) => (
+            <List.Item className={item.readAt ? 'notification-item' : 'notification-item notification-item-unread'} onClick={() => void openNotification(item)}>
+              <List.Item.Meta title={item.title} description={item.body ?? item.createdAt} />
+            </List.Item>
+          )}
+        />
+      ) : (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="通知はありません" />
+      )}
+    </div>
+  );
+
   return (
     <Layout className="app-layout">
       <Sider width={240} collapsedWidth={72} collapsed={siderCollapsed} trigger={null} className={`app-sider${siderCollapsed ? ' app-sider-collapsed' : ''}`}>
@@ -201,7 +268,7 @@ export function MainLayout() {
           <img src="/brand/tcp-customer-mark.png" alt="TOTAL CREATIVE PLANNING" className="brand-logo-mark" />
           {!siderCollapsed ? (
             <div className="brand-copy">
-              <Typography.Title level={4}>SalesOne</Typography.Title>
+              <Typography.Title level={4}>SL-Flow</Typography.Title>
               <Typography.Text type="secondary">販売管理システム</Typography.Text>
             </div>
           ) : null}
@@ -244,9 +311,11 @@ export function MainLayout() {
       <Layout>
         <Header className="app-header">
           <Space size={16}>
-            <Badge count={3} size="small">
-              <BellOutlined className="header-icon" />
-            </Badge>
+            <Dropdown trigger={['click']} popupRender={() => notificationPanel} placement="bottomRight">
+              <Badge count={unreadCount} size="small">
+                <Button type="text" aria-label="通知" icon={<BellOutlined className="header-icon" />} />
+              </Badge>
+            </Dropdown>
             <Space size={10}>
               <Avatar icon={<UserOutlined />} />
               <div className="user-meta">

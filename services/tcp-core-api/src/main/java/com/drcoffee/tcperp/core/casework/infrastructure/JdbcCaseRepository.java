@@ -334,6 +334,7 @@ public class JdbcCaseRepository {
         rs.getString("current_quote_version_no"),
         nullableInteger(rs, "quote_version_count"),
         rs.getString("latest_quote_no"),
+        rs.getString("latest_proof_no"),
         nullableInteger(rs, "latest_proof_round_no"),
         nullableInteger(rs, "reproof_count"),
         rs.getBoolean("first_proof_done"),
@@ -370,6 +371,11 @@ public class JdbcCaseRepository {
                (select coalesce(max(p.round_no), 0)
                   from production_proof_requests p
                  where p.case_id = c.case_id) as latest_proof_round_no,
+               (select p.management_no
+                  from production_proof_requests p
+                 where p.case_id = c.case_id
+                 order by p.round_no desc, p.proof_request_id desc
+                 limit 1) as latest_proof_no,
                (select count(*)
                   from production_proof_requests p
                  where p.case_id = c.case_id and p.round_no > 1) as reproof_count,
@@ -405,7 +411,7 @@ public class JdbcCaseRepository {
 
     if (filter != null) {
       addStatusGroup(conditions, filter.statusGroup());
-      addQuoteStatus(conditions, args, filter.quoteStatus());
+      addCaseStatus(conditions, args, filter.caseStatus());
       if (hasText(filter.caseNo())) {
         conditions.add("lower(c.case_no) like ?");
         args.add("%" + filter.caseNo().trim().toLowerCase() + "%");
@@ -496,13 +502,13 @@ public class JdbcCaseRepository {
     }
   }
 
-  private static void addQuoteStatus(List<String> conditions, List<Object> args, String quoteStatus) {
-    if (!hasText(quoteStatus)) {
+  private static void addCaseStatus(List<String> conditions, List<Object> args, String caseStatus) {
+    if (!hasText(caseStatus)) {
       return;
     }
-    CaseQuoteStatus.valueOf(quoteStatus);
-    conditions.add("c.quote_status = ?");
-    args.add(quoteStatus);
+    CaseStatus.valueOf(caseStatus);
+    conditions.add("c.status = ?");
+    args.add(caseStatus);
   }
 
   private static boolean hasText(String value) {

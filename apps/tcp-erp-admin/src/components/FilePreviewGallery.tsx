@@ -1,5 +1,5 @@
-import { DownloadOutlined, FileOutlined } from '@ant-design/icons';
-import { Button, Empty, Image, Tag, message } from 'antd';
+import { DeleteOutlined, DownloadOutlined, FileOutlined } from '@ant-design/icons';
+import { Button, Empty, Image, Popconfirm, Tag, message } from 'antd';
 import { useEffect, useState } from 'react';
 import { loadSession } from '../services/platformClient';
 
@@ -81,12 +81,16 @@ export function FilePreviewGallery({
   files,
   emptyText,
   latestFileId,
-  latestLabel = '使用中/最新'
+  latestLabel = '使用中/最新',
+  onDeleteFile,
+  deleteDisabled = false
 }: {
   files: PreviewGalleryFile[];
   emptyText: string;
   latestFileId?: number;
   latestLabel?: string;
+  onDeleteFile?: (file: PreviewGalleryFile) => void | Promise<void>;
+  deleteDisabled?: boolean;
 }) {
   if (!files.length) {
     return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyText} />;
@@ -109,9 +113,24 @@ export function FilePreviewGallery({
             </strong>
             {file.remark ? <span>{file.remark}</span> : null}
             <span>{file.uploadedAt ?? file.fileType ?? '資料'}</span>
-            <Button size="small" icon={<DownloadOutlined />} onClick={() => void downloadBusinessFile(file)}>
-              ダウンロード
-            </Button>
+            <div className="proof-file-preview-actions">
+              <Button size="small" icon={<DownloadOutlined />} onClick={() => void downloadBusinessFile(file)}>
+                ダウンロード
+              </Button>
+              {onDeleteFile ? (
+                <Popconfirm
+                  title="資料を削除しますか？"
+                  okText="削除"
+                  cancelText="キャンセル"
+                  disabled={deleteDisabled}
+                  onConfirm={() => void onDeleteFile(file)}
+                >
+                  <Button danger size="small" icon={<DeleteOutlined />} disabled={deleteDisabled}>
+                    削除
+                  </Button>
+                </Popconfirm>
+              ) : null}
+            </div>
           </div>
         </div>
       ))}

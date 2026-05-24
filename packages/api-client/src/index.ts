@@ -36,7 +36,7 @@ export type CreateCaseInput = {
   expectedQuantity?: number;
   actualQuantity?: number;
   expectedQuantityCandidates?: number[];
-  styleCount?: number;
+  styleCount: number;
   expectedDeliveryDate?: string;
   expectedDeliveryStartDate?: string;
   expectedDeliveryEndDate?: string;
@@ -49,7 +49,7 @@ export type UpdateCaseInput = CreateCaseInput & {
 
 export type CaseListFilters = {
   statusGroup?: string;
-  quoteStatus?: CaseQuoteStatus;
+  caseStatus?: CaseStatus;
   caseNo?: string;
   customer?: string;
   deliveryStart?: string;
@@ -182,6 +182,17 @@ export type PlatformUser = {
   updatedAt?: string;
 };
 
+export type PlatformNotification = {
+  notificationId: number;
+  title: string;
+  body?: string;
+  businessObjectType: string;
+  businessObjectId: string;
+  jumpPath: string;
+  readAt?: string;
+  createdAt: string;
+};
+
 export type CreatePlatformUserInput = {
   userNo?: string;
   loginId: string;
@@ -207,7 +218,7 @@ export type LoginResult = {
 };
 
 export type DashboardData = {
-  kpis: Array<{ title: string; value: number; quoteStatus?: CaseQuoteStatus }>;
+  kpis: Array<{ title: string; value: number; caseStatus?: CaseStatus }>;
   productionKpis?: Array<{ title: string; value: number; statusGroup: string }>;
   todos: Array<{ no: string; title: string; ownerRole?: string; status: string }>;
   activities: Array<{ actor: string; action: string; color?: string; occurredAt: string }>;
@@ -346,6 +357,27 @@ export type PlatformSpecTemplate = {
   typeDetailText?: string;
   status: string;
   sortOrder: number;
+};
+
+export type PlatformLabelTemplateField = {
+  labelTemplateFieldId?: number;
+  labelTemplateId?: number;
+  fieldKey: string;
+  fieldLabel: string;
+  defaultValue?: string;
+  sortOrder: number;
+  status: string;
+};
+
+export type PlatformLabelTemplate = {
+  labelTemplateId: number;
+  templateCode: string;
+  templateName: string;
+  labelPurpose: 'COMMON' | 'SAMPLE' | 'MASS' | string;
+  status: string;
+  sortOrder: number;
+  remark?: string;
+  fields: PlatformLabelTemplateField[];
 };
 
 export type PlatformFactory = {
@@ -1060,19 +1092,27 @@ export type ProofSampleFeedbackItem = {
   registeredAt?: string;
 };
 
+export type ProofSampleColorCandidate = {
+  colorCandidateId?: number;
+  sampleItemId?: number;
+  colorName: string;
+  plannedQuantity: number;
+  finalSelected?: boolean;
+  sortOrder?: number;
+};
+
 export type ProofSampleItem = {
   sampleItemId: number;
   proofRequestId: number;
   caseId: number;
   sourceSampleItemId?: number;
-  revisionSourceSampleItemId?: number;
-  revisionSourceItemName?: string;
   itemName: string;
   customerRequirement?: string;
   customerFileId?: number;
   plannedQuantity?: number;
   status: string;
   sortOrder: number;
+  colorCandidates?: ProofSampleColorCandidate[];
   files: ProofSampleItemFile[];
   feedback?: ProofSampleFeedbackItem;
 };
@@ -1097,6 +1137,8 @@ export type ProofSampleShipment = {
   proofRequestId: number;
   sampleItemId: number;
   itemName: string;
+  colorCandidateId?: number;
+  colorName?: string;
   destinationType: string;
   recipientName: string;
   quantity: number;
@@ -1384,7 +1426,6 @@ export type ProductionDeliveryPackage = {
   packageId: number;
   caseId: number;
   caseNo: string;
-  customerOrderNo?: string;
   customerOrderStatus: CustomerOrderReceivedStatus;
   caseType?: CaseType;
   sourceCaseId?: number;
@@ -1430,8 +1471,6 @@ export type ProductionDeliveryPackage = {
 	};
 
 export type CreateReprintCaseInput = {
-  reprintType: 'FULL' | 'PARTIAL';
-  selectedSkuItemIds?: number[];
   salesUserId?: number;
 };
 
@@ -1784,6 +1823,23 @@ export class TcpApiClient {
     return this.request('/api/platform/v1/auth/me');
   }
 
+  async listNotifications(unreadOnly = false): Promise<PlatformNotification[]> {
+    const query = unreadOnly ? '?unreadOnly=true' : '';
+    return this.request(`/api/platform/v1/notifications${query}`);
+  }
+
+  async getUnreadNotificationCount(): Promise<{ unreadCount: number }> {
+    return this.request('/api/platform/v1/notifications/unread-count');
+  }
+
+  async markNotificationRead(notificationId: number): Promise<PlatformNotification> {
+    return this.request(`/api/platform/v1/notifications/${notificationId}/read`, { method: 'POST' });
+  }
+
+  async markAllNotificationsRead(): Promise<void> {
+    await this.requestNoContent('/api/platform/v1/notifications/read-all', { method: 'POST' });
+  }
+
   async listCustomers(): Promise<PlatformCustomer[]> {
     return this.request('/api/platform/v1/masters/customers');
   }
@@ -1943,6 +1999,35 @@ export class TcpApiClient {
 
   async deleteSpecTemplate(specTemplateId: number): Promise<void> {
     await this.requestNoContent(`/api/platform/v1/masters/spec-templates/${specTemplateId}`, { method: 'DELETE' });
+  }
+
+  async listLabelTemplates(labelPurpose?: string): Promise<PlatformLabelTemplate[]> {
+    const query = labelPurpose ? `?labelPurpose=${encodeURIComponent(labelPurpose)}` : '';
+    return this.request(`/api/platform/v1/masters/label-templates${query}`);
+  }
+
+  async getLabelTemplate(labelTemplateId: number): Promise<PlatformLabelTemplate> {
+    return this.request(`/api/platform/v1/masters/label-templates/${labelTemplateId}`);
+  }
+
+  async createLabelTemplate(input: Partial<PlatformLabelTemplate> & { templateCode: string; templateName: string; fields: PlatformLabelTemplateField[] }): Promise<PlatformLabelTemplate> {
+    return this.request('/api/platform/v1/masters/label-templates', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async updateLabelTemplate(labelTemplateId: number, input: Partial<PlatformLabelTemplate>): Promise<PlatformLabelTemplate> {
+    return this.request(`/api/platform/v1/masters/label-templates/${labelTemplateId}`, {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify(input)
+    });
+  }
+
+  async deleteLabelTemplate(labelTemplateId: number): Promise<void> {
+    await this.requestNoContent(`/api/platform/v1/masters/label-templates/${labelTemplateId}`, { method: 'DELETE' });
   }
 
   async listProductTypes(): Promise<PlatformProductType[]> {
@@ -2584,7 +2669,7 @@ export class TcpApiClient {
     });
   }
 
-  async createProofSampleShipment(proofNo: string, input: { sampleItemId: number; destinationType: string; recipientName: string; quantity: number; shippedDate?: string; trackingNo?: string; deliveryCompany?: string; remark?: string }): Promise<ProofDetail> {
+  async createProofSampleShipment(proofNo: string, input: { sampleItemId: number; colorCandidateId: number; destinationType: string; recipientName: string; quantity: number; shippedDate?: string; trackingNo?: string; deliveryCompany?: string; remark?: string }): Promise<ProofDetail> {
     return this.request(`/api/production/v1/proofs/${encodeURIComponent(proofNo)}/sample-shipments`, {
       method: 'POST',
       headers: jsonHeaders,
@@ -2601,7 +2686,7 @@ export class TcpApiClient {
       trackingNo?: string;
       deliveryCompany?: string;
       remark?: string;
-      items: Array<{ sampleItemId: number; quantity?: number }>;
+      items: Array<{ sampleItemId: number; colorCandidateId: number; quantity?: number }>;
     }
   ): Promise<ProofDetail> {
     return this.request(`/api/production/v1/proofs/${encodeURIComponent(proofNo)}/sample-shipments/batch`, {
@@ -2740,7 +2825,6 @@ export class TcpApiClient {
   }
 
 	  async updateProductionDeliveryPackage(packageId: number, input: {
-	    customerOrderNo?: string;
 	    labelTitle?: string;
 	    productionNote?: string;
     deliveryNote?: string;
@@ -2814,6 +2898,12 @@ export class TcpApiClient {
       method: 'PUT',
       headers: jsonHeaders,
       body: JSON.stringify({ items })
+	    });
+	  }
+
+	  async deleteProductionSkuItem(packageId: number, skuItemId: number): Promise<ProductionDeliveryPackage> {
+	    return this.request(`/api/production/v1/production-delivery-packages/${packageId}/sku-items/${skuItemId}`, {
+	      method: 'DELETE'
 	    });
 	  }
 

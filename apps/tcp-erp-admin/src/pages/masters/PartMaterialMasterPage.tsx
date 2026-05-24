@@ -41,7 +41,7 @@ export function PartMaterialMasterPage() {
     <div className="page">
       <PageHeader
         title="部材・材料マスタ"
-        breadcrumb={['SalesOne', 'マスタ管理', '原価計算マスタ', '部材・材料マスタ']}
+        breadcrumb={['SL-Flow', 'マスタ管理', '原価計算マスタ', '部材・材料マスタ']}
         actions={<Button type="primary" onClick={() => navigate('/masters/parts-materials/new')}>新規部材</Button>}
       />
       <Table
@@ -206,7 +206,7 @@ export function PartMaterialDetailPage() {
   if (loading) {
     return (
       <div className="page">
-        <PageHeader title="部材・材料マスタ詳細" breadcrumb={['SalesOne', 'マスタ管理', '原価計算マスタ', String(partId)]} actions={<Button onClick={() => navigate('/masters/parts-materials')}>一覧へ戻る</Button>} />
+        <PageHeader title="部材・材料マスタ詳細" breadcrumb={['SL-Flow', 'マスタ管理', '原価計算マスタ', String(partId)]} actions={<Button onClick={() => navigate('/masters/parts-materials')}>一覧へ戻る</Button>} />
         <section className="qf-card"><Spin /></section>
       </div>
     );
@@ -222,7 +222,7 @@ export function PartMaterialDetailPage() {
     <div className="page">
       <PageHeader
         title={isNew ? '部材・材料マスタ新規作成' : '部材・材料マスタ詳細'}
-        breadcrumb={['SalesOne', 'マスタ管理', '原価計算マスタ', isNew ? '新規' : part?.partName ?? String(partId)]}
+        breadcrumb={['SL-Flow', 'マスタ管理', '原価計算マスタ', isNew ? '新規' : part?.partName ?? String(partId)]}
         actions={<Button onClick={() => navigate('/masters/parts-materials')}>一覧へ戻る</Button>}
       />
       <section className="qf-card customer-detail-shell">

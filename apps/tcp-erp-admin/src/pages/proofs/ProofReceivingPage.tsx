@@ -18,7 +18,7 @@ const movementLabels: Record<string, string> = {
 };
 const distributionMovementTypes = new Set(['INTERNAL_DISTRIBUTION', 'CUSTOMER_SEND']);
 const SAMPLE_NOT_REQUIRED = 'SAMPLE_NOT_REQUIRED';
-const CARRIED_OVER_LOCKED = 'CARRIED_OVER_LOCKED';
+const reproofReadyStatuses = new Set(['REPROOF_REQUIRED', '再校正必要', '再校正']);
 
 function shipmentQuantity(proof: ProofDetail | undefined, sampleItemId: number, destinationType: string) {
   return (proof?.sampleShipments ?? [])
@@ -52,6 +52,7 @@ type FeedbackInputItem = {
   decision?: string;
   reason?: string | string[];
   comment?: string;
+  finalSelectedColorName?: string;
 };
 
 type EffectiveReceiveInputItem = {
@@ -105,30 +106,27 @@ function hasSampleItem(item: FeedbackInputItem): item is FeedbackInputItem & { s
 
 function normalizeFeedbackItems(items: FeedbackInputItem[]) {
   return items.filter(hasSampleItem).map((item) => ({
-    ...item,
+    sampleItemId: item.sampleItemId,
     decision: item.decision ?? 'OK',
-    reason: Array.isArray(item.reason) ? item.reason.join(',') : item.reason
+    reason: Array.isArray(item.reason) ? item.reason.join(',') : item.reason,
+    comment: item.comment
   }));
 }
 
 function sampleRequiresProduction(item: ProofSampleItem) {
-  return item.status !== SAMPLE_NOT_REQUIRED && item.status !== CARRIED_OVER_LOCKED;
+  return item.status !== SAMPLE_NOT_REQUIRED;
 }
 
-function canReceiveCurrentFeedback(item: ProofSampleItem) {
-  return item.status !== CARRIED_OVER_LOCKED;
+function sampleRequirementStatus(status?: string) {
+  return status === SAMPLE_NOT_REQUIRED ? SAMPLE_NOT_REQUIRED : 'PLANNED';
 }
 
 function requiresReproof(decision?: string) {
   return decision !== undefined && decision !== 'OK';
 }
 
-function reproofReasons(items: FeedbackInputItem[]) {
-  return items
-    .filter((item) => requiresReproof(item.decision))
-    .map((item) => Array.isArray(item.reason) ? item.reason.join(',') : item.reason)
-    .map((value) => value?.trim() ?? '')
-    .filter(Boolean);
+function isReproofReadyStatus(status?: string) {
+  return Boolean(status && reproofReadyStatuses.has(status));
 }
 
 export function ProofReceivingPage() {
@@ -137,6 +135,7 @@ export function ProofReceivingPage() {
   const [proof, setProof] = useState<ProofDetail>();
   const [comment, setComment] = useState('');
   const [reproofResult, setReproofResult] = useState<ReproofResult>();
+  const [feedbackTouched, setFeedbackTouched] = useState(false);
   const [receiveForm] = Form.useForm();
   const [distributionForm] = Form.useForm();
   const [feedbackForm] = Form.useForm();
@@ -158,13 +157,15 @@ export function ProofReceivingPage() {
       operatorName: distributionForm.getFieldValue('operatorName') ?? currentUser()?.displayName
     });
     feedbackForm.setFieldsValue({
-      items: (loaded.sampleItems ?? []).filter(canReceiveCurrentFeedback).map((item) => ({
+      items: (loaded.sampleItems ?? []).map((item) => ({
         sampleItemId: item.sampleItemId,
         decision: item.feedback?.decision ?? 'OK',
+        finalSelectedColorName: item.colorCandidates?.find((color) => color.finalSelected)?.colorName,
         reason: item.feedback?.reason,
         comment: item.feedback?.comment
       }))
     });
+    setFeedbackTouched(false);
   }
 
   useEffect(() => {
@@ -175,7 +176,8 @@ export function ProofReceivingPage() {
   const user = currentUser();
   const isAdmin = hasRole(user, ['ADMIN']);
   const latestRound = Math.max(...(proof?.rounds ?? []).map((round) => round.roundNo), main?.roundNo ?? 1);
-  const readonly = !main || main.roundNo < latestRound || ['PROOF_APPROVED', 'COMPLETED', '済み完結'].includes(main.status);
+  const hasNextRound = Boolean(main && main.roundNo < latestRound);
+  const readonly = !main || hasNextRound || ['PROOF_APPROVED', 'COMPLETED', '済み完結'].includes(main.status);
   const canEditSales = hasRole(user, ['ADMIN', 'SALES', 'SALES_MANAGER']) && !readonly && main?.status === 'PROOF_SAMPLE_RECEIVING';
   const productionRows = useMemo(
     () => (proof?.sampleItems ?? []).filter(sampleRequiresProduction).map((item) => ({
@@ -190,8 +192,31 @@ export function ProofReceivingPage() {
     })),
     [proof]
   );
-  const feedbackRows = useMemo(() => (proof?.sampleItems ?? []).filter(canReceiveCurrentFeedback), [proof]);
-  const lockedCarryoverRows = useMemo(() => (proof?.sampleItems ?? []).filter((item) => item.status === CARRIED_OVER_LOCKED), [proof]);
+  const feedbackRows = useMemo(() => proof?.sampleItems ?? [], [proof]);
+  const savedReproofReasonValues = useMemo(
+    () => feedbackRows
+      .filter((item) => requiresReproof(item.feedback?.decision))
+      .map((item) => item.feedback?.reason?.trim() ?? '')
+      .filter(Boolean),
+    [feedbackRows]
+  );
+  const hasSavedReproofFeedback = savedReproofReasonValues.length > 0;
+  const canCreateReproofRequest =
+    hasRole(user, ['ADMIN', 'SALES', 'SALES_MANAGER']) &&
+    main !== undefined &&
+    !hasNextRound &&
+    !['PROOF_APPROVED', 'COMPLETED', '済み完結'].includes(main.status) &&
+    isReproofReadyStatus(main.status) &&
+    hasSavedReproofFeedback &&
+    !feedbackTouched &&
+    !reproofResult;
+  const canEditReproofComment =
+    hasRole(user, ['ADMIN', 'SALES', 'SALES_MANAGER']) &&
+    main !== undefined &&
+    !hasNextRound &&
+    !['PROOF_APPROVED', 'COMPLETED', '済み完結'].includes(main.status) &&
+    !reproofResult &&
+    (main.status === 'PROOF_SAMPLE_RECEIVING' || (isReproofReadyStatus(main.status) && hasSavedReproofFeedback));
   const totalFactoryToSales = productionRows.reduce((sum, item) => sum + item.factoryToSales, 0);
   const totalFactoryToCustomer = productionRows.reduce((sum, item) => sum + item.factoryToCustomer, 0);
   const totalSalesReceived = productionRows.reduce((sum, item) => sum + item.salesReceived, 0);
@@ -276,27 +301,25 @@ export function ProofReceivingPage() {
   async function saveStyleFeedback() {
     if (!id || !canEditSales) return;
     const values = await feedbackForm.validateFields();
-    const feedbackItems = normalizeFeedbackItems(values.items ?? []);
+    const rawFeedbackItems = (values.items ?? []).filter(hasSampleItem);
+    await persistFinalColorSelections(rawFeedbackItems);
+    const feedbackItems = normalizeFeedbackItems(rawFeedbackItems);
     const updated = await platformClient.saveProofSampleFeedback(id, {
       items: feedbackItems
     });
     setProof(updated);
-    message.success('パタン判定を保存しました');
+    setFeedbackTouched(false);
+    message.success('柄判定を保存しました');
     return updated;
   }
 
   async function createNextRoundFromReproofPatterns() {
-    if (!id || !canEditSales) return;
-    const values = await feedbackForm.validateFields();
-    const rawFeedbackItems = (values.items ?? []).filter(hasSampleItem);
-    const feedbackItems = normalizeFeedbackItems(rawFeedbackItems);
-    await platformClient.saveProofSampleFeedback(id, { items: feedbackItems });
-    const reproofReasonValues = reproofReasons(rawFeedbackItems);
-    if (!reproofReasonValues.length) {
-      message.warning('再校正パタンがありません');
+    if (!id) return;
+    if (!canCreateReproofRequest) {
+      message.warning(feedbackTouched ? '先に結果を保存してください' : '保存済みの再校正柄がありません');
       return;
     }
-    const result = await platformClient.createReproof(id, { reasonTypes: reproofReasonValues, comment, copyFiles: true });
+    const result = await platformClient.createReproof(id, { reasonTypes: savedReproofReasonValues, comment, copyFiles: true });
     setReproofResult(result);
     setProof(result.proof);
     message.success(`再校正依頼 ${result.proofNo} を作成しました`);
@@ -306,17 +329,48 @@ export function ProofReceivingPage() {
     const values = await feedbackForm.validateFields();
     const feedbackItems = (values.items ?? []).filter(hasSampleItem);
     if (!feedbackItems.length) {
-      message.warning('今回判定するパタンがありません');
-      return;
-    }
-    if (feedbackItems.some((item: { decision?: string }) => requiresReproof(item.decision))) {
-      await createNextRoundFromReproofPatterns();
+      message.warning('今回判定する柄がありません');
       return;
     }
     const updated = await saveStyleFeedback();
-    if (updated?.main?.caseNo) {
+    if (!updated) {
+      return;
+    }
+    const needsReproof = (updated.sampleItems ?? [])
+      .some((item) => requiresReproof(item.feedback?.decision));
+    if (!needsReproof && updated?.main?.caseNo) {
       navigate(`/production/${encodeURIComponent(updated.main.caseNo)}/instruction`);
     }
+  }
+
+  async function persistFinalColorSelections(items: FeedbackInputItem[]) {
+    if (!id || !proof) return;
+    const finalColorBySampleItem = new Map(
+      items
+        .filter((item) => item.sampleItemId && item.finalSelectedColorName)
+        .map((item) => [item.sampleItemId!, item.finalSelectedColorName!])
+    );
+    if (!finalColorBySampleItem.size) {
+      return;
+    }
+    await platformClient.saveProofSampleItems(id, {
+      items: proof.sampleItems
+        .map((item) => ({
+          sampleItemId: item.sampleItemId,
+          itemName: item.itemName,
+          customerRequirement: item.customerRequirement,
+          customerFileId: item.customerFileId,
+          plannedQuantity: item.plannedQuantity,
+          status: sampleRequirementStatus(item.status),
+          sortOrder: item.sortOrder,
+          colorCandidates: (item.colorCandidates ?? []).map((color) => ({
+            colorCandidateId: color.colorCandidateId,
+            colorName: color.colorName,
+            plannedQuantity: color.plannedQuantity ?? 0,
+            finalSelected: color.colorName === finalColorBySampleItem.get(item.sampleItemId)
+          }))
+        }))
+    });
   }
 
   return (
@@ -357,7 +411,7 @@ export function ProofReceivingPage() {
           dataSource={productionRows}
           pagination={false}
           columns={[
-            { title: 'パタン', dataIndex: 'itemName' },
+            { title: '柄', dataIndex: 'itemName' },
             { title: '予定', dataIndex: 'plannedQuantity', render: (value?: number) => value ?? '-' },
             { title: '工場→営業', dataIndex: 'factoryToSales' },
             { title: '工場→顧客', dataIndex: 'factoryToCustomer' },
@@ -384,11 +438,11 @@ export function ProofReceivingPage() {
                     .filter((shipment) => !sampleItemId || shipment.sampleItemId === sampleItemId)
                     .map((shipment) => ({
                       value: shipment.shipmentId,
-                      label: `${shipment.itemName} / ${shipment.recipientName} / ${shipment.quantity}件`
+                      label: `${shipment.itemName} / ${shipment.colorName ?? '色未設定'} / ${shipment.recipientName} / ${shipment.quantity}件`
                     }));
                   return (
                     <div className="proof-stock-form proof-sales-stock-form" key={field.key}>
-                      <Form.Item label="パタン" name={[field.name, 'sampleItemId']} rules={[{ required: true, message: 'パタンを選択してください' }]}>
+                      <Form.Item label="柄" name={[field.name, 'sampleItemId']} rules={[{ required: true, message: '柄を選択してください' }]}>
                         <Select options={receiveSampleOptions} />
                       </Form.Item>
                       <Form.Item label="参考工場発送" name={[field.name, 'sourceShipmentId']}>
@@ -448,7 +502,7 @@ export function ProofReceivingPage() {
               )}
             </Form.Item>
             <Form.Item
-              label="パタンごと数量"
+              label="柄ごと数量"
               name="quantity"
               rules={[
                 { required: true, message: '数量を入力してください' },
@@ -479,7 +533,7 @@ export function ProofReceivingPage() {
           dataSource={salesDistributionMovements}
           pagination={false}
           columns={[
-            { title: 'パタン', dataIndex: 'itemName' },
+            { title: '柄', dataIndex: 'itemName' },
             { title: '種別', dataIndex: 'movementType', render: (value: string) => movementLabels[value] ?? value },
             { title: '送付先/部門/顧客', dataIndex: 'destinationName' },
             { title: '数量', dataIndex: 'quantity' },
@@ -491,25 +545,8 @@ export function ProofReceivingPage() {
       </Card>
 
       <Card className="qf-card" title="顧客フィードバック">
-        <Alert type="info" showIcon title="顧客の受領確認はシステムでは行いません。営業がオフラインで取得したフィードバックをパタンごとに OK / NG / 部分OK として登録します。" />
-        {lockedCarryoverRows.length ? (
-          <div className="proof-card-stack" style={{ marginTop: 16 }}>
-            {lockedCarryoverRows.map((item) => (
-              <Alert
-                key={item.sampleItemId}
-                type="info"
-                showIcon
-                title={`${item.itemName} は前回パタン（ロック済み）`}
-                description={
-                  item.feedback
-                    ? `前回判定: ${item.feedback.decision}${item.feedback.reason ? ` / 理由・変更点: ${item.feedback.reason}` : ''}${item.feedback.comment ? ` / 補足: ${item.feedback.comment}` : ''}`
-                    : '参照用のため、今回の顧客フィードバック判定には含めません。'
-                }
-              />
-            ))}
-          </div>
-        ) : null}
-        <Form form={feedbackForm} layout="vertical" style={{ marginTop: 16 }} disabled={!canEditSales}>
+        <Alert type="info" showIcon title="顧客の受領確認はシステムでは行いません。営業がオフラインで取得したフィードバックを柄ごとに OK / NG として登録します。" />
+        <Form form={feedbackForm} layout="vertical" style={{ marginTop: 16 }} disabled={!canEditSales} onValuesChange={() => setFeedbackTouched(true)}>
           <Form.List name="items">
             {(fields) => (
               <Space direction="vertical" style={{ width: '100%' }}>
@@ -518,27 +555,48 @@ export function ProofReceivingPage() {
                   return (
                     <div className="proof-feedback-row" key={field.key}>
                       <Form.Item name={[field.name, 'sampleItemId']} hidden><Input /></Form.Item>
-                      <strong>{item?.itemName ?? `パタン${field.name + 1}`}</strong>
-                      {item?.status === SAMPLE_NOT_REQUIRED ? <Alert type="info" showIcon title="このパタンはサンプル提出不要として登録されています。" /> : null}
+                      <strong>{item?.itemName ?? `柄${field.name + 1}`}</strong>
+                      {item?.status === SAMPLE_NOT_REQUIRED ? <Alert type="info" showIcon title="この柄はサンプル提出不要として登録されています。" /> : null}
                       <Form.Item label="判定" name={[field.name, 'decision']} initialValue="OK">
-                        <Radio.Group options={[{ value: 'OK', label: 'OK' }, { value: 'PARTIAL_OK', label: '部分OK' }, { value: 'NG', label: 'NG' }]} />
+                        <Radio.Group options={[{ value: 'OK', label: 'OK' }, { value: 'NG', label: 'NG' }]} />
                       </Form.Item>
                       <Form.Item
-                        label="通過図案 / 未通過理由 / 変更点"
-                        name={[field.name, 'reason']}
+                        label="最終採用色"
+                        name={[field.name, 'finalSelectedColorName']}
                         rules={[
                           {
                             validator: (_, value) => {
                               const decision = feedbackForm.getFieldValue(['items', field.name, 'decision']);
-                              if (requiresReproof(decision) && (!value || !String(value).trim())) {
-                                return Promise.reject(new Error('通過図案 / 未通過理由 / 変更点を入力してください'));
+                              if (decision === 'OK' && (!value || !String(value).trim())) {
+                                return Promise.reject(new Error('最終採用色を選択してください'));
                               }
                               return Promise.resolve();
                             }
                           }
                         ]}
                       >
-                        <Input.TextArea rows={3} placeholder="例: パタンAはOK。パタンBは青味が強いため、彩度を下げた画像で再校正。" />
+                        <Select
+                          allowClear
+                          placeholder="下版へ反映する色"
+                          options={(item?.colorCandidates ?? []).map((color) => ({ value: color.colorName, label: `${color.colorName} / ${color.plannedQuantity ?? 0}件` }))}
+                        />
+                      </Form.Item>
+                      <Form.Item
+                        label="NG内容 / 変更点"
+                        name={[field.name, 'reason']}
+                        rules={[
+                          {
+                            validator: (_, value) => {
+                              const decision = feedbackForm.getFieldValue(['items', field.name, 'decision']);
+                              if (requiresReproof(decision) && (!value || !String(value).trim())) {
+                                return Promise.reject(new Error('NG内容 / 変更点を入力してください'));
+                              }
+                              return Promise.resolve();
+                            }
+                          }
+                        ]}
+                      >
+                        <Input.TextArea rows={3} placeholder="例: 柄Bの青はNG。彩度を下げた色候補で再校正。" />
                       </Form.Item>
                       <Form.Item label="補足" name={[field.name, 'comment']}>
                         <Input.TextArea rows={2} placeholder="営業メモ、客户からの追加文言など" />
@@ -550,10 +608,10 @@ export function ProofReceivingPage() {
             )}
           </Form.List>
         </Form>
-        <Input.TextArea rows={3} placeholder="再校正コメント" value={comment} onChange={(event) => setComment(event.target.value)} style={{ marginTop: 16 }} disabled={!canEditSales} />
+        <Input.TextArea rows={3} placeholder="再校正コメント" value={comment} onChange={(event) => setComment(event.target.value)} style={{ marginTop: 16 }} disabled={!canEditReproofComment} />
         <Space wrap style={{ marginTop: 16 }}>
-          <PermissionButton permission="registerSampleFeedback" type="primary" icon={<SaveOutlined />} disabled={!canEditSales} onClick={() => void registerFeedbackResult()}>結果を登録</PermissionButton>
-          <PermissionButton permission="registerSampleFeedback" disabled={!canEditSales} onClick={() => void createNextRoundFromReproofPatterns()}>再校正依頼を作成</PermissionButton>
+          <PermissionButton permission="registerSampleFeedback" type="primary" icon={<SaveOutlined />} disabled={!canEditSales} onClick={() => void registerFeedbackResult()}>結果を保存</PermissionButton>
+          <PermissionButton permission="registerSampleFeedback" disabled={!canCreateReproofRequest} onClick={() => void createNextRoundFromReproofPatterns()}>再校正依頼を作成</PermissionButton>
           {reproofResult ? <Button onClick={() => navigate(`/proofs/${reproofResult.proofNo}`)}>新しい校正依頼を開く</Button> : null}
         </Space>
       </Card>

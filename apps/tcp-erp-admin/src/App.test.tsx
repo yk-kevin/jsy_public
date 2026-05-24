@@ -190,9 +190,9 @@ const caseSummary = {
   productName: 'A4チラシ',
   status: 'WAITING_ESTIMATE',
   statusLabel: '概算待ち',
-  quoteStatus: 'FIRST_QUOTE_IN_PROGRESS',
   quoteStatusLabel: '初回見積中',
   quoteRoundNo: 1,
+  latestProofNo: 'PR-2025-00128',
   expectedDeliveryDate: '2025-06-18',
   expectedDeliveryStartDate: '2025-06-18',
   expectedDeliveryEndDate: '2025-06-25'
@@ -207,7 +207,6 @@ const caseSummaries = [
     productName: 'B5パンフレット',
     status: 'PROOF_SAMPLE_IN_PROGRESS',
     statusLabel: '校正品制作中',
-    quoteStatus: 'REQUOTE_IN_PROGRESS',
     quoteStatusLabel: '再見積中',
     quoteRoundNo: 2
   }
@@ -223,11 +222,11 @@ const productionCaseSummaries = [
 
 const dashboardApi = {
   kpis: [
-    { title: '初回見積中', value: 1, quoteStatus: 'FIRST_QUOTE_IN_PROGRESS' },
-    { title: '再見積中', value: 1, quoteStatus: 'REQUOTE_IN_PROGRESS' },
-    { title: '最終見積中', value: 0, quoteStatus: 'FINAL_QUOTE_IN_PROGRESS' },
-    { title: '入稿', value: 0, quoteStatus: 'QUOTE_CONFIRMED' },
-    { title: '見積終了', value: 0, quoteStatus: 'QUOTE_TERMINATED' }
+    { title: '概算原価確認待ち', value: 1, caseStatus: 'WAITING_ESTIMATE' },
+    { title: '概算見積顧客確認待ち', value: 1, caseStatus: 'ESTIMATE_PENDING_CUSTOMER_CONFIRMATION' },
+    { title: '校正依頼準備中', value: 0, caseStatus: 'PROOF_REQUEST_CREATED' },
+    { title: '制版処理中', value: 0, caseStatus: 'PLATEMAKING_IN_PROGRESS' },
+    { title: '校正品受入・フィードバック登録中', value: 0, caseStatus: 'PROOF_SAMPLE_RECEIVING' }
   ],
   productionKpis: [
     { title: '下版・生産連絡', value: 1, statusGroup: 'productionContact' },
@@ -436,7 +435,6 @@ let lastCostGridTemplateUpdateInput:
 let lastPurchaseReceivingInput: { confirmedQuantity?: number; confirmedDate?: string; confirmationType?: string } | undefined;
 let lastProductionPackageUpdateInput:
   | {
-      customerOrderNo?: string;
       labelTitle?: string;
       colorPrintInstruction?: string;
       contactRemark?: string;
@@ -445,9 +443,13 @@ let lastProductionPackageUpdateInput:
   | undefined;
 let lastReprintInput:
   | {
-      reprintType?: string;
-      selectedSkuItemIds?: number[];
       salesUserId?: number;
+    }
+  | undefined;
+let lastProofRequestFormInput:
+  | {
+      templateId?: number;
+      fields?: Array<{ fieldKey?: string; valueText?: string; fileId?: number }>;
     }
   | undefined;
 
@@ -597,17 +599,35 @@ const proofDetail = {
     {
       sampleItemId: 1,
       proofRequestId: 128,
-      itemName: 'パタンA',
+      itemName: '柄A',
       plannedQuantity: 3,
       status: 'PLANNED',
       sortOrder: 10,
+      colorCandidates: [{ colorCandidateId: 1, sampleItemId: 1, colorName: '標準色', plannedQuantity: 3, finalSelected: true, sortOrder: 10 }],
       files: [],
       feedback: { decision: 'OK' }
     }
   ],
   sampleShipments: [],
   sampleStockMovements: [],
-  requestFormRevisions: []
+  requestFormRevisions: [
+    {
+      revisionId: 1,
+      editedAt: '2026-05-23T19:14:03',
+      editorName: '管理者',
+      editorRole: '営業',
+      remark: '営業が校正依頼書を保存',
+      afterFieldsJson: '{"hidden":"snapshot-secret-01"}'
+    },
+    {
+      revisionId: 2,
+      editedAt: '2026-05-23T19:13:37',
+      editorName: '管理者',
+      editorRole: '営業',
+      remark: '営業が校正依頼書を保存',
+      afterFieldsJson: '{"hidden":"snapshot-secret-02"}'
+    }
+  ]
 };
 
 const sharedProofDetail = {
@@ -664,7 +684,7 @@ const reproofDetail = {
       sampleItemId: 3,
       proofRequestId: 129,
       sourceSampleItemId: 1,
-      status: 'CARRIED_OVER_LOCKED',
+      status: 'PLANNED',
       feedback: undefined
     }
   ]
@@ -787,7 +807,6 @@ const productionDeliveryPackageApi = {
   packageId: 568,
   caseId: 568,
   caseNo: 'QF-2025-00568',
-  customerOrderNo: 'PO-2025-00421',
   customerOrderStatus: '未受領',
   caseType: 'NEW',
   salesUserId: 2,
@@ -828,7 +847,7 @@ const productionDeliveryPackageApi = {
       skuCode: 'PRD-A4-0001',
       sourceDesignFileId: 24,
       priceLabelCode: 'PT-A4-001',
-      patternName: 'パタンA',
+      patternName: '柄A',
       productName: 'A4チラシ',
       proofSampleAttemptCount: 1,
       proofInternalDistributionQuantity: 4,
@@ -846,7 +865,7 @@ const productionDeliveryPackageApi = {
           bizId: '1',
           caseId: 568,
           fileType: 'plate_release_artwork',
-          fileName: 'パタンA-下版後生産資料.pdf',
+          fileName: '柄A-下版後生産資料.pdf',
           fileUrl: '/files/pattern-a.pdf',
           uploadedAt: '2025-06-10T10:00:00'
         }
@@ -1347,10 +1366,13 @@ beforeAll(() => {
 beforeEach(() => {
   saveTestSession();
   window.localStorage.removeItem('proof-prepress-ready');
+  window.localStorage.removeItem('proof-request-empty-required');
+  window.localStorage.removeItem('proof-feedback-saved-reproof');
   lastCostGridTemplateUpdateInput = undefined;
   lastPurchaseReceivingInput = undefined;
   lastProductionPackageUpdateInput = undefined;
   lastReprintInput = undefined;
+  lastProofRequestFormInput = undefined;
   let customerOrderReceived = false;
   let finalConfirmed = false;
   let productionStatus = 'PRODUCTION_INSTRUCTION_SENT';
@@ -1359,7 +1381,7 @@ beforeEach(() => {
   let purchaseImported = false;
   let salesImported = false;
   let salesPostingData = { ...salesPostingApi, lines: salesPostingApi.lines.map((line) => ({ ...line })) };
-  let productionCustomerOrderNo = productionDeliveryPackageApi.customerOrderNo;
+  let customerOrderNo = receivedCustomerOrderApi.orderNo;
   let productionCustomerOrderStatus = productionDeliveryPackageApi.customerOrderStatus;
   let fileLinked = true;
   let caseCompleted = false;
@@ -1372,6 +1394,7 @@ beforeEach(() => {
   let sentPrepress = false;
   let productionLabelTitle = productionDeliveryPackageApi.labelTitle;
   let uploadedCustomerSampleFile: typeof businessFileApi | undefined;
+  const deletedSkuItemIds = new Set<number>();
 
   const productionStatusHistory = () => [
     {
@@ -1384,44 +1407,48 @@ beforeEach(() => {
       operatedAt: '2025-06-20T10:00:00'
     }
   ];
-  const productionDeliveryPackage = () => ({
-    ...productionDeliveryPackageApi,
-    customerOrderNo: productionCustomerOrderNo,
-    customerOrderStatus: productionCustomerOrderStatus,
-    labelTitle: productionLabelTitle,
-    colorPrintInstruction:
-      window.localStorage.getItem('production-package-mode') === 'auto-color'
-        ? '校正OKパタン:\n- パタンA\n  顧客要望/変更点: 青味を調整'
-        : productionDeliveryPackageApi.colorPrintInstruction,
-    ...(window.localStorage.getItem('production-package-mode') === 'reprint-partial' ? {
-      caseType: 'REPRINT',
-      sourceCaseId: 567,
-      sourceCaseNo: 'QF-2025-00567',
-      salesUserId: 2,
-      salesUserName: '山田 太郎',
-      skuItems: [
-        productionDeliveryPackageApi.skuItems[0],
-        {
-          ...productionDeliveryPackageApi.skuItems[0],
-          skuItemId: 2,
-          patternName: '対象外パタン',
-          productName: '対象外商品',
-          excludedFromProduction: true,
-          excludedReason: '部分再版対象外'
-        }
-      ]
-    } : {}),
-    route: {
-      ...productionDeliveryPackageApi.route,
-      shipmentDestinationType: window.localStorage.getItem('production-package-mode') === 'final-customer-route' ? 'FINAL_CUSTOMER' : productionDeliveryPackageApi.route.shipmentDestinationType
-    },
-    caseStatus: productionStatus,
-    packageStatus: productionStatus,
-    ...(window.localStorage.getItem('production-package-mode') === 'shipped-readonly' ? {
-      caseStatus: 'SHIPPED',
-      packageStatus: 'SHIPPED'
-    } : {})
-  });
+  const productionDeliveryPackage = () => {
+    const productionPackageMode = window.localStorage.getItem('production-package-mode');
+    const displayedProductionStatus = productionPackageMode === 'in-production' ? 'PRODUCTION_IN_PROGRESS' : productionStatus;
+    return {
+      ...productionDeliveryPackageApi,
+      customerOrderStatus: productionCustomerOrderStatus,
+      labelTitle: productionLabelTitle,
+      skuItems: productionDeliveryPackageApi.skuItems.filter((item) => !deletedSkuItemIds.has(item.skuItemId)),
+      colorPrintInstruction:
+        productionPackageMode === 'auto-color'
+          ? '校正OK柄:\n- 柄A\n  顧客要望/変更点: 青味を調整'
+          : productionDeliveryPackageApi.colorPrintInstruction,
+      ...(productionPackageMode === 'reprint-all' ? {
+        caseType: 'REPRINT',
+        sourceCaseId: 567,
+        sourceCaseNo: 'QF-2025-00567',
+        salesUserId: 2,
+        salesUserName: '山田 太郎',
+        skuItems: [
+          productionDeliveryPackageApi.skuItems[0],
+          {
+            ...productionDeliveryPackageApi.skuItems[0],
+            skuItemId: 2,
+            patternName: '柄B',
+            productName: '柄B商品',
+            excludedFromProduction: false,
+            excludedReason: undefined
+          }
+        ]
+      } : {}),
+      route: {
+        ...productionDeliveryPackageApi.route,
+        shipmentDestinationType: productionPackageMode === 'final-customer-route' ? 'FINAL_CUSTOMER' : productionDeliveryPackageApi.route.shipmentDestinationType
+      },
+      caseStatus: displayedProductionStatus,
+      packageStatus: displayedProductionStatus,
+      ...(productionPackageMode === 'shipped-readonly' ? {
+        caseStatus: 'SHIPPED',
+        packageStatus: 'SHIPPED'
+      } : {})
+    };
+  };
 
   const caseCompletion = () => {
     const checks = [
@@ -1461,6 +1488,12 @@ beforeEach(() => {
       }
       if (url.endsWith('/api/platform/v1/users')) {
         return jsonResponse(platformUsers);
+      }
+      if (parsedUrl.pathname === '/api/platform/v1/notifications/unread-count') {
+        return jsonResponse({ unreadCount: 0 });
+      }
+      if (parsedUrl.pathname === '/api/platform/v1/notifications') {
+        return jsonResponse([]);
       }
       if (url.endsWith('/api/platform/v1/masters/part-source-options')) {
         return jsonResponse(partSourceOptionsApi);
@@ -1752,6 +1785,16 @@ beforeEach(() => {
       }
       if (url.endsWith('/api/production/v1/proofs/PR-2025-00128')) {
         const readyToSendPrepress = window.localStorage.getItem('proof-prepress-ready') === '1';
+        if (window.localStorage.getItem('proof-feedback-saved-reproof') === '1') {
+          return jsonResponse({
+            ...receivingProofDetail,
+            main: { ...receivingProofDetail.main, status: '再校正必要' },
+            sampleItems: receivingProofDetail.sampleItems.map((item) => ({
+              ...item,
+              feedback: { feedbackItemId: 1, sampleItemId: item.sampleItemId, decision: 'NG', reason: '保存済みNG', comment: '保存済み' }
+            }))
+          });
+        }
         const proofForPath = readyToSendPrepress && !sentPrepress
           ? {
               ...proofDetail,
@@ -1776,6 +1819,19 @@ beforeEach(() => {
           sampleItems
         });
       }
+      if (url.endsWith('/api/production/v1/proofs/PR-2025-00128/sample-feedback')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { items?: Array<{ sampleItemId: number; decision: string; reason?: string; comment?: string }> };
+        const sampleItems = receivingProofDetail.sampleItems.map((item) => {
+          const saved = body.items?.find((feedback) => feedback.sampleItemId === item.sampleItemId);
+          return saved ? { ...item, feedback: saved } : item;
+        });
+        const hasNg = sampleItems.some((item) => item.feedback?.decision && item.feedback.decision !== 'OK');
+        return jsonResponse({
+          ...receivingProofDetail,
+          main: { ...receivingProofDetail.main, status: hasNg ? 'REPROOF_REQUIRED' : 'PROOF_APPROVED' },
+          sampleItems
+        });
+      }
       if (parsedUrl.pathname === '/api/production/v1/proof-request-templates') {
         const category = parsedUrl.searchParams.get('productCategory');
         const rows = category
@@ -1790,6 +1846,24 @@ beforeEach(() => {
         return jsonResponse({ template: proofRequestTemplatesApi[1], fields: proofRequestFormApi.fields });
       }
       if (parsedUrl.pathname === '/api/production/v1/proofs/PR-2025-00128/request-form') {
+        if (init?.method === 'PUT') {
+          lastProofRequestFormInput = JSON.parse(String(init?.body ?? '{}'));
+          return jsonResponse({
+            ...proofRequestFormApi,
+            fields: proofRequestFormApi.fields.map((field) => {
+              const saved = lastProofRequestFormInput?.fields?.find((inputField) => inputField.fieldKey === field.fieldKey);
+              return { ...field, valueText: saved?.valueText ?? null, fileId: saved?.fileId };
+            })
+          });
+        }
+        if (window.localStorage.getItem('proof-request-empty-required') === '1') {
+          return jsonResponse({
+            ...proofRequestFormApi,
+            fields: proofRequestFormApi.fields.map((field) =>
+              field.required ? { ...field, valueText: null } : field
+            )
+          });
+        }
         return jsonResponse(proofRequestFormApi);
       }
       if (parsedUrl.pathname === '/api/production/v1/proofs/PR-2025-00128-R3/request-form') {
@@ -1886,8 +1960,20 @@ beforeEach(() => {
       if (url.endsWith('/api/production/v1/production-delivery-packages/568') && init?.method === 'PUT') {
         const body = JSON.parse(String(init?.body ?? '{}')) as NonNullable<typeof lastProductionPackageUpdateInput>;
         lastProductionPackageUpdateInput = body;
-        productionCustomerOrderNo = body.customerOrderNo ?? productionCustomerOrderNo;
         productionLabelTitle = body.labelTitle ?? productionLabelTitle;
+        return jsonResponse(productionDeliveryPackage());
+      }
+      if (url.endsWith('/api/production/v1/production-delivery-packages/568/status') && init?.method === 'POST') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { status?: string };
+        productionStatus = body.status ?? productionStatus;
+        return jsonResponse(productionDeliveryPackage());
+      }
+      if (url.endsWith('/api/production/v1/production-delivery-packages/568/delivery-document-confirmations') && init?.method === 'POST') {
+        return jsonResponse(productionDeliveryPackage());
+      }
+      const skuDeleteMatch = parsedUrl.pathname.match(/^\/api\/production\/v1\/production-delivery-packages\/568\/sku-items\/(\d+)$/);
+      if (skuDeleteMatch && init?.method === 'DELETE') {
+        deletedSkuItemIds.add(Number(skuDeleteMatch[1]));
         return jsonResponse(productionDeliveryPackage());
       }
       if (url.endsWith('/api/production/v1/production-delivery-packages/568/outputs?target=IN_HOUSE_FACTORY')) {
@@ -1975,10 +2061,10 @@ beforeEach(() => {
         }
         if (init?.method === 'PUT') {
           const body = JSON.parse(String(init.body ?? '{}')) as { orderNo?: string; receivedStatus?: string };
-          productionCustomerOrderNo = body.orderNo ?? productionCustomerOrderNo;
+          customerOrderNo = body.orderNo ?? customerOrderNo;
           productionCustomerOrderStatus = body.receivedStatus ?? productionCustomerOrderStatus;
           customerOrderReceived = body.receivedStatus === '受領済' || body.receivedStatus === '不要';
-          return jsonResponse({ ...receivedCustomerOrderApi, orderNo: productionCustomerOrderNo, receivedStatus: productionCustomerOrderStatus });
+          return jsonResponse({ ...receivedCustomerOrderApi, orderNo: customerOrderNo, receivedStatus: productionCustomerOrderStatus });
         }
         return jsonResponse(customerOrderReceived || window.location.pathname.includes('/sales/') ? receivedCustomerOrderApi : customerOrderApi);
       }
@@ -2124,13 +2210,13 @@ describe('App', () => {
     expect(normalizeQuantityCandidates(['1000，2000', '3000'])).toEqual([1000, 2000, 3000]);
   });
 
-  it('renders the SalesOne dashboard shell', async () => {
+  it('renders the SL-Flow dashboard shell', async () => {
     render(<App />);
-    expect(screen.getAllByText('SalesOne').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('SL-Flow').length).toBeGreaterThan(0);
     expect(screen.getAllByText('販売管理システム').length).toBeGreaterThan(0);
     expect(screen.getAllByText('ダッシュボード').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('新規見積案件').length).toBeGreaterThan(0);
-    expect(screen.queryByRole('button', { name: '見積案件管理' })).toBeNull();
+    expect(screen.getAllByText('新規案件').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: '案件管理' })).toBeNull();
     expect(screen.queryByRole('button', { name: '校正管理' })).toBeNull();
     expect(screen.queryByRole('button', { name: '売上計上・入金確認' })).toBeNull();
     expect(screen.getByText('進行中案件フロー')).toBeTruthy();
@@ -2155,10 +2241,10 @@ describe('App', () => {
 
   it('navigates from dashboard KPI to filtered estimate list', async () => {
     render(<App />);
-    await waitFor(() => expect(screen.getByText('初回見積中')).toBeTruthy());
-    fireEvent.click(screen.getByText('初回見積中'));
+    await waitFor(() => expect(screen.getByText('概算原価確認待ち')).toBeTruthy());
+    fireEvent.click(screen.getByText('概算原価確認待ち'));
     await waitFor(() => expect(window.location.pathname).toBe('/estimates'));
-    expect(window.location.search).toContain('quoteStatus=FIRST_QUOTE_IN_PROGRESS');
+    expect(window.location.search).toContain('caseStatus=WAITING_ESTIMATE');
     expect(screen.getAllByText('QF-2025-00568').length).toBeGreaterThan(0);
   });
 
@@ -2173,8 +2259,8 @@ describe('App', () => {
   });
 
   it.each([
-    ['/estimates', '見積案件一覧'],
-    ['/estimates/new', '新規見積案件'],
+    ['/estimates', '案件一覧'],
+    ['/estimates/new', '新規案件'],
     ['/estimates/QF-2025-00568/calculation', '数量別原価計算・概算見積ワークベンチ'],
     ['/estimates/QF-2025-00568/quote-preview', '概算見積書生成'],
     ['/estimates/QF-2025-00568/quote-document', '顧客向け概算見積書'],
@@ -2228,6 +2314,72 @@ describe('App', () => {
 
     await waitFor(() => expect(screen.getAllByText('校正依頼書').length).toBeGreaterThan(0));
     expect(screen.queryByTestId('admin-proof-view-switcher')).toBeNull();
+  });
+
+  it('lets sales maintain proof request content after sending to prepress', async () => {
+    saveTestSession(testUser('SALES'));
+    window.history.pushState({}, '', '/proofs/PR-2025-00128');
+    render(<App />);
+
+    await waitFor(() => expect(screen.getAllByText('校正依頼書').length).toBeGreaterThan(0));
+    expect((screen.getByText('依頼書を保存').closest('button') as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByText('今回の柄を保存').closest('button') as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByText('柄を追加').closest('button') as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByText('削除').closest('button') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('lets prepress maintain proof request content after sales sends it', async () => {
+    saveTestSession(testUser('PREPRESS'));
+    window.history.pushState({}, '', '/proofs/PR-2025-00128');
+    render(<App />);
+
+    await waitFor(() => expect(screen.getAllByText('校正依頼書').length).toBeGreaterThan(0));
+    fireEvent.change(screen.getByDisplayValue('https://drive.example.com/proof'), {
+      target: { value: 'https://drive.example.com/proof-updated-by-prepress' }
+    });
+    fireEvent.click(screen.getByText('依頼書を保存'));
+
+    await waitFor(() =>
+      expect(lastProofRequestFormInput?.fields?.find((field) => field.fieldKey === 'customerArtworkSourceUrl')?.valueText)
+        .toBe('https://drive.example.com/proof-updated-by-prepress')
+    );
+    expect((screen.getByText('今回の柄を保存').closest('button') as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByText('柄を追加').closest('button') as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByText('削除').closest('button') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('lets prepress maintain proof content directly on the prepress page', async () => {
+    saveTestSession(testUser('PREPRESS'));
+    window.history.pushState({}, '', '/proofs/PR-2025-00128/prepress');
+    render(<App />);
+
+    await waitFor(() => expect(screen.getAllByText('制版処理').length).toBeGreaterThan(0));
+    expect(screen.queryByText('この制版処理ページは現在閲覧モードです。')).toBeNull();
+    expect((screen.getByText('依頼書を保存').closest('button') as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByText('今回の柄を保存').closest('button') as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByText('柄を追加').closest('button') as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByText('削除').closest('button') as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.change(screen.getByDisplayValue('https://drive.example.com/proof'), {
+      target: { value: 'https://drive.example.com/proof-updated-on-prepress-page' }
+    });
+    fireEvent.click(screen.getByText('依頼書を保存'));
+
+    await waitFor(() =>
+      expect(lastProofRequestFormInput?.fields?.find((field) => field.fieldKey === 'customerArtworkSourceUrl')?.valueText)
+        .toBe('https://drive.example.com/proof-updated-on-prepress-page')
+    );
+  });
+
+  it('shows proof request revision history as summary rows only', async () => {
+    window.history.pushState({}, '', '/proofs/PR-2025-00128');
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByText('修正履歴')).toBeTruthy());
+    expect(screen.getByText('2026-05-23T19:14:03 / 管理者 / 営業が校正依頼書を保存')).toBeTruthy();
+    expect(screen.getByText('2026-05-23T19:13:37 / 管理者 / 営業が校正依頼書を保存')).toBeTruthy();
+    expect(screen.queryByText('保存後の項目スナップショット')).toBeNull();
+    expect(screen.queryByText(/snapshot-secret/)).toBeNull();
   });
 
   it('shows flexible cost quantity row and formula edit controls', async () => {
@@ -2289,23 +2441,69 @@ describe('App', () => {
     await waitFor(() => expect(screen.getAllByText(/確認済み/).length).toBeGreaterThan(0));
     fireEvent.click(screen.getAllByText('工場へ共有')[0]);
     await waitFor(() => expect(screen.getByText('工場共有前の工場選択')).toBeTruthy());
-    fireEvent.mouseDown(screen.getByLabelText('サンプル工場種別'));
-    fireEvent.click(await screen.findByText('自社工場'));
-    fireEvent.mouseDown(screen.getByLabelText('サンプル工場'));
+    expect(screen.getByText('校正サンプル制作は自社工場のみ選択できます。')).toBeTruthy();
+    fireEvent.mouseDown(screen.getByLabelText('自社工場'));
     fireEvent.click(await screen.findByText('東京第一工場 / 自社工場'));
     fireEvent.click(screen.getByText('選択して工場へ共有'));
     await waitFor(() => expect(window.location.pathname).toBe('/proofs/PR-2025-00128/factory'));
     await waitFor(() => expect(screen.getAllByText('工場校正サンプル制作').length).toBeGreaterThan(0));
   });
 
-  it('shows a prepress internal link after sales sends proof to prepress', async () => {
+  it('sends proof to prepress, opens prepress processing, and does not show an internal link copy dialog', async () => {
     window.localStorage.setItem('proof-prepress-ready', '1');
     window.history.pushState({}, '', '/proofs/PR-2025-00128');
     render(<App />);
     await waitFor(() => expect(screen.getByText('制版へ送信')).toBeTruthy());
     fireEvent.click(screen.getByText('制版へ送信'));
-    await waitFor(() => expect(screen.getByText('制版へ送信しました')).toBeTruthy());
-    expect(screen.getByDisplayValue(/\/proofs\/PR-2025-00128\/prepress/)).toBeTruthy();
+    await waitFor(() => expect(window.location.pathname).toBe('/proofs/PR-2025-00128/prepress'));
+    await waitFor(() => expect(screen.getAllByText('制版処理').length).toBeGreaterThan(0));
+    const salesFilesHeading = screen.getByText('営業側ファイル');
+    const prepressFilesHeading = screen.getByText('制版側ファイル');
+    const currentPatternsHeading = screen.getByText('今回の校正柄・色候補');
+    expect(salesFilesHeading).toBeTruthy();
+    expect(prepressFilesHeading).toBeTruthy();
+    expect(currentPatternsHeading).toBeTruthy();
+    expect(Boolean(salesFilesHeading.compareDocumentPosition(prepressFilesHeading) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(Boolean(prepressFilesHeading.compareDocumentPosition(currentPatternsHeading) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(screen.getByText('色候補・サンプル数量')).toBeTruthy();
+    expect(screen.getByDisplayValue('標準色')).toBeTruthy();
+    expect(screen.queryByText('柄参考資料')).toBeNull();
+    expect(screen.queryByText('柄別の参考資料はありません')).toBeNull();
+    expect(screen.queryByText('リンクをコピー')).toBeNull();
+    expect(screen.queryByText(/この内部リンクを制版担当へ送ってください/)).toBeNull();
+    expect(screen.queryByDisplayValue(/\/proofs\/PR-2025-00128\/prepress/)).toBeNull();
+    expect(lastProofRequestFormInput?.fields?.some((field) => field.fieldKey === 'customerArtworkReceivedAt')).toBe(true);
+  });
+
+  it('saves a proof request draft before required handoff fields are complete', async () => {
+    window.localStorage.setItem('proof-prepress-ready', '1');
+    window.localStorage.setItem('proof-request-empty-required', '1');
+    window.history.pushState({}, '', '/proofs/PR-2025-00128');
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByText('依頼書を保存')).toBeTruthy());
+    fireEvent.click(screen.getByText('依頼書を保存'));
+
+    await waitFor(() => expect(lastProofRequestFormInput?.fields?.some((field) => field.fieldKey === 'customerArtworkReceivedAt')).toBe(true));
+    expect(lastProofRequestFormInput?.fields?.some((field) => field.fieldKey === 'customerArtworkSourceUrl')).toBe(true);
+    expect(lastProofRequestFormInput?.fields?.some((field) => field.fieldKey === 'customerArtworkFileList')).toBe(true);
+  });
+
+  it('validates proof request handoff fields before sending to prepress', async () => {
+    window.localStorage.setItem('proof-prepress-ready', '1');
+    window.localStorage.setItem('proof-request-empty-required', '1');
+    window.history.pushState({}, '', '/proofs/PR-2025-00128');
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByText('制版へ送信')).toBeTruthy());
+    fireEvent.click(screen.getByText('制版へ送信'));
+
+    expect(await screen.findByText('入稿メール受領日 を入力してください')).toBeTruthy();
+    expect(screen.getByText('顧客原稿リンク を入力してください')).toBeTruthy();
+    expect(screen.getByText('受領ファイル一覧 を入力してください')).toBeTruthy();
+    expect(lastProofRequestFormInput).toBeUndefined();
+    expect(screen.queryByText('リンクをコピー')).toBeNull();
+    expect(screen.queryByDisplayValue(/\/proofs\/PR-2025-00128\/prepress/)).toBeNull();
   });
 
   it('returns to the requested prepress page after login', async () => {
@@ -2406,9 +2604,9 @@ describe('App', () => {
     render(<App />);
     await waitFor(() => expect(screen.getAllByText('NG').length).toBeGreaterThan(0));
     fireEvent.click(screen.getAllByText('NG')[0]);
-    expect(screen.getByText('通過図案 / 未通過理由 / 変更点')).toBeTruthy();
-    expect(screen.getByPlaceholderText(/パタンAはOK/)).toBeTruthy();
-    expect(screen.queryByLabelText('色')).toBeNull();
+    expect(screen.getByText('NG内容 / 変更点')).toBeTruthy();
+    expect(screen.getByPlaceholderText(/柄Bの青はNG/)).toBeTruthy();
+    expect(screen.getByText('最終採用色')).toBeTruthy();
   });
 
   it('creates a new proof round when sample feedback is NG', async () => {
@@ -2416,37 +2614,53 @@ describe('App', () => {
     render(<App />);
     await waitFor(() => expect(screen.getAllByText('NG').length).toBeGreaterThan(0));
     fireEvent.click(screen.getAllByText('NG')[0]);
-    fireEvent.change(screen.getByPlaceholderText(/パタンAはOK/), { target: { value: '青味が強いため彩度を下げて再校正' } });
+    fireEvent.change(screen.getByPlaceholderText(/柄Bの青はNG/), { target: { value: '青味が強いため彩度を下げて再校正' } });
     fireEvent.change(screen.getByPlaceholderText('再校正コメント'), { target: { value: '青味を調整して再校正' } });
-    fireEvent.click(screen.getByText('結果を登録'));
+    expect((screen.getByText('再校正依頼を作成').closest('button') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByText('結果を保存'));
+    await waitFor(() => expect((screen.getByText('再校正依頼を作成').closest('button') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByText('再校正依頼を作成'));
     await waitFor(() => expect(screen.getAllByText(/PR-2025-00128-R3/).length).toBeGreaterThan(0));
     expect(screen.getByText(/第3回校正/)).toBeTruthy();
     expect(screen.getByText(/コピー元校正依頼: PR-2025-00128/)).toBeTruthy();
   });
 
-  it('opens the new reproof detail with locked previous patterns and current pattern entry', async () => {
+  it('enables reproof creation for already saved NG feedback with legacy reproof status labels', async () => {
+    window.localStorage.setItem('proof-feedback-saved-reproof', '1');
+    window.history.pushState({}, '', '/proofs/PR-2025-00128/receiving');
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('結果を保存')).toBeTruthy());
+    await waitFor(() => expect((screen.getByText('再校正依頼を作成').closest('button') as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it('opens the new reproof detail with current-round editable patterns only', async () => {
     window.history.pushState({}, '', '/proofs/PR-2025-00128/receiving');
     render(<App />);
     await waitFor(() => expect(screen.getAllByText('NG').length).toBeGreaterThan(0));
     fireEvent.click(screen.getAllByText('NG')[0]);
-    fireEvent.change(screen.getByPlaceholderText(/パタンAはOK/), { target: { value: '青味が強いため彩度を下げて再校正' } });
-    fireEvent.click(screen.getByText('結果を登録'));
+    fireEvent.change(screen.getByPlaceholderText(/柄Bの青はNG/), { target: { value: '青味が強いため彩度を下げて再校正' } });
+    fireEvent.click(screen.getByText('結果を保存'));
+    await waitFor(() => expect((screen.getByText('再校正依頼を作成').closest('button') as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByText('再校正依頼を作成'));
     await waitFor(() => expect(screen.getByText('新しい校正依頼を開く')).toBeTruthy());
     fireEvent.click(screen.getByText('新しい校正依頼を開く'));
     await waitFor(() => expect(screen.getAllByText(/第3回校正/).length).toBeGreaterThan(0));
     expect(screen.getAllByText(/PR-2025-00128/).length).toBeGreaterThan(0);
-    expect(screen.getByText('前回パタン（ロック済み）')).toBeTruthy();
-    expect(screen.getByText('今回の校正パタン（顧客原稿 / 依頼内容）')).toBeTruthy();
+    expect(screen.queryByText('前回柄（ロック済み）')).toBeNull();
+    expect(screen.queryByText('前回までの校正柄（ロック済み）')).toBeNull();
+    expect(screen.queryByText('前回柄を参照して追加')).toBeNull();
+    expect(screen.getByText('今回の校正柄・色候補')).toBeTruthy();
+    expect(screen.getByDisplayValue('柄A')).toBeTruthy();
     expect(screen.queryByText('proof_v2.pdf')).toBeNull();
     expect(screen.queryByText(/copied/)).toBeNull();
   });
 
-  it('uploads customer artwork from the current proof pattern', async () => {
+  it('uploads sales artwork from the proof stage file area', async () => {
     window.localStorage.setItem('proof-prepress-ready', '1');
     window.history.pushState({}, '', '/proofs/PR-2025-00128');
     const { container } = render(<App />);
-    await waitFor(() => expect(screen.getByText('今回の校正パタン（顧客原稿 / 依頼内容）')).toBeTruthy());
-    await waitFor(() => expect((screen.getByText('アップロード PNG/PDF').closest('button') as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect(screen.getByText('営業側ファイル')).toBeTruthy());
+    await waitFor(() => expect((screen.getAllByText('アップロード')[0].closest('button') as HTMLButtonElement).disabled).toBe(false));
     const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
     expect(fileInput.disabled).toBe(false);
 
@@ -2462,8 +2676,8 @@ describe('App', () => {
   it('keeps original sample OK flow available', async () => {
     window.history.pushState({}, '', '/proofs/PR-2025-00128/receiving');
     render(<App />);
-    await waitFor(() => expect(screen.getByText('結果を登録')).toBeTruthy());
-    fireEvent.click(screen.getByText('結果を登録'));
+    await waitFor(() => expect(screen.getByText('結果を保存')).toBeTruthy());
+    fireEvent.click(screen.getByText('結果を保存'));
     await waitFor(() => expect(screen.getAllByText('OK').length).toBeGreaterThan(0));
   });
 
@@ -2486,6 +2700,17 @@ describe('App', () => {
     render(<App />);
     await waitFor(() => expect(screen.getAllByText('下版・生産連絡').length).toBeGreaterThan(0));
     expect(screen.queryByRole('button', { name: '出荷済みにする' })).toBeNull();
+  });
+
+  it('enables admin shipment and cancel actions while production is in progress', async () => {
+    saveTestSession(testUser('ADMIN'));
+    window.localStorage.setItem('production-package-mode', 'in-production');
+    window.history.pushState({}, '', '/production/QF-2025-00568/instruction');
+    render(<App />);
+
+    await waitFor(() => expect(screen.getAllByText('下版・生産連絡').length).toBeGreaterThan(0));
+    expect((screen.getByRole('button', { name: '発送済み' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: '工場取消' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('renders sales posting page from the finance route', async () => {
@@ -2609,6 +2834,9 @@ describe('App', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/masters/cost-grid-templates/1'));
     await waitFor(() => expect(screen.getByText('原価計算テンプレート詳細')).toBeTruthy());
     await waitFor(() => expect(screen.getByText('テンプレート外')).toBeTruthy());
+    expect(screen.queryByText('仕様書テンプレート')).toBeNull();
+    expect(screen.queryByText('柄別内訳/数量テンプレート')).toBeNull();
+    expect(screen.queryByText('セット内容/図柄テンプレート')).toBeNull();
     expect(screen.queryByText('対象項目')).toBeNull();
     expect(screen.queryByRole('columnheader', { name: '項目' })).toBeNull();
     expect(screen.queryByText('出力マッピング')).toBeNull();
@@ -2669,7 +2897,7 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: /アップロード仕入発注書/ })).toBeNull();
   });
 
-  it('creates a partial reprint from the estimate list with selected sales owner and sku targets', async () => {
+  it('creates a reprint from the estimate list with selected sales owner and all sku targets', async () => {
     saveTestSession(testUser('ADMIN'));
     window.localStorage.setItem('case-list-mode', 'reprint-source');
     window.history.pushState({}, '', '/estimates');
@@ -2682,13 +2910,11 @@ describe('App', () => {
     fireEvent.click(screen.getByText('再版作成'));
 
     await waitFor(() => expect(screen.getByRole('dialog')).toBeTruthy());
-    fireEvent.click(screen.getByLabelText('部分再版'));
-    await waitFor(() => expect(screen.getByText('パタンA')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('柄A')).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: /再版案件を作成/ }));
 
-    await waitFor(() => expect(lastReprintInput?.reprintType).toBe('PARTIAL'));
+    await waitFor(() => expect(lastReprintInput).toBeTruthy());
     expect(lastReprintInput?.salesUserId).toBe(2);
-    expect(lastReprintInput?.selectedSkuItemIds).toEqual([1]);
     await waitFor(() => expect(window.location.pathname).toBe('/production/QF-2025-00568-R1/instruction'));
   });
 
@@ -2715,7 +2941,7 @@ describe('App', () => {
 
     await waitFor(() => expect(screen.getAllByText('下版・生産連絡').length).toBeGreaterThan(0));
     fireEvent.click(screen.getByRole('tab', { name: /柄別内訳/ }));
-    await waitFor(() => expect(screen.getByDisplayValue('パタンA')).toBeTruthy());
+    await waitFor(() => expect(screen.getByDisplayValue('柄A')).toBeTruthy());
     expect(screen.getAllByText('1').length).toBeGreaterThan(0);
     expect(screen.getByText('4')).toBeTruthy();
     expect(screen.getByText('16')).toBeTruthy();
@@ -2725,22 +2951,35 @@ describe('App', () => {
 	    expect((screen.getByRole('button', { name: /閲覧デザイン資料/ }) as HTMLButtonElement).disabled).toBe(false);
 	  });
 
-  it('locks reprint pattern rows and hides excluded sku rows by default', async () => {
+	  it('deletes a saved style row from the style breakdown table', async () => {
     saveTestSession(testUser('ADMIN'));
-    window.localStorage.setItem('production-package-mode', 'reprint-partial');
+    window.history.pushState({}, '', '/production/QF-2025-00568/instruction');
+    render(<App />);
+
+    await waitFor(() => expect(screen.getAllByText('下版・生産連絡').length).toBeGreaterThan(0));
+    fireEvent.click(screen.getByRole('tab', { name: /柄別内訳/ }));
+    await waitFor(() => expect(screen.getByDisplayValue('柄A')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /柄Aを削除/ }));
+    await waitFor(() => expect(screen.getByText('この柄を削除しますか?')).toBeTruthy());
+    const confirmButtons = screen.getAllByRole('button', { name: /削\s*除/ });
+    fireEvent.click(confirmButtons[confirmButtons.length - 1]);
+
+    await waitFor(() => expect(screen.queryByDisplayValue('柄A')).toBeNull());
+	  });
+
+  it('locks reprint pattern rows and shows every copied sku row', async () => {
+    saveTestSession(testUser('ADMIN'));
+    window.localStorage.setItem('production-package-mode', 'reprint-all');
     window.history.pushState({}, '', '/production/QF-2025-00568/instruction');
     render(<App />);
 
     await waitFor(() => expect(screen.getByDisplayValue('山田 太郎')).toBeTruthy());
     fireEvent.click(screen.getByRole('tab', { name: /柄別内訳/ }));
-    await waitFor(() => expect(screen.getByDisplayValue('パタンA')).toBeTruthy());
-    expect(screen.queryByDisplayValue('対象外パタン')).toBeNull();
+    await waitFor(() => expect(screen.getByDisplayValue('柄A')).toBeTruthy());
+    expect(screen.getByDisplayValue('柄B')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /スタイル追加/ })).toBeNull();
-    expect((screen.getByDisplayValue('パタンA') as HTMLInputElement).disabled).toBe(true);
-
-    fireEvent.click(screen.getByRole('switch'));
-    await waitFor(() => expect(screen.getByDisplayValue('対象外パタン')).toBeTruthy());
-    expect(screen.getByText('対象外')).toBeTruthy();
+    expect((screen.getByDisplayValue('柄A') as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByText('対象外')).toBeNull();
   });
 
 	  it('shows plate release print items and package output price visibility', async () => {
@@ -2751,13 +2990,13 @@ describe('App', () => {
 	    await waitFor(() => expect(screen.getAllByText('下版・生産連絡').length).toBeGreaterThan(0));
 	    expect(screen.getByDisplayValue('A4チラシ ラベル')).toBeTruthy();
 
-	    fireEvent.click(screen.getByRole('tab', { name: /本体以外印刷物/ }));
+	    fireEvent.click(screen.getByRole('tab', { name: /印刷物発注/ }));
 	    await waitFor(() => expect(screen.getByDisplayValue('BOX')).toBeTruthy());
 	    expect(screen.getByDisplayValue('価格タグシール')).toBeTruthy();
 	    expect(screen.getByText('BOX-送信控え.pdf')).toBeTruthy();
-	    expect(screen.getByRole('button', { name: /本体以外印刷物を保存/ })).toBeTruthy();
+	    expect(screen.getByRole('button', { name: /印刷物発注を保存/ })).toBeTruthy();
 
-	    fireEvent.click(screen.getByRole('tab', { name: /資料包出力/ }));
+	    fireEvent.click(screen.getByRole('tab', { name: /生産資料出力/ }));
 	    await waitFor(() => expect(screen.getByText('外部委託先向けでは製造単価・金額を表示しません')).toBeTruthy());
 	    expect(screen.queryByText('製造単価')).toBeNull();
 	    fireEvent.click(screen.getByLabelText('自社工場向け'));
@@ -2785,7 +3024,7 @@ describe('App', () => {
     window.history.pushState({}, '', '/production/QF-2025-00568/instruction');
     render(<App />);
 
-    await waitFor(() => expect(screen.getByDisplayValue(/校正OKパタン/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByDisplayValue(/校正OK柄/)).toBeTruthy());
     expect(screen.getByDisplayValue(/青味を調整/)).toBeTruthy();
   });
 

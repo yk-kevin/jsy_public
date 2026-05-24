@@ -685,6 +685,103 @@ class PlatformMasterController {
         specTemplateId);
   }
 
+  @GetMapping("/label-templates")
+  List<LabelTemplateDto> labelTemplates(
+      @RequestParam(name = "labelPurpose", required = false) String labelPurpose) {
+    String purpose = blankToNull(labelPurpose);
+    if (purpose == null) {
+      return jdbcTemplate.query(
+          labelTemplateSelect()
+              + """
+               order by case when t.status = 'ACTIVE' then 0 else 1 end,
+                        t.label_purpose, t.sort_order, t.label_template_id desc
+              """,
+          this::labelTemplate);
+    }
+    return jdbcTemplate.query(
+        labelTemplateSelect()
+            + """
+             where t.label_purpose in ('COMMON', ?)
+             order by case when t.status = 'ACTIVE' then 0 else 1 end,
+                      case when t.label_purpose = 'COMMON' then 0 else 1 end,
+                      t.sort_order, t.label_template_id desc
+            """,
+        this::labelTemplate,
+        purpose);
+  }
+
+  @GetMapping("/label-templates/{labelTemplateId}")
+  LabelTemplateDto labelTemplateDetail(@PathVariable("labelTemplateId") long labelTemplateId) {
+    return getLabelTemplate(labelTemplateId);
+  }
+
+  @PostMapping("/label-templates")
+  @ResponseStatus(HttpStatus.CREATED)
+  @Transactional
+  LabelTemplateDto createLabelTemplate(@RequestBody LabelTemplateInput input) {
+    String purpose = defaultValue(input.labelPurpose(), "COMMON");
+    KeyHolder keyHolder = new GeneratedKeyHolder();
+    jdbcTemplate.update(
+        connection -> {
+          var statement =
+              connection.prepareStatement(
+                  """
+                  insert into platform_label_templates
+                    (template_code, template_name, label_purpose, status, sort_order, remark)
+                  values (?, ?, ?, ?, ?, ?)
+                  """,
+                  Statement.RETURN_GENERATED_KEYS);
+          statement.setString(1, requiredValue(input.templateCode(), "templateCode"));
+          statement.setString(2, requiredValue(input.templateName(), "templateName"));
+          statement.setString(3, purpose);
+          statement.setString(4, defaultValue(input.status(), "ACTIVE"));
+          statement.setInt(
+              5,
+              input.sortOrder() == null
+                  ? nextTableSort("platform_label_templates", "label_purpose", purpose)
+                  : input.sortOrder());
+          statement.setString(6, blankToNull(input.remark()));
+          return statement;
+        },
+        keyHolder);
+    long labelTemplateId = keyHolder.getKey().longValue();
+    replaceLabelTemplateFields(labelTemplateId, input.fields());
+    return getLabelTemplate(labelTemplateId);
+  }
+
+  @PatchMapping("/label-templates/{labelTemplateId}")
+  @Transactional
+  LabelTemplateDto updateLabelTemplate(
+      @PathVariable("labelTemplateId") long labelTemplateId,
+      @RequestBody LabelTemplateInput input) {
+    LabelTemplateDto current = getLabelTemplate(labelTemplateId);
+    jdbcTemplate.update(
+        """
+        update platform_label_templates
+        set template_code = ?, template_name = ?, label_purpose = ?, status = ?, sort_order = ?, remark = ?
+        where label_template_id = ?
+        """,
+        defaultValue(input.templateCode(), current.templateCode()),
+        defaultValue(input.templateName(), current.templateName()),
+        defaultValue(input.labelPurpose(), current.labelPurpose()),
+        defaultValue(input.status(), current.status()),
+        input.sortOrder() == null ? current.sortOrder() : input.sortOrder(),
+        input.remark() == null ? current.remark() : blankToNull(input.remark()),
+        labelTemplateId);
+    if (input.fields() != null) {
+      replaceLabelTemplateFields(labelTemplateId, input.fields());
+    }
+    return getLabelTemplate(labelTemplateId);
+  }
+
+  @DeleteMapping("/label-templates/{labelTemplateId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void deleteLabelTemplate(@PathVariable("labelTemplateId") long labelTemplateId) {
+    jdbcTemplate.update(
+        "update platform_label_templates set status = 'ARCHIVED' where label_template_id = ?",
+        labelTemplateId);
+  }
+
   @GetMapping("/factories")
   List<FactoryDto> factories() {
     return jdbcTemplate.query(
@@ -1503,6 +1600,21 @@ class PlatformMasterController {
         """;
   }
 
+  private LabelTemplateDto getLabelTemplate(long id) {
+    return jdbcTemplate.queryForObject(
+        labelTemplateSelect() + " where t.label_template_id = ?",
+        this::labelTemplate,
+        id);
+  }
+
+  private String labelTemplateSelect() {
+    return """
+        select t.label_template_id, t.template_code, t.template_name, t.label_purpose,
+               t.status, t.sort_order, t.remark
+        from platform_label_templates t
+        """;
+  }
+
   private CustomerAddressDto getCustomerAddress(long id) {
     return jdbcTemplate.queryForObject(
         """
@@ -1787,6 +1899,40 @@ class PlatformMasterController {
         rs.getString("type_detail_text"),
         rs.getString("status"),
         rs.getInt("sort_order"));
+  }
+
+  private LabelTemplateDto labelTemplate(ResultSet rs, int rowNum) throws SQLException {
+    long labelTemplateId = rs.getLong("label_template_id");
+    return new LabelTemplateDto(
+        labelTemplateId,
+        rs.getString("template_code"),
+        rs.getString("template_name"),
+        rs.getString("label_purpose"),
+        rs.getString("status"),
+        rs.getInt("sort_order"),
+        rs.getString("remark"),
+        labelTemplateFields(labelTemplateId));
+  }
+
+  private List<LabelTemplateFieldDto> labelTemplateFields(long labelTemplateId) {
+    return jdbcTemplate.query(
+        """
+        select label_template_field_id, label_template_id, field_key, field_label,
+               default_value, sort_order, status
+        from platform_label_template_fields
+        where label_template_id = ?
+        order by sort_order, label_template_field_id
+        """,
+        (rs, rowNum) ->
+            new LabelTemplateFieldDto(
+                rs.getLong("label_template_field_id"),
+                rs.getLong("label_template_id"),
+                rs.getString("field_key"),
+                rs.getString("field_label"),
+                rs.getString("default_value"),
+                rs.getInt("sort_order"),
+                rs.getString("status")),
+        labelTemplateId);
   }
 
   private FactoryDto factory(ResultSet rs, int rowNum) throws SQLException {
@@ -2189,6 +2335,38 @@ class PlatformMasterController {
           id,
           sort);
       sort += 10;
+    }
+  }
+
+  private void replaceLabelTemplateFields(long labelTemplateId, List<LabelTemplateFieldInput> fields) {
+    if (fields == null || fields.isEmpty()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ラベルテンプレート行を1件以上設定してください。");
+    }
+    jdbcTemplate.update("delete from platform_label_template_fields where label_template_id = ?", labelTemplateId);
+    int index = 0;
+    int nextSort = 10;
+    for (LabelTemplateFieldInput field : fields) {
+      if (field == null) {
+        continue;
+      }
+      int sortOrder = field.sortOrder() == null ? nextSort : field.sortOrder();
+      jdbcTemplate.update(
+          """
+          insert into platform_label_template_fields
+            (label_template_id, field_key, field_label, default_value, sort_order, status)
+          values (?, ?, ?, ?, ?, ?)
+          """,
+          labelTemplateId,
+          requiredValue(field.fieldKey(), "fieldKey"),
+          requiredValue(field.fieldLabel(), "fieldLabel"),
+          blankToNull(field.defaultValue()),
+          sortOrder,
+          defaultValue(field.status(), "ACTIVE"));
+      index++;
+      nextSort = Math.max(nextSort + 10, sortOrder + 10);
+    }
+    if (index == 0) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ラベルテンプレート行を1件以上設定してください。");
     }
   }
 
@@ -2799,6 +2977,22 @@ class PlatformMasterController {
       String status,
       Integer sortOrder) {}
 
+  record LabelTemplateInput(
+      String templateCode,
+      String templateName,
+      String labelPurpose,
+      String status,
+      Integer sortOrder,
+      String remark,
+      List<LabelTemplateFieldInput> fields) {}
+
+  record LabelTemplateFieldInput(
+      String fieldKey,
+      String fieldLabel,
+      String defaultValue,
+      Integer sortOrder,
+      String status) {}
+
   record FactoryInput(
       String factoryCode,
       String factoryName,
@@ -2927,6 +3121,25 @@ class PlatformMasterController {
       String typeDetailText,
       String status,
       int sortOrder) {}
+
+  record LabelTemplateDto(
+      long labelTemplateId,
+      String templateCode,
+      String templateName,
+      String labelPurpose,
+      String status,
+      int sortOrder,
+      String remark,
+      List<LabelTemplateFieldDto> fields) {}
+
+  record LabelTemplateFieldDto(
+      long labelTemplateFieldId,
+      long labelTemplateId,
+      String fieldKey,
+      String fieldLabel,
+      String defaultValue,
+      int sortOrder,
+      String status) {}
 
   record DropdownOptionDto(
       long dropdownOptionId,

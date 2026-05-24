@@ -37,14 +37,14 @@ public class CaseController {
   public List<CaseRecord> list(
       CurrentUser user,
       @RequestParam(value = "statusGroup", required = false) String statusGroup,
-      @RequestParam(value = "quoteStatus", required = false) String quoteStatus,
+      @RequestParam(value = "caseStatus", required = false) String caseStatus,
       @RequestParam(value = "caseNo", required = false) String caseNo,
       @RequestParam(value = "customer", required = false) String customer,
       @RequestParam(value = "deliveryStart", required = false) LocalDate deliveryStart,
       @RequestParam(value = "deliveryEnd", required = false) LocalDate deliveryEnd,
       @RequestParam(value = "salesUserId", required = false) Long salesUserId) {
     return caseService.list(
-        user, new CaseListFilter(statusGroup, quoteStatus, caseNo, customer, deliveryStart, deliveryEnd, salesUserId));
+        user, new CaseListFilter(statusGroup, caseStatus, caseNo, customer, deliveryStart, deliveryEnd, salesUserId));
   }
 
   @GetMapping("/{caseId}")

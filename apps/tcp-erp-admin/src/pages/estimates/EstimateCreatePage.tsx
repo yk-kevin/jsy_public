@@ -1,6 +1,6 @@
 import { PlusOutlined } from '@ant-design/icons';
 import type { PlatformCustomer, PlatformCustomerContact, PlatformProduct, PlatformSpecTemplate } from '@tcp/api-client';
-import { Button, Card, DatePicker, Form, Input, Modal, Select, message } from 'antd';
+import { Button, Card, DatePicker, Form, Input, InputNumber, Modal, Select, message } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PageHeader } from '../../components/PageHeader';
@@ -128,7 +128,7 @@ export function EstimateCreatePage() {
 
   return (
     <div className="page">
-      <PageHeader title="新規見積案件" breadcrumb={['QuoteFlow', '見積案件管理', '新規見積案件']} />
+      <PageHeader title="新規案件" breadcrumb={['QuoteFlow', '案件管理', '新規案件']} />
       <Form
         form={form}
         layout="vertical"
@@ -154,6 +154,7 @@ export function EstimateCreatePage() {
               productCategory: values.category,
               expectedQuantity,
               expectedQuantityCandidates: quantityCandidates,
+              styleCount: values.styleCount,
               expectedDeliveryDate: values.answerDue?.format?.('YYYY-MM-DD'),
               expectedDeliveryStartDate: deliveryRange?.[0]?.format?.('YYYY-MM-DD'),
               expectedDeliveryEndDate: deliveryRange?.[1]?.format?.('YYYY-MM-DD')
@@ -258,6 +259,9 @@ export function EstimateCreatePage() {
                 ]}
               >
                 <Select mode="tags" placeholder="数量を入力（3件推奨）" />
+              </Form.Item>
+              <Form.Item label="柄数" name="styleCount" rules={[{ required: true, message: '柄数を入力してください' }]}>
+                <InputNumber min={1} precision={0} style={{ width: '100%' }} />
               </Form.Item>
               <Form.Item label="希望納期" name="deliveryRange"><RangePicker style={{ width: '100%' }} /></Form.Item>
               <Form.Item label="初回回答期限" name="answerDue"><DatePicker style={{ width: '100%' }} /></Form.Item>

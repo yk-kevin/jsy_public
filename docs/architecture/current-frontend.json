@@ -64,17 +64,17 @@
     },
     {
       "key": "estimates",
-      "label": "見積案件管理",
+      "label": "案件管理",
       "icon": "FileSearchOutlined",
       "children": [
         {
           "key": "/estimates",
-          "label": "見積案件一覧",
+          "label": "案件一覧",
           "path": "/estimates"
         },
         {
           "key": "/estimates/new",
-          "label": "新規見積案件",
+          "label": "新規案件",
           "path": "/estimates/new"
         }
       ]
@@ -144,6 +144,11 @@
           "key": "/masters/spec-templates",
           "label": "仕様テンプレート",
           "path": "/masters/spec-templates"
+        },
+        {
+          "key": "/masters/label-templates",
+          "label": "ラベルテンプレート",
+          "path": "/masters/label-templates"
         }
       ]
     },
@@ -162,7 +167,7 @@
   ],
   "documentedPhaseOneMenus": [
     "ダッシュボード",
-    "見積案件管理",
+    "案件管理",
     "校正管理",
     "生産・仕入管理",
     "売上・入金管理",
@@ -203,7 +208,7 @@
       "file": "src/pages/estimates/EstimateListPage.tsx",
       "domain": "core",
       "menuPlacement": "runtimeMenu",
-      "title": "見積案件一覧",
+      "title": "案件一覧",
       "primaryApiCalls": [
         "listCases",
         "getDashboard"
@@ -215,7 +220,7 @@
       "file": "src/pages/estimates/EstimateCreatePage.tsx",
       "domain": "core",
       "menuPlacement": "runtimeMenu",
-      "title": "新規見積案件",
+      "title": "新規案件",
       "primaryApiCalls": [
         "listCustomers",
         "listCustomerContacts",
@@ -334,18 +339,6 @@
       ]
     },
     {
-      "path": "/production/:id/delivery-preparation",
-      "page": "DeliveryPreparationPage",
-      "file": "src/pages/finalEstimates/DeliveryPreparationPage.tsx",
-      "domain": "delivery_finance",
-      "menuPlacement": "routeOnly",
-      "title": "納品準備",
-      "primaryApiCalls": [
-        "getCaseByNo",
-        "getDeliveryPreparation"
-      ]
-    },
-    {
       "path": "/production/instructions",
       "page": "WorkflowCaseListPage",
       "file": "src/pages/WorkflowCaseListPage.tsx",
@@ -430,6 +423,20 @@
       ]
     },
     {
+      "path": "/masters/label-templates",
+      "page": "LabelTemplateMasterPage",
+      "file": "src/pages/masters/LabelTemplateMasterPage.tsx",
+      "domain": "platform",
+      "menuPlacement": "runtimeMenu",
+      "title": "ラベルテンプレート",
+      "primaryApiCalls": [
+        "listLabelTemplates",
+        "createLabelTemplate",
+        "updateLabelTemplate",
+        "deleteLabelTemplate"
+      ]
+    },
+    {
       "path": "/masters/product-types",
       "page": "ProductTypeMasterPage",
       "file": "src/pages/masters/ProductTypeMasterPage.tsx",
@@ -489,7 +496,7 @@
         "/masters/cost-grid-templates",
         "/masters/spec-templates"
       ],
-      "description": "営業向け。見積案件管理、校正管理、原価計算テンプレートを中心に利用。"
+      "description": "営業向け。案件管理、校正管理、原価計算テンプレートを中心に利用。"
     },
     "SALES_MANAGER": {
       "menuPaths": [

@@ -2,6 +2,7 @@ package com.drcoffee.tcperp.core.casework.api;
 
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -18,7 +19,7 @@ public record CreateCaseRequest(
     @Min(1) Integer expectedQuantity,
     @Min(1) Integer actualQuantity,
     List<@Min(1) Integer> expectedQuantityCandidates,
-    @Min(1) Integer styleCount,
+    @NotNull @Min(1) Integer styleCount,
     LocalDate expectedDeliveryDate,
     LocalDate expectedDeliveryStartDate,
     LocalDate expectedDeliveryEndDate,

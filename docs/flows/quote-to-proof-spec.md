@@ -12,13 +12,13 @@
   -> 概算报价书
   -> 营业登记客户反馈：样品确认
   -> 打样请求草稿
-  -> 营业填写校正依頼書和客户パタン需求
+  -> 营业填写校正依頼書和客户柄/颜色/数量需求
   -> 送制版
-  -> 制版补充按パタン设计资料
+  -> 制版登记阶段级设计资料
   -> 共享工厂
   -> 工厂生产和发货
   -> 营业收货、分发、客户寄送
-  -> 营业按パタン判定 OK / NG / 部分OK
+  -> 营业按柄判定 OK / NG，并选择最终採用色
 ```
 
 ## 权威数据对象
@@ -33,25 +33,27 @@
 | 客户反馈 | `quote_customer_feedback` | 营业登记客户线下反馈。 |
 | 打样请求 | `production_proof_requests` | 每一轮打样一条记录。 |
 | 打样流转 | `production_proof_handoffs` | 送制版、共享工厂的流转记录。 |
-| 校正パタン | `production_proof_sample_items` | 校正阶段粒度固定为下版前的パタン；下版后才转为最终柄別。 |
+| 校正柄 | `production_proof_sample_items` | 校正阶段粒度固定为下版前的柄；每个柄可登记多个颜色候选和样品数量。 |
+| 校正颜色候选 | `production_proof_sample_item_colors` | 保存每个校正柄的颜色名、样品数量和最终採用色。 |
 | 生产结果 | `production_proof_sample_production_results` | 工厂按样式登记生产数和废弃数。 |
 | 工厂发货 | `production_proof_sample_shipments` | 工厂发给营业或客户。 |
 | 营业库存流水 | `production_proof_sample_stock_movements` | 营业收货、内部分发、客户寄送。 |
-| パタン反馈 | `production_proof_sample_feedback_items` | 营业按パタン判定 OK / NG / 部分OK。 |
+| 柄反馈 | `production_proof_sample_feedback_items` | 营业按柄判定 OK / NG；OK 必须选择最终採用色。 |
+| 站内信 | `platform_notifications` | 制版依赖和工厂制作依赖通过站内信投递到对应角色。 |
 | 正式支給資材备注 | `production_package_quote_supplied_materials` | 只保存下版资料包层面的 `備考`，品目、材料、数量、加工方从 quote grid 派生。 |
 
 ## 状态规格
 
 | 操作 | 前置状态 | 后置状态 | 必须生成/更新 |
 | --- | --- | --- | --- |
-| 客户反馈选择样品确认 | `ESTIMATE_PENDING_CUSTOMER_CONFIRMATION` | `PROOF_REQUEST_CREATED` | 打样请求、初始 handoff、校正パタン明细 |
-| 营业送制版 | `PROOF_REQUEST_CREATED` | `PLATEMAKING_IN_PROGRESS` | handoff.prepress_status = `制版依頼済み` |
+| 客户反馈选择样品确认 | `ESTIMATE_PENDING_CUSTOMER_CONFIRMATION` | `PROOF_REQUEST_CREATED` | 打样请求、初始 handoff、校正柄明细 |
+| 营业送制版 | `PROOF_REQUEST_CREATED` | `PLATEMAKING_IN_PROGRESS` | handoff.prepress_status = `制版依頼済み`; 生成制版角色组站内信并跳转制版处理页 |
 | 营业退回请求书重做 | `PLATEMAKING_IN_PROGRESS` | `PROOF_REQUEST_CREATED` | handoff.prepress_status = `営業差戻し`; 制版角色不可见 |
 | 制版共享工厂 | `PLATEMAKING_IN_PROGRESS` | `PROOF_SAMPLE_IN_PROGRESS` | handoff.factory_share_status = `工場共有済み` |
 | 工厂发货给营业 | `PROOF_SAMPLE_IN_PROGRESS` | 仍为 `PROOF_SAMPLE_IN_PROGRESS` | 工厂发货记录 |
 | 营业登记收货/分发 | `PROOF_SAMPLE_IN_PROGRESS` | 仍为 `PROOF_SAMPLE_IN_PROGRESS` | 库存流水 |
 | 营业判定全部 OK | `PROOF_SAMPLE_RECEIVING` | `WAITING_PLATE_RELEASE` | 打样请求状态为 `PROOF_APPROVED` |
-| 营业判定存在 NG / 部分OK | `PROOF_SAMPLE_RECEIVING` | `REPROOF_REQUIRED` | 当前轮只读，下一轮只复制非 OK パタン |
+| 营业判定存在 NG | `PROOF_SAMPLE_RECEIVING` | `REPROOF_REQUIRED` | 当前轮只读，下一轮只复制非 OK 柄 |
 
 页面显示可以本地化，但数据库状态必须使用枚举码。禁止再次写入 `営業作成中`、`制版处理中` 等自由文本状态。
 
@@ -71,8 +73,9 @@ bash scripts/check-quote-proof-flow.sh QF-TEST-20260501-75245
 - 最新打样轮次状态必须与案件状态一致；`PROOF_APPROVED` 对应案件 `WAITING_PLATE_RELEASE`。
 - `PROOF_SAMPLE_IN_PROGRESS` 的打样请求必须已经共享工厂。
 - 工厂发给营业的样品如果还没有营业库存流水，只能作为 warning，不能静默通过验收。
-- 有 `NG` 或 `PARTIAL_OK` 反馈的轮次必须在下一轮只复制非 OK パタン。
-- `SAMPLE_NOT_REQUIRED` 的パタン不要求工厂登记生产和発送，但仍可登记客户反馈并进入下一轮。
+- 有 `NG` 反馈的轮次必须在下一轮只复制非 OK 柄。
+- 第一轮校正柄明细按新規案件的 `core_cases.style_count` 自动生成，默认命名 `柄1...柄N`；该字段在新規案件创建时必填。若首轮校正依頼单头已存在但明细为空，读取详情时也按该值补齐。
+- `SAMPLE_NOT_REQUIRED` 的柄不要求工厂登记生产和発送，但仍可登记客户反馈并进入下一轮。
 - `platform_dropdown_options` 不允许出现疑似乱码字符。
 
 ## V8 支給資材来源边界

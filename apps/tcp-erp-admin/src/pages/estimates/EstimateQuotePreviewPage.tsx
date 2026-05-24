@@ -415,7 +415,7 @@ export function EstimateQuotePreviewPage() {
   if (loadingAction === 'load') {
     return (
       <div className="page quote-preview-page">
-        <PageHeader title="概算見積書生成" breadcrumb={['見積案件管理', '概算見積書生成']} />
+        <PageHeader title="概算見積書生成" breadcrumb={['案件管理', '概算見積書生成']} />
         <Card className="qf-card">
           <Spin />
         </Card>
@@ -427,7 +427,7 @@ export function EstimateQuotePreviewPage() {
     <div className="page quote-preview-page">
       <PageHeader
         title="概算見積書生成"
-        breadcrumb={['見積案件管理', '概算見積書生成']}
+        breadcrumb={['案件管理', '概算見積書生成']}
         actions={
           <Space>
             <Button icon={<ArrowLeftOutlined />} disabled={!draft || Boolean(loadingAction)} onClick={() => navigate(calculationRoute(id, draft?.quoteVersionId))}>
@@ -608,7 +608,7 @@ export function EstimateQuoteDocumentPage() {
   if (loadingAction === 'load') {
     return (
       <div className="page quote-document-page">
-        <PageHeader title="顧客向け概算見積書" breadcrumb={['見積案件管理', '概算見積書']} />
+        <PageHeader title="顧客向け概算見積書" breadcrumb={['案件管理', '概算見積書']} />
         <Card className="qf-card">
           <Spin />
         </Card>
@@ -620,7 +620,7 @@ export function EstimateQuoteDocumentPage() {
     <div className="page quote-document-page">
       <PageHeader
         title="顧客向け概算見積書"
-        breadcrumb={['見積案件管理', '概算見積書']}
+        breadcrumb={['案件管理', '概算見積書']}
         actions={
           <Space>
             <Button icon={<EditOutlined />} disabled={!draft} onClick={() => draft && navigate(quoteEditorRoute(id, draft.quoteVersionId))}>

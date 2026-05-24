@@ -71,6 +71,7 @@ export function EstimateCreatePage() {
               productName: values.productName,
               productCategory: values.productCategory,
               expectedQuantity,
+              styleCount: values.styleCount,
               expectedDeliveryStartDate: deliveryRange?.[0]?.format('YYYY-MM-DD'),
               expectedDeliveryEndDate: deliveryRange?.[1]?.format('YYYY-MM-DD'),
               expectedDeliveryDate: values.answerDue?.format?.('YYYY-MM-DD')
@@ -145,6 +146,9 @@ export function EstimateCreatePage() {
           </Form.Item>
           <Form.Item label="数量候補" name="qtyCandidates">
             <Select mode="tags" placeholder="数量を入力（3件推奨）" />
+          </Form.Item>
+          <Form.Item label="柄数" name="styleCount" rules={[{ required: true, message: '柄数を入力してください' }]}>
+            <InputNumber min={1} precision={0} style={{ width: '100%' }} />
           </Form.Item>
           <Form.Item label="希望納期" name="deliveryRange">
             <RangePicker style={{ width: '100%' }} />

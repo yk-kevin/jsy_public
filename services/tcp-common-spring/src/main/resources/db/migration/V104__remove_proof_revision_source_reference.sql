@@ -1,0 +1,4 @@
+DROP INDEX idx_proof_sample_items_revision_source ON production_proof_sample_items;
+
+ALTER TABLE production_proof_sample_items
+  DROP COLUMN revision_source_sample_item_id;

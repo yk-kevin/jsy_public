@@ -1,18 +1,16 @@
-import { RollbackOutlined, UploadOutlined } from '@ant-design/icons';
-import type { BusinessFile, PlatformFactory, ProofDetail, ProofRequestForm, ProofRequestFormField, ProofSampleItem } from '@tcp/api-client';
-import { Alert, Button, Card, Descriptions, Empty, Form, Input, Modal, Select, Space, Upload, message } from 'antd';
+import { DeleteOutlined, PlusOutlined, RollbackOutlined, SaveOutlined, UploadOutlined } from '@ant-design/icons';
+import type { BusinessFile, PlatformFactory, ProofDetail, ProofRequestForm, ProofRequestFormField, ProofSampleColorCandidate, ProofSampleItem } from '@tcp/api-client';
+import { Alert, Button, Card, Empty, Form, Input, InputNumber, Modal, Select, Space, Tooltip, Upload, message } from 'antd';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { FilePreviewGallery } from '../../components/FilePreviewGallery';
 import { PageHeader } from '../../components/PageHeader';
-import { StatusTag } from '../../components/StatusTag';
 import { currentUser, hasRole } from '../../auth/permissions';
-import { useDropdownOptions } from '../../hooks/useDropdownOptions';
 import { platformClient } from '../../services/platformClient';
 import { AdminProofViewSwitcher } from './AdminProofViewSwitcher';
+import { ProofRequestTemplateView } from './ProofDetailPage';
 
 const SAMPLE_NOT_REQUIRED = 'SAMPLE_NOT_REQUIRED';
-const CARRIED_OVER_LOCKED = 'CARRIED_OVER_LOCKED';
 
 function isClosedProofStatus(status?: string) {
   return ['REPROOF_REQUIRED', 'PROOF_APPROVED', 'COMPLETED', '済み完結'].includes(status ?? '');
@@ -22,30 +20,21 @@ function isPrepressEditableStatus(status?: string) {
   return status === 'PLATEMAKING_IN_PROGRESS' || status === '制版処理中';
 }
 
-function isCarriedOverLocked(item?: ProofSampleItem) {
-  return item?.status === CARRIED_OVER_LOCKED;
+function formValues(requestForm?: ProofRequestForm) {
+  const values: Record<string, string | number | undefined> = {};
+  for (const field of requestForm?.fields ?? []) {
+    values[field.fieldKey] = field.valueText;
+    values[`${field.fieldKey}__fileId`] = field.fileId;
+  }
+  return values;
 }
 
-function customerSampleFiles(item?: ProofSampleItem) {
-  return (item?.files ?? []).filter((file) => ['customer_sample', 'customer_original', 'sample_jpg'].includes(file.fileType));
+function prepressDesignMaterialFiles(files: BusinessFile[]) {
+  return files.filter((file) => file.fileType === 'prepress_design_material');
 }
 
-function prepressDesignFiles(item?: ProofSampleItem) {
-  return (item?.files ?? [])
-    .filter((file) => file.fileType === 'prepress_design')
-    .sort((left, right) => (right.uploadedAt ?? '').localeCompare(left.uploadedAt ?? '') || right.id - left.id);
-}
-
-function latestPrepressDesignFileId(item?: ProofSampleItem) {
-  return prepressDesignFiles(item)[0]?.id;
-}
-
-function proofFieldValue(field: ProofRequestFormField) {
-  return field.fileName || field.valueText || '—';
-}
-
-function proofFieldFiles(field: ProofRequestFormField, files: BusinessFile[]) {
-  return files.filter((file) => file.fileType === `proof_field_${field.fieldKey}`);
+function salesOriginalFiles(files: BusinessFile[]) {
+  return files.filter((file) => file.fileType === 'sales_original_material');
 }
 
 function proofRequestFieldLabel(field: ProofRequestFormField) {
@@ -53,6 +42,81 @@ function proofRequestFieldLabel(field: ProofRequestFormField) {
     return '顧客原稿添付';
   }
   return field.fieldLabel;
+}
+
+const sampleRequirementOptions = [
+  { value: 'PLANNED', label: 'サンプル提出あり' },
+  { value: SAMPLE_NOT_REQUIRED, label: 'サンプル提出不要' }
+];
+
+function sampleRequirementStatus(status?: string) {
+  return sampleRequirementOptions.some((option) => option.value === status) ? status : 'PLANNED';
+}
+
+function samplePatternName(index: number) {
+  let cursor = index + 1;
+  let label = '';
+  while (cursor > 0) {
+    cursor -= 1;
+    label = String.fromCharCode(65 + (cursor % 26)) + label;
+    cursor = Math.floor(cursor / 26);
+  }
+  return `柄${label}`;
+}
+
+function sampleItemsToFormRows(items?: ProofSampleItem[]) {
+  return (items ?? []).map((item) => ({
+    sampleItemId: item.sampleItemId,
+    sourceSampleItemId: item.sourceSampleItemId,
+    itemName: item.itemName,
+    customerRequirement: item.customerRequirement,
+    customerFileId: item.customerFileId,
+    plannedQuantity: item.plannedQuantity,
+    colorCandidates: colorCandidatesToFormRows(item.colorCandidates, item.plannedQuantity),
+    status: sampleRequirementStatus(item.status),
+    sortOrder: item.sortOrder
+  }));
+}
+
+function sampleItemPayloads(items: Partial<ProofSampleItem>[]) {
+  return items.map((item, index) => ({
+    sampleItemId: item.sampleItemId,
+    itemName: item.itemName || samplePatternName(index),
+    customerRequirement: item.customerRequirement,
+    customerFileId: item.customerFileId,
+    plannedQuantity: sampleColorTotal(item.colorCandidates) || item.plannedQuantity,
+    status: sampleRequirementStatus(item.status),
+    sortOrder: item.sortOrder ?? (index + 1) * 10,
+    colorCandidates: (item.colorCandidates ?? []).map((color, colorIndex) => ({
+      colorCandidateId: color.colorCandidateId,
+      colorName: color.colorName,
+      plannedQuantity: color.plannedQuantity ?? 0,
+      finalSelected: color.finalSelected ?? false,
+      sortOrder: color.sortOrder ?? (colorIndex + 1) * 10
+    }))
+  }));
+}
+
+function colorCandidatesToFormRows(items?: ProofSampleColorCandidate[], fallbackQuantity?: number) {
+  if (items?.length) {
+    return items.map((item, index) => ({
+      colorCandidateId: item.colorCandidateId,
+      colorName: item.colorName,
+      plannedQuantity: item.plannedQuantity ?? 0,
+      finalSelected: item.finalSelected ?? false,
+      sortOrder: item.sortOrder ?? (index + 1) * 10
+    }));
+  }
+  return [{ colorName: '', plannedQuantity: fallbackQuantity ?? 0, finalSelected: false, sortOrder: 10 }];
+}
+
+function sampleColorTotal(items?: Partial<ProofSampleColorCandidate>[]) {
+  return (items ?? []).reduce((sum, color) => sum + Number(color.plannedQuantity ?? 0), 0);
+}
+
+function sampleItemQuantityTotal(item?: Partial<ProofSampleItem>) {
+  const colorTotal = sampleColorTotal(item?.colorCandidates);
+  return colorTotal || Number(item?.plannedQuantity ?? 0) || 0;
 }
 
 export function ProofPrepressPage() {
@@ -63,9 +127,12 @@ export function ProofPrepressPage() {
   const [requestForm, setRequestForm] = useState<ProofRequestForm>();
   const [factories, setFactories] = useState<PlatformFactory[]>([]);
   const [factoryShareOpen, setFactoryShareOpen] = useState(false);
+  const [savingForm, setSavingForm] = useState(false);
+  const [bulkSampleQuantity, setBulkSampleQuantity] = useState<number | null>(null);
   const [shareForm] = Form.useForm();
-  const { options: factoryTypeOptions } = useDropdownOptions('factory.type');
-  const factoriesSame = Form.useWatch('factoriesSame', shareForm);
+  const [requestEditForm] = Form.useForm();
+  const [sampleForm] = Form.useForm();
+  const watchedSampleItems = Form.useWatch('items', sampleForm) as Partial<ProofSampleItem>[] | undefined;
 
   async function loadProof() {
     if (!id) {
@@ -79,6 +146,10 @@ export function ProofPrepressPage() {
     ]);
     setProof(loaded);
     setRequestForm(loadedForm);
+    requestEditForm.setFieldsValue(formValues(loadedForm));
+    sampleForm.setFieldsValue({
+      items: sampleItemsToFormRows(loaded.sampleItems)
+    });
     setProofFiles(Array.isArray(loadedProofFiles) ? loadedProofFiles : []);
     setFactories(Array.isArray(factoryRows) ? factoryRows : []);
   }
@@ -93,7 +164,7 @@ export function ProofPrepressPage() {
   const isAdmin = hasRole(user, ['ADMIN']);
   const latestRound = Math.max(...(proof?.rounds ?? []).map((round) => round.roundNo), main?.roundNo ?? 1);
   const readonly = !main || main.roundNo < latestRound || isClosedProofStatus(main.status);
-  const canEditPrepress = hasRole(user, ['ADMIN', 'PREPRESS']) && !readonly && isPrepressEditableStatus(main?.status);
+  const canMaintainProofContent = hasRole(user, ['ADMIN', 'SALES', 'SALES_MANAGER', 'PREPRESS']) && !readonly && isPrepressEditableStatus(main?.status);
   const canReturnToSales = hasRole(user, ['ADMIN', 'SALES', 'SALES_MANAGER']) && !readonly && main?.status === 'PLATEMAKING_IN_PROGRESS';
   const canConfirmPrepressMaterials =
     hasRole(user, ['ADMIN', 'PREPRESS', 'SALES_MANAGER']) &&
@@ -106,44 +177,140 @@ export function ProofPrepressPage() {
     isPrepressEditableStatus(main?.status) &&
     handoff?.prepressMaterialChecked === true &&
     handoff?.factoryShareStatus !== '工場共有済み';
-  const lockedPatterns = (proof?.sampleItems ?? []).filter((item) => item.status === CARRIED_OVER_LOCKED);
-  const currentPatterns = (proof?.sampleItems ?? []).filter((item) => item.status !== CARRIED_OVER_LOCKED);
+  const currentPatterns = proof?.sampleItems ?? [];
+  const hasCurrentRoundPattern = currentPatterns.length > 0;
+  const totalPlannedSampleQuantity = (watchedSampleItems ?? []).reduce((sum, item) => sum + sampleItemQuantityTotal(item), 0);
+  const inHouseFactories = factories.filter((factory) => factory.status === 'ACTIVE' && factory.factoryType.includes('自社'));
 
-  async function uploadPrepressFile(file: File, item: ProofSampleItem, remark?: string) {
-    if (!main || !canEditPrepress || isCarriedOverLocked(item)) {
-      message.warning('制版資料をアップロードできる状態ではありません');
+  async function uploadFormFile(file: File, field: ProofRequestFormField) {
+    if (!main || !canMaintainProofContent) {
       return false;
     }
-    await platformClient.uploadBusinessFile(file, {
-      bizType: 'proof-sample-item',
-      bizId: String(item.sampleItemId),
+    const uploaded = await platformClient.uploadBusinessFile(file, {
+      bizType: 'proof',
+      bizId: String(main.proofRequestId),
       caseId: main.caseId,
-      fileType: 'prepress_design',
-      remark: remark?.trim() || `制版デザイン資料:${item.itemName}`
+      fileType: `proof_field_${field.fieldKey}`,
+      remark: `校正依頼書項目:${proofRequestFieldLabel(field)}`
     });
-    await loadProof();
+    setProofFiles((current) => [uploaded, ...current]);
+    requestEditForm.setFieldsValue({ [field.fieldKey]: uploaded.fileName, [`${field.fieldKey}__fileId`]: uploaded.id });
     message.success(`${file.name} を保存しました`);
     return false;
   }
 
-  function promptPrepressUpload(file: File, item: ProofSampleItem) {
-    let remark = '';
-    Modal.confirm({
-      title: '制版資料アップロード備考',
-      content: (
-        <Input.TextArea
-          rows={3}
-          placeholder="例: 第二版 色味調整済みPDF / 工場制作資料"
-          onChange={(event) => {
-            remark = event.target.value;
-          }}
-        />
-      ),
-      okText: 'アップロード',
-      cancelText: 'キャンセル',
-      onOk: () => uploadPrepressFile(file, item, remark)
+  async function uploadPrepressStageFile(file: File) {
+    if (!main || !canMaintainProofContent) {
+      message.warning('制版資料をアップロードできる状態ではありません');
+      return false;
+    }
+    const uploaded = await platformClient.uploadBusinessFile(file, {
+      bizType: 'proof',
+      bizId: String(main.proofRequestId),
+      caseId: main.caseId,
+      fileType: 'prepress_design_material',
+      remark: '制版デザイン材料'
     });
+    setProofFiles((current) => [uploaded, ...current]);
+    message.success(`${file.name} を保存しました`);
     return false;
+  }
+
+  async function deleteProofFile(file: BusinessFile) {
+    if (!canMaintainProofContent) {
+      return;
+    }
+    try {
+      await platformClient.deleteBusinessFile(file.id);
+      setProofFiles((current) => current.filter((item) => item.id !== file.id));
+      if (file.fileType.startsWith('proof_field_')) {
+        const fieldKey = file.fileType.replace(/^proof_field_/, '');
+        requestEditForm.setFieldsValue({ [fieldKey]: undefined, [`${fieldKey}__fileId`]: undefined });
+      }
+      message.success('資料を削除しました');
+    } catch (caught) {
+      message.error(caught instanceof Error ? caught.message : '資料の削除に失敗しました');
+    }
+  }
+
+  function proofRequestFormPayload(values: Record<string, unknown>) {
+    return {
+      templateId: requestForm?.templateId,
+      fields: (requestForm?.fields ?? []).map((field) => ({
+        fieldKey: field.fieldKey,
+        valueText: values[field.fieldKey] === undefined || values[field.fieldKey] === null ? undefined : String(values[field.fieldKey]),
+        fileId: values[`${field.fieldKey}__fileId`] as number | undefined
+      }))
+    };
+  }
+
+  async function persistRequestForm(values: Record<string, unknown>, showSuccess = false) {
+    if (!id || !requestForm) {
+      return undefined;
+    }
+    const saved = await platformClient.saveProofRequestForm(id, proofRequestFormPayload(values));
+    const reloaded = await platformClient.getProof(id);
+    setProof(reloaded);
+    setRequestForm(saved);
+    requestEditForm.setFieldsValue(formValues(saved));
+    if (showSuccess) {
+      message.success('校正依頼書を保存しました');
+    }
+    return saved;
+  }
+
+  async function saveRequestForm() {
+    setSavingForm(true);
+    try {
+      const values = requestEditForm.getFieldsValue(true);
+      await persistRequestForm(values, true);
+    } catch (caught) {
+      message.error(caught instanceof Error ? caught.message : '校正依頼書の保存に失敗しました');
+    } finally {
+      setSavingForm(false);
+    }
+  }
+
+  async function saveSampleItems() {
+    if (!id || !canMaintainProofContent) return;
+    const values = await sampleForm.validateFields();
+    const updated = await platformClient.saveProofSampleItems(id, {
+      items: sampleItemPayloads(values.items ?? [])
+    });
+    setProof(updated);
+    sampleForm.setFieldsValue({ items: sampleItemsToFormRows(updated.sampleItems) });
+    message.success('校正柄予定を保存しました');
+  }
+
+  function applyBulkSampleQuantity() {
+    if (bulkSampleQuantity === null) {
+      message.warning('一括数量を入力してください');
+      return;
+    }
+    const quantity = Number(bulkSampleQuantity);
+    if (!Number.isFinite(quantity)) {
+      message.warning('一括数量を正しく入力してください');
+      return;
+    }
+    const items = (sampleForm.getFieldValue('items') ?? []) as Partial<ProofSampleItem>[];
+    let colorCount = 0;
+    const nextItems = items.map((item) => {
+      const nextColors = (item.colorCandidates ?? []).map((color) => {
+        colorCount += 1;
+        return { ...color, plannedQuantity: quantity };
+      });
+      return {
+        ...item,
+        plannedQuantity: nextColors.length ? sampleColorTotal(nextColors) : quantity,
+        colorCandidates: nextColors
+      };
+    });
+    if (!items.length || colorCount === 0) {
+      message.warning('反映する色候補がありません');
+      return;
+    }
+    sampleForm.setFieldsValue({ items: nextItems });
+    message.success('一括数量を反映しました');
   }
 
   async function confirmPrepressMaterials() {
@@ -160,11 +327,7 @@ export function ProofPrepressPage() {
   function openFactoryShareModal() {
     if (!main || !canShareFactory) return;
     shareForm.setFieldsValue({
-      sampleFactoryType: handoff?.sampleFactoryType,
       sampleFactoryId: handoff?.sampleFactoryId,
-      factoriesSame: handoff?.factoriesSame === false ? 'false' : 'true',
-      productionFactoryType: handoff?.productionFactoryType,
-      productionFactoryId: handoff?.productionFactoryId,
       factorySelectionNote: handoff?.factorySelectionNote
     });
     setFactoryShareOpen(true);
@@ -175,8 +338,10 @@ export function ProofPrepressPage() {
     try {
       const values = await shareForm.validateFields();
       const updated = await platformClient.shareProofToFactory(main.proofRequestId, {
-        ...values,
-        factoriesSame: values.factoriesSame !== 'false'
+        sampleFactoryId: values.sampleFactoryId,
+        productionFactoryId: values.sampleFactoryId,
+        factoriesSame: true,
+        factorySelectionNote: values.factorySelectionNote
       });
       setProof(updated);
       setFactoryShareOpen(false);
@@ -225,57 +390,216 @@ export function ProofPrepressPage() {
         }
       />
 
-      <Card className="qf-card">
-        <Descriptions column={4} size="small">
-          <Descriptions.Item label="校正依頼番号">{main?.proofNo ?? id ?? '-'}</Descriptions.Item>
-          <Descriptions.Item label="案件番号">{main?.caseNo ?? '-'}</Descriptions.Item>
-          <Descriptions.Item label="顧客">{main?.customerName ?? '-'}</Descriptions.Item>
-          <Descriptions.Item label="商品">{main?.productName ?? '-'}</Descriptions.Item>
-          <Descriptions.Item label="校正回数">第{main?.roundNo ?? '-'}回校正</Descriptions.Item>
-          <Descriptions.Item label="ステータス"><StatusTag status={main?.status ?? '未着手'} /></Descriptions.Item>
-          <Descriptions.Item label="資料確認">{handoff?.prepressMaterialChecked ? `確認済み / ${handoff.prepressMaterialCheckedByName ?? '-'}` : '未確認'}</Descriptions.Item>
-          <Descriptions.Item label="工場共有"><StatusTag status={handoff?.factoryShareStatus ?? '未共有'} /></Descriptions.Item>
-          <Descriptions.Item label="サンプル工場">{handoff?.sampleFactoryName ?? handoff?.sampleFactoryType ?? '-'}</Descriptions.Item>
-          <Descriptions.Item label="量産工場">{handoff?.productionFactoryName ?? handoff?.productionFactoryType ?? '-'}</Descriptions.Item>
-          <Descriptions.Item label="工場選択理由">{handoff?.factorySelectionNote ?? '-'}</Descriptions.Item>
-        </Descriptions>
-      </Card>
-
-      {!canEditPrepress ? (
+      {!canMaintainProofContent ? (
         <Alert
           type="info"
           showIcon
           title="この制版処理ページは現在閲覧モードです。"
-          description="制版処理中の最新輪次のみ、制版資料アップロード・資料確認・工場共有ができます。"
+          description="制版処理中の最新輪次のみ、校正依頼書・資料・柄情報を編集できます。"
         />
       ) : null}
 
-      <Card className="qf-card" title="営業依頼内容（顧客原稿 / 依頼内容）">
-        <ProofRequestReadOnlySheet proof={proof} requestForm={requestForm} files={proofFiles} />
+      <Card
+        className="qf-card"
+        title="校正依頼書"
+        extra={
+          <Button type="primary" icon={<SaveOutlined />} loading={savingForm} disabled={!canMaintainProofContent || !requestForm} onClick={() => void saveRequestForm()}>
+            依頼書を保存
+          </Button>
+        }
+      >
+        {main ? (
+          <ProofRequestTemplateView
+            main={main}
+            requestForm={requestForm}
+            form={requestEditForm}
+            readonly={!canMaintainProofContent}
+            files={proofFiles}
+            onUploadFieldFile={uploadFormFile}
+            onDeleteFieldFile={deleteProofFile}
+          />
+        ) : (
+          <Empty description="校正依頼書データがありません" />
+        )}
       </Card>
 
-      {lockedPatterns.length ? (
-        <Card className="qf-card" title="前回までの校正パタン（ロック済み）">
-          <div className="proof-card-stack">
-            {lockedPatterns.map((item) => (
-              <PrepressPatternCard key={item.sampleItemId} item={item} readonly />
-            ))}
-          </div>
-        </Card>
-      ) : null}
+      <Card className="qf-card" title="営業側ファイル">
+        <FilePreviewGallery
+          files={salesOriginalFiles(proofFiles)}
+          emptyText="営業原始需求材料はまだ登録されていません"
+          onDeleteFile={(file) => deleteProofFile(file as BusinessFile)}
+          deleteDisabled={!canMaintainProofContent}
+        />
+      </Card>
 
-      <Card className="qf-card" title="今回の校正パタン / 制版デザイン・工場制作資料">
-        <div className="proof-card-stack">
-          {currentPatterns.map((item) => (
-            <PrepressPatternCard
-              key={item.sampleItemId}
-              item={item}
-              readonly={!canEditPrepress}
-              onUpload={(file) => promptPrepressUpload(file, item)}
-            />
-          ))}
-          {currentPatterns.length ? null : <Empty description="今回追加された校正パタンがありません" />}
+      <Card
+        className="qf-card"
+        title="制版側ファイル"
+        extra={
+          <Upload showUploadList={false} beforeUpload={(file) => uploadPrepressStageFile(file)} disabled={!canMaintainProofContent}>
+            <Button size="small" icon={<UploadOutlined />} disabled={!canMaintainProofContent}>アップロード</Button>
+          </Upload>
+        }
+      >
+        <div className="proof-request-meta-grid" style={{ marginBottom: 16 }}>
+          <ReadOnlyField label="資料確認" value={handoff?.prepressMaterialChecked ? `確認済み / ${handoff.prepressMaterialCheckedByName ?? '-'}` : '未確認'} />
+          <ReadOnlyField label="工場共有" value={handoff?.factoryShareStatus ?? '未共有'} />
+          <ReadOnlyField label="工場選択理由" value={handoff?.factorySelectionNote} />
         </div>
+        <FilePreviewGallery
+          files={prepressDesignMaterialFiles(proofFiles)}
+          emptyText="制版デザイン材料はまだ登録されていません"
+          onDeleteFile={(file) => deleteProofFile(file as BusinessFile)}
+          deleteDisabled={!canMaintainProofContent}
+        />
+      </Card>
+
+      <Card
+        className="qf-card"
+        title="今回の校正柄・色候補"
+        extra={
+          <div className="proof-sample-toolbar">
+            <div className="proof-sample-bulk-fill">
+              <span>一括数量</span>
+              <InputNumber
+                min={0}
+                precision={0}
+                placeholder="例: 5"
+                value={bulkSampleQuantity ?? undefined}
+                disabled={!canMaintainProofContent}
+                onChange={(value) => setBulkSampleQuantity(value)}
+              />
+              <Button disabled={!canMaintainProofContent || bulkSampleQuantity === null} onClick={() => applyBulkSampleQuantity()}>
+                全色候補に反映
+              </Button>
+            </div>
+            <Button type="primary" icon={<SaveOutlined />} disabled={!canMaintainProofContent} onClick={() => void saveSampleItems()}>
+              今回の柄を保存
+            </Button>
+          </div>
+        }
+      >
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message={`総打样生産数量: ${totalPlannedSampleQuantity.toLocaleString()} 件`}
+          description="各柄の色候補ごとの数量を合計します。画像から数量や色は推定しません。"
+        />
+        {main && main.roundNo > 1 && !hasCurrentRoundPattern ? (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 16 }}
+            title="今回の校正柄がありません。"
+            description="再校正対象の柄を追加してから工場へ共有してください。"
+          />
+        ) : null}
+        <Form form={sampleForm} layout="vertical" disabled={!canMaintainProofContent}>
+          <Form.List name="items">
+            {(fields, { add, remove }) => (
+              <div className="proof-sample-demand-list">
+                {fields.length ? null : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="今回の校正柄はまだありません" />}
+                {fields.map((field, index) => {
+                  const row = sampleForm.getFieldValue(['items', field.name]) as Partial<ProofSampleItem> | undefined;
+                  return (
+                    <div className="proof-sample-demand-card proof-sample-demand-card-editable" key={field.key}>
+                      <div className="proof-sample-demand-card-head">
+                        <div className="proof-sample-demand-title">
+                          <span className="proof-sample-demand-index">柄 {index + 1}</span>
+                          <span>{row?.itemName || samplePatternName(index)}</span>
+                        </div>
+                        <Button
+                          danger
+                          className="proof-sample-delete-button"
+                          icon={<DeleteOutlined />}
+                          size="small"
+                          type="text"
+                          disabled={!canMaintainProofContent}
+                          onClick={() => remove(field.name)}
+                        >
+                          削除
+                        </Button>
+                      </div>
+                      <div className="proof-sample-demand-fields">
+                        <Form.Item name={[field.name, 'sampleItemId']} hidden><Input /></Form.Item>
+                        <Form.Item name={[field.name, 'sourceSampleItemId']} hidden><Input /></Form.Item>
+                        <Form.Item name={[field.name, 'customerFileId']} hidden><Input /></Form.Item>
+                        <Form.Item name={[field.name, 'sortOrder']} hidden initialValue={(index + 1) * 10}><InputNumber /></Form.Item>
+                        <Form.Item className="proof-sample-field-name" label="柄名" name={[field.name, 'itemName']} rules={[{ required: true, message: '柄名を入力してください' }]}>
+                          <Input placeholder="例: 柄A / B図案" />
+                        </Form.Item>
+                        <Form.Item className="proof-sample-field-status" label="サンプル提出" name={[field.name, 'status']} initialValue="PLANNED">
+                          <Select options={sampleRequirementOptions} />
+                        </Form.Item>
+                        <Form.Item label="予定数量" name={[field.name, 'plannedQuantity']} hidden>
+                          <InputNumber min={0} style={{ width: '100%' }} />
+                        </Form.Item>
+                        <div className="proof-sample-colors-block">
+                          <div className="proof-sample-section-title">色候補・サンプル数量</div>
+                          <Form.List name={[field.name, 'colorCandidates']}>
+                            {(colorFields, { add: addColor, remove: removeColor }) => (
+                              <div className="proof-color-candidate-list">
+                                {colorFields.map((colorField) => (
+                                  <div className="proof-color-candidate-row" key={colorField.key}>
+                                    <Form.Item name={[colorField.name, 'colorCandidateId']} hidden><Input /></Form.Item>
+                                    <Form.Item name={[colorField.name, 'sortOrder']} hidden><InputNumber /></Form.Item>
+                                    <Form.Item label="色候補" name={[colorField.name, 'colorName']} rules={[{ required: true, message: '色候補を入力してください' }]}>
+                                      <Input placeholder="例: 赤 / 青 / クリア" />
+                                    </Form.Item>
+                                    <Form.Item label="サンプル数量" name={[colorField.name, 'plannedQuantity']} rules={[{ required: true, message: '数量を入力してください' }]}>
+                                      <InputNumber min={0} style={{ width: '100%' }} />
+                                    </Form.Item>
+                                    <Tooltip title="色候補を削除">
+                                      <Button
+                                        danger
+                                        icon={<DeleteOutlined />}
+                                        size="small"
+                                        type="text"
+                                        disabled={!canMaintainProofContent || colorFields.length <= 1}
+                                        onClick={() => removeColor(colorField.name)}
+                                      />
+                                    </Tooltip>
+                                  </div>
+                                ))}
+                                <Button
+                                  className="proof-color-add-button"
+                                  icon={<PlusOutlined />}
+                                  disabled={!canMaintainProofContent}
+                                  onClick={() => addColor({ colorName: '', plannedQuantity: 0, finalSelected: false, sortOrder: (colorFields.length + 1) * 10 })}
+                                >
+                                  色候補を追加
+                                </Button>
+                              </div>
+                            )}
+                          </Form.List>
+                        </div>
+                        <Form.Item
+                          label="顧客要望 / サンプル不要時の変更点"
+                          name={[field.name, 'customerRequirement']}
+                          className="proof-sample-item-wide proof-sample-note-field"
+                        >
+                          <Input.TextArea
+                            rows={4}
+                            placeholder="顧客支給資料の説明、柄差異、希望確認点、サンプル提出不要時の変更箇所"
+                          />
+                        </Form.Item>
+                      </div>
+                    </div>
+                  );
+                })}
+                <Space wrap>
+                  <Button
+                    disabled={!canMaintainProofContent}
+                    onClick={() => add({ itemName: samplePatternName(fields.length), status: 'PLANNED', sortOrder: (fields.length + 1) * 10, colorCandidates: [{ colorName: '', plannedQuantity: 0, finalSelected: false, sortOrder: 10 }] })}
+                  >
+                    柄を追加
+                  </Button>
+                </Space>
+              </div>
+            )}
+          </Form.List>
+        </Form>
       </Card>
 
       <Modal
@@ -290,43 +614,22 @@ export function ProofPrepressPage() {
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
-          title="再校正では前回の工場選択を初期値として引き継ぎます。"
-          description="本輪次で工場を変える場合は、別工場理由 / リスク確認に理由を残してください。"
+          title="校正サンプル制作は自社工場のみ選択できます。"
+          description="制版側ファイルを確認したうえで、自社工場へ制作依頼を共有します。"
         />
-        <Form form={shareForm} layout="vertical" initialValues={{ factoriesSame: 'true' }}>
-          <Form.Item label="サンプル工場種別" name="sampleFactoryType" rules={[{ required: true, message: 'サンプル工場種別を選択してください' }]}>
-            <Select options={factoryTypeOptions} />
-          </Form.Item>
-          <Form.Item label="サンプル工場" name="sampleFactoryId" rules={[{ required: true, message: 'サンプル工場を選択してください' }]}>
+        <Form form={shareForm} layout="vertical">
+          <Form.Item label="自社工場" name="sampleFactoryId" rules={[{ required: true, message: '自社工場を選択してください' }]}>
             <Select
               showSearch
               optionFilterProp="label"
-              options={factories.map((factory) => ({ value: factory.factoryId, label: `${factory.factoryName} / ${factory.factoryType}` }))}
+              options={inHouseFactories.map((factory) => ({ value: factory.factoryId, label: `${factory.factoryName} / ${factory.factoryType}` }))}
             />
           </Form.Item>
-          <Form.Item label="サンプル制作と量産は同一工場か" name="factoriesSame">
-            <Select options={[{ value: 'true', label: '同一工場' }, { value: 'false', label: '別工場' }]} />
-          </Form.Item>
-          {factoriesSame === 'false' ? (
-            <>
-              <Form.Item label="量産工場種別" name="productionFactoryType" rules={[{ required: true, message: '量産工場種別を選択してください' }]}>
-                <Select options={factoryTypeOptions} />
-              </Form.Item>
-              <Form.Item label="量産工場" name="productionFactoryId" rules={[{ required: true, message: '量産工場を選択してください' }]}>
-                <Select
-                  showSearch
-                  optionFilterProp="label"
-                  options={factories.map((factory) => ({ value: factory.factoryId, label: `${factory.factoryName} / ${factory.factoryType}` }))}
-                />
-              </Form.Item>
-            </>
-          ) : null}
           <Form.Item
-            label="工場選択理由 / 変更理由"
+            label="工場共有メモ"
             name="factorySelectionNote"
-            rules={factoriesSame === 'false' ? [{ required: true, message: '別工場理由を入力してください' }] : undefined}
           >
-            <Input.TextArea rows={3} placeholder="例: 前回同様 / 量産は別工場に切替 / 納期都合" />
+            <Input.TextArea rows={3} placeholder="例: 納期都合 / 制作時の注意点" />
           </Form.Item>
         </Form>
       </Modal>
@@ -335,107 +638,11 @@ export function ProofPrepressPage() {
   );
 }
 
-function ProofRequestReadOnlySheet({
-  proof,
-  requestForm,
-  files
-}: {
-  proof?: ProofDetail;
-  requestForm?: ProofRequestForm;
-  files: BusinessFile[];
-}) {
-  const main = proof?.main;
-  if (!main || !requestForm) {
-    return <Empty description="校正依頼書データがありません" />;
-  }
+function ReadOnlyField({ label, value, multiline = false }: { label: string; value?: string | number; multiline?: boolean }) {
   return (
-    <div className="proof-request-sheet">
-      <div className="proof-request-sheet-head">
-        <div>
-          <span>校正依頼書</span>
-          <h2>{requestForm.templateName ?? '校正依頼書'}</h2>
-          <p>{main.proofNo} / 第{main.roundNo}回校正</p>
-        </div>
-        <StatusTag status={main.status} />
-      </div>
-      <div className="proof-request-meta-grid">
-        <ReadOnlyField label="案件番号" value={main.caseNo} />
-        <ReadOnlyField label="顧客" value={main.customerName} />
-        <ReadOnlyField label="商品名" value={main.productName} />
-        <ReadOnlyField label="商品タイプ" value={main.productCategory ?? '—'} />
-        <ReadOnlyField label="依頼書分類" value={requestForm.productCategory ?? '汎用'} />
-        <ReadOnlyField label="希望納期" value={main.plannedDeliveryDate} />
-        <ReadOnlyField label="制版担当" value={main.assigneeName ?? proof?.handoff.assigneeName} />
-      </div>
-      <div className="proof-request-section">
-        <h3>校正条件</h3>
-        {requestForm.fields.length ? (
-          <div className="proof-request-form-grid">
-            {requestForm.fields.map((field) => {
-              const filesForField = proofFieldFiles(field, files);
-              return (
-                <div className={field.valueType === 'textarea' || field.valueType === 'file' ? 'proof-request-field proof-request-field-multiline proof-request-form-wide' : 'proof-request-field'} key={field.fieldKey}>
-                  <span>{proofRequestFieldLabel(field)}</span>
-                  <strong>{proofFieldValue(field)}</strong>
-                  {filesForField.length ? <FilePreviewGallery files={filesForField} emptyText="添付資料がありません" /> : null}
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <Empty description="この校正依頼書には項目がありません" />
-        )}
-      </div>
-    </div>
-  );
-}
-
-function ReadOnlyField({ label, value }: { label: string; value?: string | number }) {
-  return (
-    <div className="proof-request-field">
+    <div className={multiline ? 'proof-request-field proof-request-field-multiline' : 'proof-request-field'}>
       <span>{label}</span>
       <strong>{value === undefined || value === null || value === '' ? '—' : value}</strong>
-    </div>
-  );
-}
-
-function PrepressPatternCard({
-  item,
-  readonly,
-  onUpload
-}: {
-  item: ProofSampleItem;
-  readonly: boolean;
-  onUpload?: (file: File) => boolean;
-}) {
-  const prepressFiles = prepressDesignFiles(item);
-  const statusLabel =
-    item.status === CARRIED_OVER_LOCKED
-      ? '前回パタン（ロック済み）'
-      : item.status === SAMPLE_NOT_REQUIRED
-        ? 'サンプル提出不要'
-        : `サンプル提出あり / 予定数量: ${item.plannedQuantity ?? '-'}`;
-  return (
-    <div className="proof-sample-demand-card">
-      <div className="proof-sample-demand-fields">
-        <strong>{item.itemName}</strong>
-        <span>{statusLabel}</span>
-        {item.revisionSourceSampleItemId ? <span>改版元: {item.revisionSourceItemName ?? `#${item.revisionSourceSampleItemId}`}</span> : null}
-        {item.customerRequirement ? <p>{item.customerRequirement}</p> : <p className="muted">顧客原稿要望 / 変更点は未記入です。</p>}
-      </div>
-      <div className="proof-sample-demand-assets">
-        <strong>顧客原稿 / 依頼内容</strong>
-        <FilePreviewGallery files={customerSampleFiles(item)} emptyText="未アップロード顧客原稿資料" />
-        <div className="proof-sample-demand-assets-head proof-sample-prepress-assets-head">
-          <strong>制版デザイン / 工場制作資料</strong>
-          <Upload showUploadList={false} beforeUpload={onUpload} disabled={readonly || !onUpload || item.status === CARRIED_OVER_LOCKED}>
-            <Button size="small" icon={<UploadOutlined />} disabled={readonly || !onUpload || item.status === CARRIED_OVER_LOCKED}>
-              アップロード
-            </Button>
-          </Upload>
-        </div>
-        <FilePreviewGallery files={prepressFiles} latestFileId={latestPrepressDesignFileId(item)} emptyText="未アップロード制版デザイン資料" />
-      </div>
     </div>
   );
 }

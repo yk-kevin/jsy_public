@@ -110,7 +110,7 @@ export function EstimateEditPage() {
     <div className="page">
       <PageHeader
         title="案件更新"
-        breadcrumb={['SalesOne', '見積案件管理', '案件更新']}
+        breadcrumb={['SL-Flow', '案件管理', '案件更新']}
         actions={
           <Space>
             <Button onClick={() => navigate(`/estimates/${encodeURIComponent(id)}/calculation`)}>概算へ戻る</Button>

@@ -92,7 +92,7 @@ export function CustomerDetailPage() {
   if (loading) {
     return (
       <div className="page">
-        <PageHeader title="顧客マスタ詳細" breadcrumb={['SalesOne', 'マスタ管理', '顧客マスタ', String(customerId)]} actions={<Button onClick={() => navigate('/masters/customers')}>一覧へ戻る</Button>} />
+        <PageHeader title="顧客マスタ詳細" breadcrumb={['SL-Flow', 'マスタ管理', '顧客マスタ', String(customerId)]} actions={<Button onClick={() => navigate('/masters/customers')}>一覧へ戻る</Button>} />
         <section className="qf-card"><Spin /></section>
       </div>
     );
@@ -102,7 +102,7 @@ export function CustomerDetailPage() {
     <div className="page">
       <PageHeader
         title={isNew ? '顧客マスタ新規作成' : '顧客マスタ詳細'}
-        breadcrumb={['SalesOne', 'マスタ管理', '顧客マスタ', isNew ? '新規' : customer?.customerName ?? String(customerId)]}
+        breadcrumb={['SL-Flow', 'マスタ管理', '顧客マスタ', isNew ? '新規' : customer?.customerName ?? String(customerId)]}
         actions={<Button onClick={() => navigate('/masters/customers')}>一覧へ戻る</Button>}
       />
 

@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -45,7 +46,15 @@ class TcpProductionApiApplicationTests {
   @BeforeEach
   void cleanProofRuleTestData() {
 	    createTestSchema();
+	    jdbcTemplate.update("delete from platform_notifications");
 	    jdbcTemplate.update("delete from platform_factories where factory_id >= 990000");
+	    jdbcTemplate.update("delete from platform_factories where factory_id = 101");
+	    jdbcTemplate.update(
+	        """
+	        insert into platform_factories
+	          (factory_id, factory_code, factory_name, factory_type, status)
+	        values (101, 'SELF-101', '東京第一工場', '自社工場', 'ACTIVE')
+	        """);
 	    jdbcTemplate.update("delete from platform_customers where customer_id >= 990000");
 	    jdbcTemplate.update("delete from business_files where case_id >= 990000");
 	    jdbcTemplate.update(
@@ -191,6 +200,7 @@ class TcpProductionApiApplicationTests {
     jdbcTemplate.update("delete from delivery_customer_orders where case_id >= 990000");
     jdbcTemplate.update("delete from quote_final_estimates where case_id >= 990000");
     jdbcTemplate.update("delete from production_proof_sample_feedback_items where case_id >= 990000");
+    jdbcTemplate.update("delete from production_proof_sample_item_colors where case_id >= 990000");
     jdbcTemplate.update("delete from production_proof_sample_stock_movements where case_id >= 990000");
     jdbcTemplate.update("delete from production_proof_supplied_materials where case_id >= 990000");
     jdbcTemplate.update("delete from production_proof_sample_shipments where case_id >= 990000");
@@ -770,7 +780,6 @@ class TcpProductionApiApplicationTests {
           proof_request_id bigint,
           case_id bigint,
           source_sample_item_id bigint,
-          revision_source_sample_item_id bigint,
           item_name varchar(200),
           customer_requirement varchar(1000),
           customer_file_id bigint,
@@ -781,10 +790,25 @@ class TcpProductionApiApplicationTests {
         """);
     jdbcTemplate.execute(
         """
+        create table if not exists production_proof_sample_item_colors (
+          color_candidate_id bigint auto_increment primary key,
+          sample_item_id bigint,
+          proof_request_id bigint,
+          case_id bigint,
+          color_name varchar(200),
+          planned_quantity int,
+          final_selected boolean default false,
+          sort_order int
+        )
+        """);
+    jdbcTemplate.execute(
+        """
         create table if not exists production_proof_sample_shipments (
           shipment_id bigint auto_increment primary key,
           proof_request_id bigint,
           sample_item_id bigint,
+          color_candidate_id bigint,
+          color_name varchar(160),
           case_id bigint,
           destination_type varchar(40),
           recipient_name varchar(200),
@@ -793,6 +817,22 @@ class TcpProductionApiApplicationTests {
           tracking_no varchar(160),
           delivery_company varchar(160),
           remark varchar(1000),
+          created_by bigint,
+          created_at timestamp default current_timestamp
+        )
+        """);
+    jdbcTemplate.execute(
+        """
+        create table if not exists platform_notifications (
+          notification_id bigint auto_increment primary key,
+          recipient_user_id bigint,
+          recipient_role_code varchar(80),
+          title varchar(200),
+          body varchar(1000),
+          business_object_type varchar(80),
+          business_object_id varchar(120),
+          jump_path varchar(500),
+          read_at timestamp,
           created_by bigint,
           created_at timestamp default current_timestamp
         )
@@ -1359,7 +1399,6 @@ class TcpProductionApiApplicationTests {
                     .content(
                         """
                         {
-                          "reprintType": "FULL",
                           "salesUserId": 2
                         }
                         """))
@@ -1384,7 +1423,6 @@ class TcpProductionApiApplicationTests {
                 .content(
                     """
                     {
-                      "reprintType": "FULL",
                       "salesUserId": 2
                     }
                     """))
@@ -1447,7 +1485,7 @@ class TcpProductionApiApplicationTests {
   }
 
   @Test
-  void createsPartialReprintWithOnlySelectedSkuInProductionOutputs() throws Exception {
+  void createsReprintWithAllSkusResetToZero() throws Exception {
     ReprintSourcePackageSeed source = seedReprintSourcePackage();
     var response =
         mockMvc
@@ -1458,12 +1496,9 @@ class TcpProductionApiApplicationTests {
                     .content(
                         """
                         {
-                          "reprintType": "PARTIAL",
-                          "selectedSkuItemIds": [%d],
                           "salesUserId": 3
                         }
-                        """
-                            .formatted(source.skuAId())))
+                        """))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.salesUserId", is(3)))
             .andReturn();
@@ -1478,68 +1513,30 @@ class TcpProductionApiApplicationTests {
         .isEqualTo(2L);
     org.assertj.core.api.Assertions.assertThat(
             jdbcTemplate.queryForObject(
-                "select pattern_name from production_sku_items where package_id = ? and excluded_from_production = false",
-                String.class,
+                "select count(*) from production_sku_items where package_id = ? and excluded_from_production = false and coalesce(mass_production_quantity, -1) = 0 and coalesce(manufacturing_total_quantity, -1) = 0",
+                Long.class,
                 packageId))
-        .isEqualTo("柄A");
-    org.assertj.core.api.Assertions.assertThat(
-            jdbcTemplate.queryForObject(
-                "select excluded_reason from production_sku_items where package_id = ? and pattern_name = '柄B'",
-                String.class,
-                packageId))
-        .isEqualTo("部分再版対象外");
+        .isEqualTo(2L);
     org.assertj.core.api.Assertions.assertThat(
             jdbcTemplate.queryForObject(
                 "select count(*) from production_delivery_plan_items i join production_delivery_plans p on p.production_delivery_plan_id = i.delivery_plan_id where p.package_id = ?",
                 Long.class,
                 packageId))
-        .isEqualTo(1L);
+        .isEqualTo(2L);
+    org.assertj.core.api.Assertions.assertThat(
+            jdbcTemplate.queryForObject(
+                "select count(*) from production_delivery_plan_items i join production_delivery_plans p on p.production_delivery_plan_id = i.delivery_plan_id where p.package_id = ? and coalesce(i.quantity, -1) = 0",
+                Long.class,
+                packageId))
+        .isEqualTo(2L);
 
     mockMvc
         .perform(
             get("/api/production/v1/production-delivery-packages/{packageId}/outputs", packageId)
                 .header("Authorization", bearerToken()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.items.length()", is(1)))
+        .andExpect(jsonPath("$.items.length()", is(2)))
         .andExpect(jsonPath("$.items[0].patternName", is("柄A")));
-  }
-
-  @Test
-  void rejectsPartialReprintWithoutSelectedSku() throws Exception {
-    ReprintSourcePackageSeed source = seedReprintSourcePackage();
-    mockMvc
-        .perform(
-            post("/api/production/v1/production-delivery-packages/reprints/from-case/{caseId}", source.caseId())
-                .header("Authorization", bearerToken())
-                .contentType("application/json")
-                .content(
-                    """
-                    {
-                      "reprintType": "PARTIAL",
-                      "selectedSkuItemIds": [],
-                      "salesUserId": 2
-                    }
-                    """))
-        .andExpect(status().isBadRequest());
-  }
-
-  @Test
-  void rejectsPartialReprintSkuOutsideSourcePackage() throws Exception {
-    ReprintSourcePackageSeed source = seedReprintSourcePackage();
-    mockMvc
-        .perform(
-            post("/api/production/v1/production-delivery-packages/reprints/from-case/{caseId}", source.caseId())
-                .header("Authorization", bearerToken())
-                .contentType("application/json")
-                .content(
-                    """
-                    {
-                      "reprintType": "PARTIAL",
-                      "selectedSkuItemIds": [123456789],
-                      "salesUserId": 2
-                    }
-                    """))
-        .andExpect(status().isBadRequest());
   }
 
   @Test
@@ -1553,7 +1550,6 @@ class TcpProductionApiApplicationTests {
                 .content(
                     """
                     {
-                      "reprintType": "FULL",
                       "salesUserId": 4
                     }
                     """))
@@ -1725,14 +1721,43 @@ class TcpProductionApiApplicationTests {
                     """
                     {
                       "sampleItemId": %d,
+                      "colorCandidateId": %d,
                       "destinationType": "SALES",
                       "recipientName": "営業",
                       "quantity": 0
                     }
                     """
-                        .formatted(factorySeed.sampleItemId())))
+                        .formatted(factorySeed.sampleItemId(), factorySeed.colorCandidateId())))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code", is("INVALID_QUANTITY")));
+  }
+
+  @Test
+  void createsSampleShipmentBatchByPatternAndColorCandidate() throws Exception {
+    ProofSeed seed = seedProof("PROOF_SAMPLE_IN_PROGRESS");
+    insertColorCandidate(seed.sampleItemId(), seed.proofId(), seed.caseId(), "赤", 6, false);
+    long redColorCandidateId = colorCandidateIdByName(seed.sampleItemId(), "赤");
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/proofs/{proofNo}/sample-shipments/batch", seed.proofNo())
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "destinationType": "SALES",
+                      "recipientName": "営業",
+                      "items": [
+                        { "sampleItemId": %d, "colorCandidateId": %d, "quantity": 5 },
+                        { "sampleItemId": %d, "colorCandidateId": %d, "quantity": 6 }
+                      ]
+                    }
+                    """
+                        .formatted(seed.sampleItemId(), seed.colorCandidateId(), seed.sampleItemId(), redColorCandidateId)))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.sampleShipments[*].colorName", hasItems("標準色", "赤")))
+        .andExpect(jsonPath("$.sampleShipments[*].quantity", hasItems(5, 6)));
   }
 
   @Test
@@ -1885,12 +1910,13 @@ class TcpProductionApiApplicationTests {
                     """
                     {
                       "sampleItemId": %d,
+                      "colorCandidateId": %d,
                       "destinationType": "SALES",
                       "recipientName": "営業",
                       "quantity": 1
                     }
                     """
-                        .formatted(seed.sampleItemId())))
+                        .formatted(seed.sampleItemId(), seed.colorCandidateId())))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code", is("INVALID_PROOF_STATUS")));
   }
@@ -1908,6 +1934,56 @@ class TcpProductionApiApplicationTests {
                 .header("Authorization", bearerToken()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.main.status", is("PROOF_SAMPLE_RECEIVING")));
+  }
+
+  @Test
+  void proofDetailInitializesMissingFirstRoundSampleItemsFromCaseStyleCount() throws Exception {
+    long caseId = IDS.incrementAndGet();
+    long artworkId = IDS.incrementAndGet();
+    long proofId = IDS.incrementAndGet();
+    String proofNo = "PR-EMPTY-" + proofId;
+    jdbcTemplate.update(
+        """
+        insert into core_cases
+          (case_id, case_no, customer_name, status, product_name, product_category, style_count)
+        values (?, ?, 'Test Customer', 'PROOF_REQUEST_CREATED', 'Test Product', 'アクリル', 3)
+        """,
+        caseId,
+        "QF-EMPTY-" + caseId);
+    jdbcTemplate.update(
+        """
+        insert into production_artwork_data
+          (artwork_data_id, case_id, product_name, design_count, artwork_data_url)
+        values (?, ?, 'Test Product', 3, 'smb://test/artwork')
+        """,
+        artworkId,
+        caseId);
+    jdbcTemplate.update(
+        """
+        insert into production_proof_requests
+          (proof_request_id, case_id, artwork_data_id, management_no, product_name, design_count, status, round_no)
+        values (?, ?, ?, ?, 'Test Product', 3, 'PROOF_REQUEST_CREATED', 1)
+        """,
+        proofId,
+        caseId,
+        artworkId,
+        proofNo);
+    jdbcTemplate.update(
+        """
+        insert into production_proof_handoffs
+          (proof_request_id, case_id, prepress_status, factory_share_status)
+        values (?, ?, '未依頼', '未共有')
+        """,
+        proofId,
+        caseId);
+
+    mockMvc
+        .perform(get("/api/production/v1/proofs/{proofNo}", proofNo).header("Authorization", bearerToken()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.sampleItems.length()", is(3)))
+        .andExpect(jsonPath("$.sampleItems[0].itemName", is("柄1")))
+        .andExpect(jsonPath("$.sampleItems[1].itemName", is("柄2")))
+        .andExpect(jsonPath("$.sampleItems[2].itemName", is("柄3")));
   }
 
   @Test
@@ -1938,11 +2014,11 @@ class TcpProductionApiApplicationTests {
   }
 
   @Test
-  void createsReproofWithAllPreviousSampleItemsLocked() throws Exception {
+  void createsReproofWithEditableNgSampleItemsOnly() throws Exception {
     ProofSeed seed = seedProof("REPROOF_REQUIRED");
-    long okSampleItemId = insertSampleItem(seed.proofId(), seed.caseId(), "OKパタン");
+    long okSampleItemId = insertSampleItem(seed.proofId(), seed.caseId(), "OK柄");
     insertFeedback(seed, "NG", "色");
-    insertFeedback(new ProofSeed(seed.caseId(), seed.artworkDataId(), seed.proofId(), seed.proofNo(), okSampleItemId), "OK", null);
+    insertFeedback(new ProofSeed(seed.caseId(), seed.artworkDataId(), seed.proofId(), seed.proofNo(), okSampleItemId, firstColorCandidateId(okSampleItemId)), "OK", null);
     insertSuppliedMaterial(seed);
 
     mockMvc
@@ -1952,11 +2028,11 @@ class TcpProductionApiApplicationTests {
                 .contentType("application/json")
                 .content("{\"reasonTypes\":[\"色\"],\"copyFiles\":true}"))
         .andExpect(status().isCreated())
-        .andExpect(jsonPath("$.proof.sampleItems.length()", is(2)))
-        .andExpect(jsonPath("$.proof.sampleItems[0].itemName", is("パタンA")))
-        .andExpect(jsonPath("$.proof.sampleItems[0].status", is("CARRIED_OVER_LOCKED")))
-        .andExpect(jsonPath("$.proof.sampleItems[1].itemName", is("OKパタン")))
-        .andExpect(jsonPath("$.proof.sampleItems[1].status", is("CARRIED_OVER_LOCKED")))
+        .andExpect(jsonPath("$.proof.sampleItems.length()", is(1)))
+        .andExpect(jsonPath("$.proof.sampleItems[0].itemName", is("柄A")))
+        .andExpect(jsonPath("$.proof.sampleItems[0].sourceSampleItemId", is((int) seed.sampleItemId())))
+        .andExpect(jsonPath("$.proof.sampleItems[0].customerRequirement", is("色")))
+        .andExpect(jsonPath("$.proof.sampleItems[0].status", is("PLANNED")))
         .andExpect(jsonPath("$.proof.handoff.factoryShareStatus", is("未共有")))
         .andExpect(jsonPath("$.proof.handoff.sampleFactoryType", is("自社工場")))
         .andExpect(jsonPath("$.proof.handoff.sampleFactoryId", is(101)))
@@ -1974,7 +2050,7 @@ class TcpProductionApiApplicationTests {
   }
 
   @Test
-  void reproofRoundRequiresCurrentPatternBeforePrepress() throws Exception {
+  void reproofRoundCanSendCopiedNgPatternToPrepress() throws Exception {
     ProofSeed seed = seedProof("REPROOF_REQUIRED");
     insertFeedback(seed, "NG", "青味が強い");
 
@@ -1985,7 +2061,8 @@ class TcpProductionApiApplicationTests {
                 .contentType("application/json")
                 .content("{\"reasonTypes\":[\"青味が強い\"],\"copyFiles\":true}"))
         .andExpect(status().isCreated())
-        .andExpect(jsonPath("$.proof.sampleItems[0].status", is("CARRIED_OVER_LOCKED")));
+        .andExpect(jsonPath("$.proof.sampleItems[0].status", is("PLANNED")))
+        .andExpect(jsonPath("$.proof.sampleItems[0].customerRequirement", is("青味が強い")));
 
     Long reproofId =
         jdbcTemplate.queryForObject(
@@ -1997,30 +2074,12 @@ class TcpProductionApiApplicationTests {
         .perform(
             post("/api/production/v1/proof-handoffs/{proofRequestId}/send-prepress", reproofId)
                 .header("Authorization", bearerToken()))
-        .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.code", is("REPROOF_CURRENT_PATTERN_REQUIRED")));
-
-    long currentSampleItemId = IDS.addAndGet(10);
-    jdbcTemplate.update(
-        """
-        insert into production_proof_sample_items
-          (sample_item_id, proof_request_id, case_id, item_name, customer_requirement, planned_quantity, status, sort_order)
-        values (?, ?, ?, 'パタンA 修正版', '青味を調整', 5, 'PLANNED', 20)
-        """,
-        currentSampleItemId,
-        reproofId,
-        seed.caseId());
-
-    mockMvc
-        .perform(
-            post("/api/production/v1/proof-handoffs/{proofRequestId}/send-prepress", reproofId)
-                .header("Authorization", bearerToken()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.main.status", is("PLATEMAKING_IN_PROGRESS")));
   }
 
   @Test
-  void savesEditableReproofPatternWithRevisionSourceReference() throws Exception {
+  void savesEditableReproofPatternAsCurrentRoundItem() throws Exception {
     ProofSeed seed = seedProof("REPROOF_REQUIRED");
     insertFeedback(seed, "NG", "青味が強い");
 
@@ -2031,13 +2090,26 @@ class TcpProductionApiApplicationTests {
                 .contentType("application/json")
                 .content("{\"reasonTypes\":[\"青味が強い\"],\"copyFiles\":true}"))
         .andExpect(status().isCreated())
-        .andExpect(jsonPath("$.proof.sampleItems[0].status", is("CARRIED_OVER_LOCKED")));
+        .andExpect(jsonPath("$.proof.sampleItems[0].status", is("PLANNED")));
 
     String reproofNo =
         jdbcTemplate.queryForObject(
             "select management_no from production_proof_requests where previous_proof_id = ?",
             String.class,
             seed.proofId());
+    Long reproofSampleItemId =
+        jdbcTemplate.queryForObject(
+            """
+            select sample_item_id
+            from production_proof_sample_items
+            where proof_request_id = (
+              select proof_request_id from production_proof_requests where management_no = ?
+            )
+              and source_sample_item_id = ?
+            """,
+            Long.class,
+            reproofNo,
+            seed.sampleItemId());
 
     mockMvc
         .perform(
@@ -2049,8 +2121,8 @@ class TcpProductionApiApplicationTests {
                     {
                       "items": [
                         {
-                          "revisionSourceSampleItemId": %d,
-                          "itemName": "パタンA 修正版",
+                          "sampleItemId": %d,
+                          "itemName": "柄A 修正版",
                           "customerRequirement": "青味を調整し、A柄/B柄の差分を確認",
                           "plannedQuantity": 2,
                           "status": "PLANNED",
@@ -2059,14 +2131,13 @@ class TcpProductionApiApplicationTests {
                       ]
                     }
                     """
-                        .formatted(seed.sampleItemId())))
+                        .formatted(reproofSampleItemId)))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.sampleItems.length()", is(2)))
-        .andExpect(jsonPath("$.sampleItems[0].status", is("CARRIED_OVER_LOCKED")))
-        .andExpect(jsonPath("$.sampleItems[1].sourceSampleItemId", is(nullValue())))
-        .andExpect(jsonPath("$.sampleItems[1].revisionSourceSampleItemId", is((int) seed.sampleItemId())))
-        .andExpect(jsonPath("$.sampleItems[1].revisionSourceItemName", is("パタンA")))
-        .andExpect(jsonPath("$.sampleItems[1].itemName", is("パタンA 修正版")));
+        .andExpect(jsonPath("$.sampleItems.length()", is(1)))
+        .andExpect(jsonPath("$.sampleItems[0].sourceSampleItemId", is((int) seed.sampleItemId())))
+        .andExpect(jsonPath("$.sampleItems[0].status", is("PLANNED")))
+        .andExpect(jsonPath("$.sampleItems[0].itemName", is("柄A 修正版")))
+        .andExpect(jsonPath("$.sampleItems[0].customerRequirement", is("青味を調整し、A柄/B柄の差分を確認")));
   }
 
   @Test
@@ -2147,7 +2218,7 @@ class TcpProductionApiApplicationTests {
   }
 
   @Test
-  void lockedCarryoverPatternsRejectCurrentRoundFeedbackAndStockMovement() throws Exception {
+  void reproofCopiedPatternsAcceptCurrentRoundFeedbackAndStockMovement() throws Exception {
     ProofSeed seed = seedProof("REPROOF_REQUIRED");
     insertFeedback(seed, "NG", "色味を再確認");
 
@@ -2169,29 +2240,12 @@ class TcpProductionApiApplicationTests {
             "select management_no from production_proof_requests where proof_request_id = ?",
             String.class,
             reproofId);
-    Long lockedSampleItemId =
+    Long reproofSampleItemId =
         jdbcTemplate.queryForObject(
-            "select sample_item_id from production_proof_sample_items where proof_request_id = ? and status = 'CARRIED_OVER_LOCKED'",
+            "select sample_item_id from production_proof_sample_items where proof_request_id = ? and status = 'PLANNED'",
             Long.class,
             reproofId);
     jdbcTemplate.update("update production_proof_requests set status = 'PROOF_SAMPLE_RECEIVING' where proof_request_id = ?", reproofId);
-
-    mockMvc
-        .perform(
-            put("/api/production/v1/proofs/{proofNo}/sample-feedback", reproofNo)
-                .header("Authorization", bearerToken())
-                .contentType("application/json")
-                .content(
-                    """
-                    {
-                      "items": [
-                        { "sampleItemId": %d, "decision": "OK" }
-                      ]
-                    }
-                    """
-                        .formatted(lockedSampleItemId)))
-        .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.code", is("PROOF_SAMPLE_CARRIED_OVER_LOCKED")));
 
     mockMvc
         .perform(
@@ -2207,9 +2261,27 @@ class TcpProductionApiApplicationTests {
                       "quantity": 1
                     }
                     """
-                        .formatted(lockedSampleItemId)))
-        .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.code", is("PROOF_SAMPLE_NOT_PRODUCTION_TARGET")));
+                        .formatted(reproofSampleItemId)))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.sampleStockMovements.length()", is(1)))
+        .andExpect(jsonPath("$.sampleStockMovements[0].sampleItemId", is((int) reproofSampleItemId.longValue())));
+
+    mockMvc
+        .perform(
+            put("/api/production/v1/proofs/{proofNo}/sample-feedback", reproofNo)
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "items": [
+                        { "sampleItemId": %d, "decision": "OK" }
+                      ]
+                    }
+                    """
+                        .formatted(reproofSampleItemId)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.sampleItems[0].feedback.decision", is("OK")));
   }
 
   @Test
@@ -2340,7 +2412,7 @@ class TcpProductionApiApplicationTests {
                 "$.deliveryAddressText",
                 is("Test Customer 納品先\n物流部 山田 太郎\n〒101-0001\n東京都千代田区1-1-1\nTEL 03-0000-0000")))
         .andExpect(jsonPath("$.skuItems.length()", is(1)))
-        .andExpect(jsonPath("$.skuItems[0].patternName", is("パタンA")))
+        .andExpect(jsonPath("$.skuItems[0].patternName", is("柄A")))
         .andExpect(jsonPath("$.skuItems[0].sourceFeedbackItemId", not(nullValue())))
         .andExpect(jsonPath("$.skuItems[0].sourceDesignFileId", is(12345)))
         .andExpect(jsonPath("$.skuItems[0].proofSampleAttemptCount", is(1)))
@@ -2460,11 +2532,10 @@ class TcpProductionApiApplicationTests {
 	                .header("Authorization", bearerToken())
 	                .contentType("application/json")
 	                .content(
-	                    """
-	                    {
-	                      "customerOrderNo": "PO-V9",
-	                      "labelTitle": "V9専用ラベルタイトル",
-	                      "productionNote": "生産メモ",
+		                    """
+		                    {
+		                      "labelTitle": "V9専用ラベルタイトル",
+		                      "productionNote": "生産メモ",
 	                      "deliveryNote": "納品メモ",
 	                      "releaseType": "NEW",
 	                      "deliveryNoteType": "TEMPORARY",
@@ -2588,12 +2659,229 @@ class TcpProductionApiApplicationTests {
 	        .andExpect(jsonPath("$.items[0].manufacturingAmount").doesNotExist());
 	  }
 
+  @Test
+  void deletesProductionSkuItemFromPatternBreakdown() throws Exception {
+    ProofSeed seed = seedProof("PROOF_APPROVED");
+    insertFeedback(seed, "OK", null);
+    long packageId = IDS.incrementAndGet();
+    jdbcTemplate.update(
+        """
+        insert into production_delivery_packages
+          (production_delivery_package_id, case_id, source_proof_request_id, package_status)
+        values (?, ?, ?, 'WAITING_PRODUCTION_ORDER')
+        """,
+        packageId,
+        seed.caseId(),
+        seed.proofId());
+
+    JsonNode initialBody =
+        objectMapper.readTree(
+            mockMvc
+                .perform(
+                    get("/api/production/v1/production-delivery-packages/by-case/{caseId}", seed.caseId())
+                        .header("Authorization", bearerToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.skuItems.length()", is(1)))
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+    long skuItemId = initialBody.get("skuItems").get(0).get("skuItemId").asLong();
+    jdbcTemplate.update(
+        """
+        insert into business_files
+          (biz_type, biz_id, case_id, file_type, file_name, file_url)
+        values ('production_sku_item', ?, ?, 'plate_release_artwork', '柄A-下版後生産資料.pdf', '/files/v29-artwork.pdf')
+        """,
+        String.valueOf(skuItemId),
+        seed.caseId());
+
+    mockMvc
+        .perform(
+            delete("/api/production/v1/production-delivery-packages/{packageId}/sku-items/{skuItemId}", packageId, skuItemId)
+                .header("Authorization", bearerToken()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.skuItems.length()", is(0)));
+
+    org.assertj.core.api.Assertions.assertThat(
+            jdbcTemplate.queryForObject(
+                "select excluded_from_production from production_sku_items where production_sku_item_id = ?",
+                Boolean.class,
+                skuItemId))
+        .isTrue();
+    org.assertj.core.api.Assertions.assertThat(
+            jdbcTemplate.queryForObject(
+                """
+                select count(*)
+                from production_delivery_plan_items i
+                join production_delivery_plans p on p.production_delivery_plan_id = i.delivery_plan_id
+                where p.package_id = ?
+                  and i.sku_item_id = ?
+                """,
+                Long.class,
+                packageId,
+                skuItemId))
+        .isEqualTo(0L);
+    org.assertj.core.api.Assertions.assertThat(
+            jdbcTemplate.queryForObject(
+                "select count(*) from business_files where biz_type = 'production_sku_item' and biz_id = ?",
+                Long.class,
+                String.valueOf(skuItemId)))
+        .isEqualTo(0L);
+  }
+
+  @Test
+  void productionPackageStatusWritesCaseHistoryAndRejectsNonSelfFactoryShipment() throws Exception {
+    ProofSeed seed = seedProof("PROOF_APPROVED");
+    long packageId = IDS.incrementAndGet();
+    jdbcTemplate.update(
+        """
+        insert into production_delivery_packages
+          (production_delivery_package_id, case_id, source_proof_request_id, package_status)
+        values (?, ?, ?, 'PRODUCTION_IN_PROGRESS')
+        """,
+        packageId,
+        seed.caseId(),
+        seed.proofId());
+    jdbcTemplate.update(
+        """
+        insert into production_routes (package_id, production_route_type, factory_name)
+        values (?, 'IN_HOUSE_FACTORY', '自社工場')
+        """,
+        packageId);
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/production-delivery-packages/{packageId}/status", packageId)
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content("{\"status\": \"SHIPPED\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.caseStatus", is("SHIPPED")))
+        .andExpect(jsonPath("$.packageStatus", is("SHIPPED")));
+
+    Long historyCount =
+        jdbcTemplate.queryForObject(
+            """
+            select count(*)
+            from core_case_status_history
+            where case_id = ?
+              and from_status = 'PROOF_APPROVED'
+              and to_status = 'SHIPPED'
+              and reason = '工場発送済み'
+              and related_document_type = 'production_delivery_package'
+              and related_document_id = ?
+            """,
+            Long.class,
+            seed.caseId(),
+            String.valueOf(packageId));
+	    org.assertj.core.api.Assertions.assertThat(historyCount).isEqualTo(1L);
+
+	    ProofSeed legacySelfFactorySeed = seedProof("PRODUCTION_IN_PROGRESS");
+	    long legacySelfFactoryPackageId = IDS.incrementAndGet();
+	    jdbcTemplate.update(
+	        """
+	        insert into production_delivery_packages
+	          (production_delivery_package_id, case_id, source_proof_request_id, package_status)
+	        values (?, ?, ?, 'PRODUCTION_IN_PROGRESS')
+	        """,
+	        legacySelfFactoryPackageId,
+	        legacySelfFactorySeed.caseId(),
+	        legacySelfFactorySeed.proofId());
+	    jdbcTemplate.update(
+	        """
+	        insert into production_routes (package_id, factory_id, factory_name)
+	        values (?, 101, '東京第一工場')
+	        """,
+	        legacySelfFactoryPackageId);
+
+	    mockMvc
+	        .perform(
+	            post("/api/production/v1/production-delivery-packages/{packageId}/status", legacySelfFactoryPackageId)
+	                .header("Authorization", bearerToken())
+	                .contentType("application/json")
+	                .content("{\"status\": \"SHIPPED\"}"))
+	        .andExpect(status().isOk())
+	        .andExpect(jsonPath("$.route.productionRouteType", is("IN_HOUSE_FACTORY")))
+	        .andExpect(jsonPath("$.caseStatus", is("SHIPPED")));
+
+	    ProofSeed cancelSeed = seedProof("PRODUCTION_IN_PROGRESS");
+	    long cancelPackageId = IDS.incrementAndGet();
+	    jdbcTemplate.update(
+	        """
+	        insert into production_delivery_packages
+	          (production_delivery_package_id, case_id, source_proof_request_id, package_status)
+	        values (?, ?, ?, 'PRODUCTION_IN_PROGRESS')
+	        """,
+	        cancelPackageId,
+	        cancelSeed.caseId(),
+	        cancelSeed.proofId());
+	    jdbcTemplate.update(
+	        """
+	        insert into production_routes (package_id, production_route_type, factory_name)
+	        values (?, 'IN_HOUSE_FACTORY', '自社工場')
+	        """,
+	        cancelPackageId);
+
+	    mockMvc
+	        .perform(
+	            post("/api/production/v1/production-delivery-packages/{packageId}/status", cancelPackageId)
+	                .header("Authorization", bearerToken())
+	                .contentType("application/json")
+	                .content("{\"status\": \"LOST_OR_CANCELLED\"}"))
+	        .andExpect(status().isOk())
+	        .andExpect(jsonPath("$.caseStatus", is("LOST_OR_CANCELLED")))
+	        .andExpect(jsonPath("$.packageStatus", is("LOST_OR_CANCELLED")));
+
+	    Long cancelHistoryCount =
+	        jdbcTemplate.queryForObject(
+	            """
+	            select count(*)
+	            from core_case_status_history
+	            where case_id = ?
+	              and from_status = 'PRODUCTION_IN_PROGRESS'
+	              and to_status = 'LOST_OR_CANCELLED'
+	              and reason = '工場取消'
+	              and related_document_type = 'production_delivery_package'
+	              and related_document_id = ?
+	            """,
+	            Long.class,
+	            cancelSeed.caseId(),
+	            String.valueOf(cancelPackageId));
+	    org.assertj.core.api.Assertions.assertThat(cancelHistoryCount).isEqualTo(1L);
+
+	    ProofSeed outsourcedSeed = seedProof("PROOF_APPROVED");
+    long outsourcedPackageId = IDS.incrementAndGet();
+    jdbcTemplate.update(
+        """
+        insert into production_delivery_packages
+          (production_delivery_package_id, case_id, source_proof_request_id, package_status)
+        values (?, ?, ?, 'PRODUCTION_IN_PROGRESS')
+        """,
+        outsourcedPackageId,
+        outsourcedSeed.caseId(),
+        outsourcedSeed.proofId());
+    jdbcTemplate.update(
+        """
+        insert into production_routes (package_id, production_route_type, factory_name)
+        values (?, 'OUTSOURCED_FACTORY', '外部委託工場')
+        """,
+        outsourcedPackageId);
+
+    mockMvc
+        .perform(
+            post("/api/production/v1/production-delivery-packages/{packageId}/status", outsourcedPackageId)
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content("{\"status\": \"SHIPPED\"}"))
+        .andExpect(status().isBadRequest());
+  }
+
 	  @Test
 	  void productionContactAggregatesSkuItemsByOriginalReproofStyleChain() throws Exception {
     ProofSeed seed = seedProof("PROOF_APPROVED");
-    long okFirstRoundSampleItemId = insertSampleItem(seed.proofId(), seed.caseId(), "パタンB");
+    long okFirstRoundSampleItemId = insertSampleItem(seed.proofId(), seed.caseId(), "柄B");
     ProofSeed okFirstRoundSeed =
-        new ProofSeed(seed.caseId(), seed.artworkDataId(), seed.proofId(), seed.proofNo(), okFirstRoundSampleItemId);
+        new ProofSeed(seed.caseId(), seed.artworkDataId(), seed.proofId(), seed.proofNo(), okFirstRoundSampleItemId, firstColorCandidateId(okFirstRoundSampleItemId));
     insertFeedback(okFirstRoundSeed, "OK", null);
     jdbcTemplate.update(
         """
@@ -2641,7 +2929,7 @@ class TcpProductionApiApplicationTests {
         insert into production_proof_sample_items
           (sample_item_id, proof_request_id, case_id, source_sample_item_id, item_name,
            customer_requirement, customer_file_id, planned_quantity, status, sort_order)
-        values (?, ?, ?, ?, 'パタンA 再校正改名', '顧客要望', 22222, 5, 'PLANNED', 10)
+        values (?, ?, ?, ?, '柄A 再校正改名', '顧客要望', 22222, 5, 'PLANNED', 10)
         """,
         reproofSampleItemId,
         reproofId,
@@ -2687,17 +2975,17 @@ class TcpProductionApiApplicationTests {
                 .header("Authorization", bearerToken()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.skuItems.length()", is(2)))
-        .andExpect(jsonPath("$.colorPrintInstruction", containsString("校正OKパタン")))
-        .andExpect(jsonPath("$.colorPrintInstruction", containsString("パタンA")))
-        .andExpect(jsonPath("$.colorPrintInstruction", containsString("パタンB")))
-        .andExpect(jsonPath("$.skuItems[*].patternName", hasItems("パタンA", "パタンB")))
-        .andExpect(jsonPath("$.skuItems[0].patternName", is("パタンA")))
+        .andExpect(jsonPath("$.colorPrintInstruction", containsString("校正OK柄")))
+        .andExpect(jsonPath("$.colorPrintInstruction", containsString("柄A")))
+        .andExpect(jsonPath("$.colorPrintInstruction", containsString("柄B")))
+        .andExpect(jsonPath("$.skuItems[*].patternName", hasItems("柄A", "柄B")))
+        .andExpect(jsonPath("$.skuItems[0].patternName", is("柄A")))
         .andExpect(jsonPath("$.skuItems[0].sourceDesignFileId", is(22222)))
         .andExpect(jsonPath("$.skuItems[0].proofSampleAttemptCount", is(2)))
         .andExpect(jsonPath("$.skuItems[0].proofInternalDistributionQuantity", is(8)))
         .andExpect(jsonPath("$.skuItems[0].proofCustomerSendQuantity", is(32)))
         .andExpect(jsonPath("$.skuItems[0].manufacturingTotalQuantity", is(40)))
-        .andExpect(jsonPath("$.skuItems[1].patternName", is("パタンB")))
+        .andExpect(jsonPath("$.skuItems[1].patternName", is("柄B")))
         .andExpect(jsonPath("$.skuItems[1].proofSampleAttemptCount", is(1)))
         .andExpect(jsonPath("$.skuItems[1].proofInternalDistributionQuantity", is(2)))
         .andExpect(jsonPath("$.skuItems[1].proofCustomerSendQuantity", is(18)))
@@ -2853,9 +3141,9 @@ class TcpProductionApiApplicationTests {
         """,
         proofId,
         caseId);
-    long sampleItemId = insertSampleItem(proofId, caseId, "パタンA");
+    long sampleItemId = insertSampleItem(proofId, caseId, "柄A");
     insertRequiredArtworkFormValues(proofId);
-    return new ProofSeed(caseId, artworkId, proofId, proofNo, sampleItemId);
+    return new ProofSeed(caseId, artworkId, proofId, proofNo, sampleItemId, firstColorCandidateId(sampleItemId));
   }
 
   private void insertRequiredArtworkFormValues(long proofId) {
@@ -2886,18 +3174,63 @@ class TcpProductionApiApplicationTests {
         caseId,
         itemName,
         (int) (sampleItemId % 1000));
+    insertColorCandidate(sampleItemId, proofId, caseId, "標準色", 5, true);
     return sampleItemId;
+  }
+
+  private void insertColorCandidate(
+      long sampleItemId, long proofId, long caseId, String colorName, int plannedQuantity, boolean finalSelected) {
+    jdbcTemplate.update(
+        """
+        insert into production_proof_sample_item_colors
+          (sample_item_id, proof_request_id, case_id, color_name, planned_quantity, final_selected, sort_order)
+        values (?, ?, ?, ?, ?, ?, 10)
+        """,
+        sampleItemId,
+        proofId,
+        caseId,
+        colorName,
+        plannedQuantity,
+        finalSelected);
+  }
+
+  private long firstColorCandidateId(long sampleItemId) {
+    return jdbcTemplate.queryForObject(
+        """
+        select color_candidate_id
+        from production_proof_sample_item_colors
+        where sample_item_id = ?
+        order by sort_order, color_candidate_id
+        limit 1
+        """,
+        Long.class,
+        sampleItemId);
+  }
+
+  private long colorCandidateIdByName(long sampleItemId, String colorName) {
+    return jdbcTemplate.queryForObject(
+        """
+        select color_candidate_id
+        from production_proof_sample_item_colors
+        where sample_item_id = ?
+          and color_name = ?
+        """,
+        Long.class,
+        sampleItemId,
+        colorName);
   }
 
   private void insertShipment(ProofSeed seed, String destinationType, int quantity) {
     jdbcTemplate.update(
         """
         insert into production_proof_sample_shipments
-          (proof_request_id, sample_item_id, case_id, destination_type, recipient_name, quantity)
-        values (?, ?, ?, ?, ?, ?)
+          (proof_request_id, sample_item_id, color_candidate_id, color_name, case_id, destination_type, recipient_name, quantity)
+        values (?, ?, ?, ?, ?, ?, ?, ?)
         """,
         seed.proofId(),
         seed.sampleItemId(),
+        seed.colorCandidateId(),
+        "標準色",
         seed.caseId(),
         destinationType,
         destinationType,
@@ -3075,7 +3408,7 @@ class TcpProductionApiApplicationTests {
   }
 
   private record ProofSeed(
-      long caseId, long artworkDataId, long proofId, String proofNo, long sampleItemId) {}
+      long caseId, long artworkDataId, long proofId, String proofNo, long sampleItemId, long colorCandidateId) {}
 
   private record ReprintSourcePackageSeed(long caseId, long packageId, long skuAId, long skuBId) {}
 

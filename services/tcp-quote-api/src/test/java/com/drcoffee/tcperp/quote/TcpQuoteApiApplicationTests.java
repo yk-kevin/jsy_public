@@ -20,6 +20,7 @@ import com.drcoffee.tcperp.common.security.JwtService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -267,6 +268,52 @@ class TcpQuoteApiApplicationTests {
                         "\"totalAmount\": 500000, \"approvedLowMargin\": true")))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.status", is("PENDING_CUSTOMER_CONFIRMATION")));
+  }
+
+  @Test
+  void sampleFeedbackCreatesProofSampleItemsFromCaseStyleCount() throws Exception {
+    long caseId = 3901;
+    insertCase(caseId, "QF-TEST-PROOF-3901", 4);
+
+    mockMvc
+        .perform(
+            post("/api/quote/v1/quote-feedback")
+                .header("Authorization", bearerToken())
+                .contentType("application/json")
+                .content(
+                    """
+                    {
+                      "caseId": 3901,
+                      "decision": "sample",
+                      "comment": "顧客が校正サンプルを希望"
+                    }
+                    """))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.caseBrief.status", is("PROOF_REQUEST_CREATED")));
+
+    Long proofRequestId =
+        jdbcTemplate.queryForObject(
+            "select proof_request_id from production_proof_requests where case_id = ?",
+            Long.class,
+            caseId);
+    assertNotNull(proofRequestId);
+    assertEquals(
+        4,
+        jdbcTemplate.queryForObject(
+            "select design_count from production_proof_requests where proof_request_id = ?",
+            Integer.class,
+            proofRequestId));
+    List<String> itemNames =
+        jdbcTemplate.queryForList(
+            """
+            select item_name
+            from production_proof_sample_items
+            where proof_request_id = ?
+            order by sort_order
+            """,
+            String.class,
+            proofRequestId);
+    assertEquals(List.of("柄1", "柄2", "柄3", "柄4"), itemNames);
   }
 
   @Test
@@ -795,16 +842,21 @@ class TcpQuoteApiApplicationTests {
   }
 
   private void insertCase(long caseId, String caseNo) {
+    insertCase(caseId, caseNo, 3);
+  }
+
+  private void insertCase(long caseId, String caseNo, int styleCount) {
     jdbcTemplate.update(
         """
         insert into core_cases
           (case_id, case_no, customer_id, customer_name, sales_user_id, status, product_name,
-           product_category, expected_quantity, expected_delivery_date)
+           product_category, expected_quantity, expected_delivery_date, style_count)
         values (?, ?, 1, 'Grid Test Customer', 1, 'ROUGH_QUOTE_PENDING_COSTING',
-                'アクリルスタンド', 'アクリルスタンド', 16200, DATE '2026-05-20')
+                'アクリルスタンド', 'アクリルスタンド', 16200, DATE '2026-05-20', ?)
         """,
         caseId,
-        caseNo);
+        caseNo,
+        styleCount);
   }
 
   private JsonNode readJson(MvcResult result) throws Exception {

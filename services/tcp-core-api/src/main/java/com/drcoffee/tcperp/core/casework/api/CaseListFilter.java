@@ -4,7 +4,7 @@ import java.time.LocalDate;
 
 public record CaseListFilter(
     String statusGroup,
-    String quoteStatus,
+    String caseStatus,
     String caseNo,
     String customer,
     LocalDate deliveryStart,

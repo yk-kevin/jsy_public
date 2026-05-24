@@ -11,7 +11,7 @@ import type {
   UpdateGridTemplateInput
 } from '@tcp/api-client';
 import type { TableColumnsType } from 'antd';
-import { Alert, Button, Card, Descriptions, Empty, Input, Modal, Select, Space, Spin, Switch, Table, Tabs, Tag, message } from 'antd';
+import { Alert, Button, Card, Descriptions, Empty, Input, Modal, Select, Space, Spin, Table, Tabs, Tag, message } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { can, currentUser } from '../../auth/permissions';
@@ -20,57 +20,9 @@ import { useDropdownOptions } from '../../hooks/useDropdownOptions';
 import { platformClient } from '../../services/platformClient';
 
 const blank = '-';
-const caseTemplateModules = [
-  {
-    role: 'spec_template',
-    switchLabel: '仕様書テンプレート',
-    tabLabel: '仕様書テンプレート',
-    sheetLabel: '仕様書テンプレート',
-    message: 'この原価計算テンプレートで有効にする共通仕様書テンプレート',
-    description: '案件作成時の原価計算へあわせて反映します。包装仕様、画像、添付ファイル説明は案件単位の資料として管理し、数量別原価計算には含めません。'
-  },
-  {
-    role: 'style_detail_template',
-    switchLabel: '柄別内訳/数量テンプレート',
-    tabLabel: '柄別内訳/数量',
-    sheetLabel: '柄別内訳 / 数量テンプレート',
-    message: '標準の柄別内訳・数量シートを有効化します',
-    description: 'テンプレートでは標準項目 key を管理します。案件へ反映後は Web グリッドでスタイルと数量を行単位で追加・削除・編集します。'
-  },
-  {
-    role: 'content_template',
-    switchLabel: 'セット内容/図柄テンプレート',
-    tabLabel: 'セット内容/図柄',
-    sheetLabel: 'セット内容 / 図柄テンプレート',
-    message: '標準のセット内容・図柄モジュールを有効化します',
-    description: 'テンプレート上で管理する標準項目 key です。有効化後は原価計算テンプレートから案件へ反映し、案件単位の資料編集として扱います。数量別原価計算には含めません。'
-  }
-];
-const caseTemplateSheetRoles = caseTemplateModules.map((module) => module.role);
-const activeCaseTemplateSheetRoles = new Set(caseTemplateSheetRoles);
-const disabledCaseTemplateSheetRoles = new Set(caseTemplateSheetRoles.map((role) => `disabled_${role}`));
-const caseTemplateSheetRoleLabels: Record<string, string> = Object.fromEntries(caseTemplateModules.map((module) => [module.role, module.sheetLabel]));
-const nonCostGridSheetRoles = new Set([...activeCaseTemplateSheetRoles, ...disabledCaseTemplateSheetRoles]);
 
 function isSummaryTemplateRow(row: GridTemplateRow) {
   return row.rowKey === 'summary';
-}
-
-function normalizeCaseTemplateSheetRole(sheetRole: string) {
-  return sheetRole.replace(/^disabled_/, '');
-}
-
-function isCaseTemplateSheet(sheet: GridTemplateSheet) {
-  return activeCaseTemplateSheetRoles.has(sheet.sheetRole) || disabledCaseTemplateSheetRoles.has(sheet.sheetRole);
-}
-
-function isActiveCaseTemplateSheet(sheet: GridTemplateSheet) {
-  return activeCaseTemplateSheetRoles.has(sheet.sheetRole);
-}
-
-function caseTemplateModuleForRole(sheetRole: string) {
-  const normalizedRole = normalizeCaseTemplateSheetRole(sheetRole);
-  return caseTemplateModules.find((module) => module.role === normalizedRole);
 }
 
 function statusColor(status: string) {
@@ -98,109 +50,8 @@ function cloneDetail(detail: GridTemplateDetail): GridTemplateDetail {
   return JSON.parse(JSON.stringify(detail)) as GridTemplateDetail;
 }
 
-const packagingSpecFields = [
-  { rowKey: 'master_carton_quantity', label: '主箱入数', inputType: 'number', helper: '包装仕様入力' },
-  { rowKey: 'outer_carton_quantity', label: '外箱入数', inputType: 'number', helper: '包装仕様入力' },
-  { rowKey: 'delivery_document_type', label: '納品書', inputType: 'select', helper: '仮納品書 / 指定仮納品書 / 指定納品書' },
-  { rowKey: 'packaging_attachments', label: '添付資料', inputType: 'file', helper: '包装図・画像・補足資料' }
-];
-const setContentPatternFields = [{ rowKey: 'set_content_pattern_files', label: 'セット内容 / 図柄', inputType: 'file', helper: 'アップロード資料' }];
-
-function standardCaseTemplateSheets(): GridTemplateSheet[] {
-  const now = Date.now();
-  const formColumns: GridTemplateColumn[] = [
-    { id: -(now + 1), columnKey: 'A', columnRef: 'A', label: '入力フィールド', valueType: 'text', sourceType: 'manual', sourceField: '' },
-    { id: -(now + 2), columnKey: 'B', columnRef: 'B', label: '入力タイプ', valueType: 'text', sourceType: 'manual', sourceField: '' },
-    { id: -(now + 3), columnKey: 'C', columnRef: 'C', label: '画像枠', valueType: 'text', sourceType: 'manual', sourceField: '' },
-    { id: -(now + 4), columnKey: 'D', columnRef: 'D', label: '必須', valueType: 'text', sourceType: 'manual', sourceField: '' },
-    { id: -(now + 5), columnKey: 'E', columnRef: 'E', label: '備考', valueType: 'text', sourceType: 'manual', sourceField: '' }
-  ];
-  const makeFormSheet = (
-    offset: number,
-    sheetName: string,
-    sheetRole: string,
-    rowLabels: Array<{ rowKey: string; label: string; inputType?: string; helper?: string }>
-  ) => {
-    const rows: GridTemplateRow[] = rowLabels.map(({ rowKey, label }, index) => ({
-      id: -(now + offset + index + 1),
-      rowKey,
-      rowNo: index + 1,
-      label
-    }));
-    const cells: GridTemplateCell[] = rows.flatMap((row, rowIndex) =>
-      formColumns.map((column, columnIndex) => ({
-        id: -(now + offset + 100 + rowIndex * formColumns.length + columnIndex),
-        rowKey: row.rowKey,
-        columnKey: column.columnKey,
-        cellRef: `${column.columnRef}${row.rowNo}`,
-        cellRole: 'input',
-        valueType: column.valueType,
-        defaultValue:
-          column.columnKey === 'A'
-            ? row.label
-            : column.columnKey === 'B'
-              ? rowLabels.find((item) => item.rowKey === row.rowKey)?.inputType ?? (row.rowKey.includes('image') ? 'image' : 'text')
-              : '',
-        formulaText: '',
-        editable: true,
-        sensitive: false
-      }))
-    );
-    return {
-      id: -(now + offset),
-      sheetName,
-      sheetRole,
-      rows,
-      columns: formColumns.map((column, index) => ({ ...column, id: -(now + offset + 50 + index) })),
-      cells
-    };
-  };
-  const styleColumns: GridTemplateColumn[] = [
-    { id: -(now + 2101), columnKey: 'product_code', columnRef: 'A', label: '商品コード', valueType: 'text', sourceType: 'manual', sourceField: '' },
-    { id: -(now + 2102), columnKey: 'product_name', columnRef: 'B', label: '商品名', valueType: 'text', sourceType: 'manual', sourceField: '' },
-    { id: -(now + 2103), columnKey: 'sample_submit_quantity', columnRef: 'C', label: 'サンプル提出分', valueType: 'number', sourceType: 'manual', sourceField: '' },
-    { id: -(now + 2104), columnKey: 'sample_spare_quantity', columnRef: 'D', label: 'サンプル予備分', valueType: 'number', sourceType: 'manual', sourceField: '' },
-    { id: -(now + 2105), columnKey: 'delivery_quantity', columnRef: 'E', label: '納品数量', valueType: 'number', sourceType: 'manual', sourceField: '' },
-    { id: -(now + 2106), columnKey: 'delivery_spare_quantity', columnRef: 'F', label: '急変予備', valueType: 'number', sourceType: 'manual', sourceField: '' },
-    { id: -(now + 2107), columnKey: 'production_total_quantity', columnRef: 'G', label: '製造合計数量', valueType: 'number', sourceType: 'formula', sourceField: '' }
-  ];
-  const styleRows: GridTemplateRow[] = Array.from({ length: 1 }, (_, index) => ({
-    id: -(now + 2200 + index),
-    rowKey: `style_line_${index + 1}`,
-    rowNo: index + 1,
-    label: `明細${index + 1}`
-  }));
-  const styleCells: GridTemplateCell[] = styleRows.flatMap((row, rowIndex) =>
-    styleColumns.map((column, columnIndex) => {
-      const totalColumn = column.columnKey === 'production_total_quantity';
-      return {
-        id: -(now + 2300 + rowIndex * styleColumns.length + columnIndex),
-        rowKey: row.rowKey,
-        columnKey: column.columnKey,
-        cellRef: `${column.columnRef}${row.rowNo}`,
-        cellRole: totalColumn ? 'formula' : 'input',
-        valueType: column.valueType,
-        defaultValue: '',
-        formulaText: totalColumn ? `C${row.rowNo}+D${row.rowNo}+E${row.rowNo}+F${row.rowNo}` : '',
-        editable: !totalColumn,
-        sensitive: false
-      };
-    })
-  );
-  const styleDetailSheet: GridTemplateSheet = {
-    id: -(now + 2000),
-    sheetName: '柄別内訳・数量テンプレート',
-    sheetRole: 'style_detail_template',
-    rows: styleRows,
-    columns: styleColumns,
-    cells: styleCells
-  };
-
-  return [
-    makeFormSheet(1000, '包装仕様テンプレート', 'spec_template', packagingSpecFields),
-    styleDetailSheet,
-    makeFormSheet(3000, 'セット内容・図柄テンプレート', 'content_template', setContentPatternFields)
-  ];
+function primaryCostGridSheet(sheets: GridTemplateSheet[]) {
+  return sheets.find((sheet) => sheet.sheetRole === 'cost_quantity') ?? sheets[0];
 }
 
 function buildUpdateInput(detail: GridTemplateDetail): UpdateGridTemplateInput {
@@ -654,8 +505,8 @@ export function CostGridTemplateDetailPage() {
 
 function TemplateEditor({ detail, saving, onSave }: { detail: GridTemplateDetail; saving: boolean; onSave: (draft: GridTemplateDetail) => Promise<void> }) {
   const [draft, setDraft] = useState<GridTemplateDetail>(() => cloneDetail(detail));
-  const [activeSheetId, setActiveSheetId] = useState<number | undefined>(() => detail.sheets[0]?.id);
-  const [selectedCellId, setSelectedCellId] = useState<number | undefined>(() => detail.sheets[0]?.cells[0]?.id);
+  const [activeSheetId, setActiveSheetId] = useState<number | undefined>(() => primaryCostGridSheet(detail.sheets)?.id);
+  const [selectedCellId, setSelectedCellId] = useState<number | undefined>(() => primaryCostGridSheet(detail.sheets)?.cells[0]?.id);
   const [parts, setParts] = useState<PlatformPart[]>([]);
   const [partMaterialOptions, setPartMaterialOptions] = useState<PlatformPartSourceOption[]>([]);
   const { options: sheetRoleOptions } = useDropdownOptions('template.sheet_role');
@@ -663,14 +514,14 @@ function TemplateEditor({ detail, saving, onSave }: { detail: GridTemplateDetail
   const { options: visibilityOptions } = useDropdownOptions('template.visibility');
   const { options: columnSourceOptions } = useDropdownOptions('template.column_source');
   const { options: partMaterialSourceOptions } = useDropdownOptions('template.part_material_source');
-  const { options: outputTargetScopeOptions } = useDropdownOptions('template.output_target_scope');
-  const { options: deliveryDocumentOptions } = useDropdownOptions('delivery.document_type');
+  const costSheetRoleOptions = useMemo(() => (sheetRoleOptions ?? []).filter((option) => option.value === 'cost_quantity'), [sheetRoleOptions]);
 
   useEffect(() => {
     const next = cloneDetail(detail);
+    const nextSheet = primaryCostGridSheet(next.sheets);
     setDraft(next);
-    setActiveSheetId(next.sheets[0]?.id);
-    setSelectedCellId(next.sheets[0]?.cells[0]?.id);
+    setActiveSheetId(nextSheet?.id);
+    setSelectedCellId(nextSheet?.cells[0]?.id);
   }, [detail]);
 
   useEffect(() => {
@@ -700,30 +551,6 @@ function TemplateEditor({ detail, saving, onSave }: { detail: GridTemplateDetail
         sheet.id === sheetId ? { ...sheet, rows: sheet.rows.map((row) => (row.rowKey === rowKey ? { ...row, ...patch } : row)) } : sheet
       )
     }));
-  };
-
-  const setCaseTemplateModuleEnabled = (role: string, enabled: boolean) => {
-    setDraft((current) => {
-      const moduleSheets = current.sheets.filter((sheet) => normalizeCaseTemplateSheetRole(sheet.sheetRole) === role);
-      const sheets = moduleSheets.length
-        ? current.sheets
-        : [...current.sheets, ...standardCaseTemplateSheets().filter((sheet) => sheet.sheetRole === role)];
-      const nextSheets = sheets.map((sheet) => {
-        if (normalizeCaseTemplateSheetRole(sheet.sheetRole) !== role) {
-          return sheet;
-        }
-        return {
-          ...sheet,
-          sheetRole: enabled ? role : `disabled_${role}`
-        };
-      });
-      const nextActiveSheet = enabled
-        ? nextSheets.find((sheet) => sheet.sheetRole === role)
-        : nextSheets.find((sheet) => !isCaseTemplateSheet(sheet));
-      setActiveSheetId(nextActiveSheet?.id);
-      setSelectedCellId(nextActiveSheet?.cells[0]?.id);
-      return { ...current, sheets: nextSheets };
-    });
   };
 
   const updateCell = (sheetId: number, cellId: number, patch: Partial<GridTemplateCell>) => {
@@ -1215,203 +1042,7 @@ function TemplateEditor({ detail, saving, onSave }: { detail: GridTemplateDetail
 
   const renderSheet = (sheet: GridTemplateSheet) => {
     const scrollX = Math.max(920, sheet.columns.length * 160);
-    const caseModule = caseTemplateModuleForRole(sheet.sheetRole);
     const visibleCostRows = sheet.sheetRole === 'cost_quantity' ? sheet.rows.filter((row) => !isSummaryTemplateRow(row)) : sheet.rows;
-    if (caseModule) {
-      const cellMap = new Map(sheet.cells.map((cell) => [`${cell.rowKey}:${cell.columnKey}`, cell]));
-      if (caseModule.role === 'spec_template') {
-        const fieldRows = packagingSpecFields.map((field) => {
-          const row = sheet.rows.find((item) => item.rowKey === field.rowKey);
-          return {
-            ...field,
-            title: row?.label ?? field.label,
-            onTitleChange: (value: string) => row && updateRow(sheet.id, row.rowKey, { label: value })
-          };
-        });
-        return (
-          <div className="template-module-config">
-            <section className="module-config-hero">
-              <div>
-                <span>{caseModule.tabLabel}</span>
-                <h3>{caseModule.sheetLabel}</h3>
-                <p>案件の包装仕様は Web フォームとして入力します。数量、納品書区分、添付資料だけを標準化します。</p>
-              </div>
-              <Tag color="blue">ACTIVE後案件へ反映</Tag>
-            </section>
-            <section className="module-config-panel">
-              <div className="module-config-grid">
-                <label>
-                  <span>モジュール名</span>
-                  <Input value={sheet.sheetName} onChange={(event) => updateSheet(sheet.id, { sheetName: event.target.value })} />
-                </label>
-                <label>
-                  <span>用途</span>
-                  <Input value="包装仕様 / 納品書 / 添付資料" disabled />
-                </label>
-                <div>
-                  <span>標準 key</span>
-                  <strong>{fieldRows.length}</strong>
-                </div>
-                <div>
-                  <span>案件内表示</span>
-                  <strong>Web フォーム</strong>
-                </div>
-              </div>
-            </section>
-            <section className="packaging-template-preview">
-              <div className="module-section-title">
-                <span>包装仕様フォーム</span>
-                <strong>案件ではこの Web 構造に沿って入力</strong>
-              </div>
-              <div className="packaging-template-form">
-                {fieldRows.slice(0, 2).map((field) => (
-                  <label key={field.rowKey}>
-                    <span>{field.inputType === 'number' ? '数量入力' : '入力'}</span>
-                    <Input value={field.title} onChange={(event) => field.onTitleChange(event.target.value)} />
-                  </label>
-                ))}
-                <label>
-                  <span>選択式</span>
-                  <Select
-                    value={fieldRows.find((field) => field.rowKey === 'delivery_document_type')?.title}
-                    options={outputTargetScopeOptions}
-                    disabled
-                  />
-                </label>
-              </div>
-              <div className="packaging-template-options">
-                <span>納品書選択肢</span>
-                {(deliveryDocumentOptions ?? []).map((option) => (
-                  <Tag key={String(option.value)}>{option.label}</Tag>
-                ))}
-              </div>
-              <div className="packaging-template-upload">
-                <UploadOutlined />
-                <div>
-                  <strong>{fieldRows.find((field) => field.rowKey === 'packaging_attachments')?.title ?? '添付資料'}</strong>
-                  <span>案件内でアップロードした包装図、スクリーンショット、PDF、PNG などの添付ファイル。</span>
-                </div>
-              </div>
-            </section>
-          </div>
-        );
-      }
-      if (caseModule.role === 'content_template') {
-        return (
-          <div className="template-module-config">
-            <section className="module-config-hero">
-              <div>
-                <span>{caseModule.tabLabel}</span>
-                <h3>{caseModule.sheetLabel}</h3>
-                <p>案件ではタイトルとアップロード枠だけを表示します。セット内容、図柄、画像、PDF などをまとめて添付します。</p>
-              </div>
-              <Tag color="blue">ACTIVE後案件へ反映</Tag>
-            </section>
-            <section className="module-config-panel">
-              <div className="module-config-grid">
-                <label>
-                  <span>モジュール名</span>
-                  <Input value={sheet.sheetName} onChange={(event) => updateSheet(sheet.id, { sheetName: event.target.value })} />
-                </label>
-                <label>
-                  <span>用途</span>
-                  <Input value="セット内容 / 図柄ファイル" disabled />
-                </label>
-                <div>
-                  <span>標準 key</span>
-                  <strong>1</strong>
-                </div>
-                <div>
-                  <span>案件内表示</span>
-                  <strong>タイトル + アップロード枠</strong>
-                </div>
-              </div>
-            </section>
-            <section className="set-content-template-preview">
-              <h3>セット内容 / 図柄</h3>
-              <div className="set-content-template-upload">
-                <UploadOutlined />
-                <span>この案件でファイルをアップロードします</span>
-              </div>
-            </section>
-          </div>
-        );
-      }
-      const fieldRows =
-        caseModule.role === 'style_detail_template'
-          ? sheet.columns.map((column) => ({
-              key: column.columnKey,
-              title: column.label,
-              type: column.valueType,
-              helper: column.sourceType === 'part_material' ? 'マスタ連携' : column.sourceType === 'formula' ? '自動計算' : '手入力',
-              onTitleChange: (value: string) => updateColumn(sheet.id, column.columnKey, { label: value }),
-              fixed: column.sourceType === 'formula'
-            }))
-          : sheet.rows.map((row) => ({
-              key: row.rowKey,
-              title: row.label,
-              type: cellMap.get(`${row.rowKey}:B`)?.defaultValue || 'text',
-              helper: cellMap.get(`${row.rowKey}:E`)?.defaultValue || '案件資料項目',
-              onTitleChange: (value: string) => updateRow(sheet.id, row.rowKey, { label: value }),
-              fixed: false
-            }));
-      return (
-        <div className="template-module-config">
-          <section className="module-config-hero">
-            <div>
-              <span>{caseModule.tabLabel}</span>
-              <h3>{caseModule.sheetLabel}</h3>
-              <p>{caseModule.description}</p>
-            </div>
-            <Tag color="blue">ACTIVE後案件へ反映</Tag>
-          </section>
-          <section className="module-config-panel">
-            <div className="module-config-grid">
-              <label>
-                <span>モジュール名</span>
-                <Input value={sheet.sheetName} onChange={(event) => updateSheet(sheet.id, { sheetName: event.target.value })} />
-              </label>
-              <label>
-                <span>用途</span>
-                <Input value={caseModule.sheetLabel} disabled />
-              </label>
-              <div>
-                <span>標準 key</span>
-                <strong>{fieldRows.length}</strong>
-              </div>
-              <div>
-                <span>案件内表示</span>
-                <strong>{caseModule.role === 'style_detail_template' ? 'Web 明細シート' : 'Web 資料カード'}</strong>
-              </div>
-            </div>
-          </section>
-          <section className="module-config-fields">
-            <div className="module-section-title">
-              <span>標準項目</span>
-              <strong>{caseModule.role === 'style_detail_template' ? '案件内の行単位明細を管理します。ここではプレビューグリッドを表示します。' : '案件内の資料カードを管理します。ここではプレビューグリッドを表示します。'}</strong>
-            </div>
-            <div className="module-field-grid">
-              {fieldRows.map((field) => (
-                <article key={field.key} className="module-field-card">
-                  <div className="module-field-card-header">
-                    <code>{field.key}</code>
-                    <Tag>{field.type}</Tag>
-                  </div>
-                  <label>
-                    <span>表示名</span>
-                    <Input value={field.title} disabled={field.fixed} onChange={(event) => field.onTitleChange(event.target.value)} />
-                  </label>
-                  <div className="module-field-helper">
-                    <span>用途</span>
-                    <strong>{text(field.helper)}</strong>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </section>
-        </div>
-      );
-    }
     return (
       <div className="template-sheet-view">
         <div className="template-intent-panel">
@@ -1436,7 +1067,7 @@ function TemplateEditor({ detail, saving, onSave }: { detail: GridTemplateDetail
             </label>
             <label>
               <span>用途</span>
-              <Select value={sheet.sheetRole} options={sheetRoleOptions} onChange={(value) => updateSheet(sheet.id, { sheetRole: value })} />
+              <Select value={sheet.sheetRole} options={costSheetRoleOptions} onChange={(value) => updateSheet(sheet.id, { sheetRole: value })} />
             </label>
             <div>
               <span>行数</span>
@@ -1481,75 +1112,23 @@ function TemplateEditor({ detail, saving, onSave }: { detail: GridTemplateDetail
     );
   };
 
-  const costTemplateSheet =
-    draft.sheets.find((sheet) => sheet.sheetRole === 'cost_quantity') ??
-    draft.sheets.find((sheet) => !nonCostGridSheetRoles.has(sheet.sheetRole));
-  const caseTemplateSheets = draft.sheets.filter(isCaseTemplateSheet);
-  const activeCaseTemplateSheets = caseTemplateSheets.filter(isActiveCaseTemplateSheet);
-  const isCaseTemplateModuleEnabled = (role: string) => activeCaseTemplateSheets.some((sheet) => sheet.sheetRole === role);
-  const activeCaseTemplateSheetsByRole = (role: string) => activeCaseTemplateSheets.filter((sheet) => sheet.sheetRole === role);
-  const renderCaseTemplateModule = (role: string) => {
-    const module = caseTemplateModules.find((item) => item.role === role);
-    const sheets = activeCaseTemplateSheetsByRole(role);
-    return sheets.length ? (
-      <Space direction="vertical" size={16} style={{ width: '100%' }}>
-        <Alert
-          showIcon
-          type="info"
-          message={module?.message ?? '案件テンプレートをACTIVEします'}
-          description={module?.description ?? '案件作成時の原価計算へあわせて反映し、案件単位の資料として管理します。'}
-        />
-        {sheets.map((sheet) => (
-          <section key={sheet.id} className="template-case-section">
-            {renderSheet(sheet)}
-          </section>
-        ))}
-      </Space>
-    ) : (
-      <Empty description={`${module?.tabLabel ?? '案件テンプレート'}は未有効です`} />
-    );
-  };
-  const templateTabs = [
-    ...(costTemplateSheet
-      ? [
-          {
-            key: String(costTemplateSheet.id),
-            label: `${costTemplateSheet.sheetName} (${costTemplateSheet.sheetRole})`,
-            children: renderSheet(costTemplateSheet)
-          }
-        ]
-      : []),
-    ...caseTemplateModules
-      .filter((module) => isCaseTemplateModuleEnabled(module.role))
-      .map((module) => ({
-        key: `case-template-${module.role}`,
-        label: module.tabLabel,
-        children: renderCaseTemplateModule(module.role)
-      }))
-  ];
-  const activeCaseTemplateSheet = activeCaseTemplateSheets.find((sheet) => sheet.id === activeSheetId);
-  const activeTemplateKey = activeCaseTemplateSheet
-    ? `case-template-${activeCaseTemplateSheet.sheetRole}`
-    : activeSheetId && activeSheetId === costTemplateSheet?.id
-      ? String(activeSheetId)
-      : templateTabs[0]?.key;
+  const costTemplateSheet = primaryCostGridSheet(draft.sheets);
+  const templateTabs = costTemplateSheet
+    ? [
+        {
+          key: String(costTemplateSheet.id),
+          label: `${costTemplateSheet.sheetName} (${costTemplateSheet.sheetRole})`,
+          children: renderSheet(costTemplateSheet)
+        }
+      ]
+    : [];
+  const activeTemplateKey = activeSheetId && activeSheetId === costTemplateSheet?.id ? String(activeSheetId) : templateTabs[0]?.key;
 
   return (
     <Space orientation="vertical" size={16} style={{ width: '100%' }}>
       <div className="qf-card">
         <Space orientation="vertical" size={16} style={{ width: '100%' }}>
           <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
-            {caseTemplateModules.map((module) => (
-              <Space key={module.role}>
-                <span>{module.switchLabel}</span>
-                <Switch
-                  checked={isCaseTemplateModuleEnabled(module.role)}
-                  checkedChildren="ACTIVE"
-                  unCheckedChildren="INACTIVE"
-                  onChange={(checked) => setCaseTemplateModuleEnabled(module.role, checked)}
-                />
-              </Space>
-            ))}
             <Button type="primary" loading={saving} onClick={() => void onSave(draft)}>
               {draft.template.status === 'PUBLISHED' ? '草稿として保存' : '保存'}
             </Button>
@@ -1578,13 +1157,6 @@ function TemplateEditor({ detail, saving, onSave }: { detail: GridTemplateDetail
         activeKey={activeTemplateKey}
         items={templateTabs}
         onChange={(key) => {
-          if (key.startsWith('case-template-')) {
-            const role = key.replace('case-template-', '');
-            const sheet = activeCaseTemplateSheetsByRole(role)[0];
-            setActiveSheetId(sheet?.id);
-            setSelectedCellId(sheet?.cells[0]?.id);
-            return;
-          }
           const sheet = costTemplateSheet?.id === Number(key) ? costTemplateSheet : undefined;
           setActiveSheetId(sheet?.id);
           setSelectedCellId(sheet?.cells[0]?.id);

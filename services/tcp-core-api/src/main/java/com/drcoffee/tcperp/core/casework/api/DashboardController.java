@@ -1,7 +1,7 @@
 package com.drcoffee.tcperp.core.casework.api;
 
 import com.drcoffee.tcperp.common.security.CurrentUser;
-import com.drcoffee.tcperp.common.domain.CaseQuoteStatus;
+import com.drcoffee.tcperp.common.domain.CaseStatus;
 import com.drcoffee.tcperp.core.casework.domain.CaseRecord;
 import com.drcoffee.tcperp.core.casework.infrastructure.JdbcCaseRepository;
 import java.sql.ResultSet;
@@ -55,17 +55,17 @@ class DashboardController {
 
   private List<KpiDto> kpis(List<CaseRecord> cases) {
     return List.of(
-        quoteKpi(CaseQuoteStatus.FIRST_QUOTE_IN_PROGRESS, cases),
-        quoteKpi(CaseQuoteStatus.REQUOTE_IN_PROGRESS, cases),
-        quoteKpi(CaseQuoteStatus.FINAL_QUOTE_IN_PROGRESS, cases),
-        quoteKpi(CaseQuoteStatus.QUOTE_CONFIRMED, cases),
-        quoteKpi(CaseQuoteStatus.QUOTE_TERMINATED, cases));
+        caseKpi(CaseStatus.WAITING_ESTIMATE, cases),
+        caseKpi(CaseStatus.ESTIMATE_PENDING_CUSTOMER_CONFIRMATION, cases),
+        caseKpi(CaseStatus.PROOF_REQUEST_CREATED, cases),
+        caseKpi(CaseStatus.PLATEMAKING_IN_PROGRESS, cases),
+        caseKpi(CaseStatus.PROOF_SAMPLE_RECEIVING, cases));
   }
 
-  private KpiDto quoteKpi(CaseQuoteStatus status, List<CaseRecord> cases) {
+  private KpiDto caseKpi(CaseStatus status, List<CaseRecord> cases) {
     return new KpiDto(
         status.label(),
-        cases.stream().filter(item -> status.equals(item.quoteStatus())).count(),
+        cases.stream().filter(item -> status.equals(item.status())).count(),
         status.name(),
         null);
   }
@@ -272,7 +272,7 @@ class DashboardController {
       ProofSummaryDto proofSummary,
       Long currentUserId) {}
 
-  record KpiDto(String title, long value, String quoteStatus, String statusGroup) {}
+  record KpiDto(String title, long value, String caseStatus, String statusGroup) {}
 
   record TodoDto(String no, String title, String ownerRole, String status) {}
 

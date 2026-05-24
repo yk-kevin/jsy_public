@@ -8,7 +8,6 @@ import { EstimateEditPage } from '../pages/estimates/EstimateEditPage';
 import { EstimateListPage } from '../pages/estimates/EstimateListPage';
 import { EstimateQuoteDocumentPage, EstimateQuotePreviewPage } from '../pages/estimates/EstimateQuotePreviewPage';
 import { FinanceOrderIssuePage } from '../pages/finance/FinanceOrderIssuePage';
-import { DeliveryPreparationPage } from '../pages/finalEstimates/DeliveryPreparationPage';
 import { ProductionInstructionPage } from '../pages/finalEstimates/ProductionInstructionPage';
 import { CustomerDetailPage } from '../pages/masters/CustomerDetailPage';
 import { CustomerMasterPage } from '../pages/masters/CustomerMasterPage';
@@ -19,6 +18,7 @@ import { PartMaterialDetailPage, PartMaterialMasterPage } from '../pages/masters
 import { ProductMasterPage } from '../pages/masters/ProductMasterPage';
 import { ProductTypeMasterPage } from '../pages/masters/ProductTypeMasterPage';
 import { SpecTemplateMasterPage } from '../pages/masters/SpecTemplateMasterPage';
+import { LabelTemplateMasterPage } from '../pages/masters/LabelTemplateMasterPage';
 import { ProductionPurchaseListPage } from '../pages/production/ProductionPurchaseListPage';
 import { ProofRequestTemplateDetailPage, ProofRequestTemplateMasterPage } from '../pages/masters/ProofRequestTemplateMasterPage';
 import { ProofDetailPage } from '../pages/proofs/ProofDetailPage';
@@ -50,7 +50,6 @@ export function AppRoutes() {
           <Route path="/proofs/:id/factory" element={<ProofFactoryPage />} />
           <Route path="/proofs/:id/receiving" element={<ProofReceivingPage />} />
           <Route path="/production/:id/instruction" element={<ProductionInstructionPage />} />
-          <Route path="/production/:id/delivery-preparation" element={<DeliveryPreparationPage />} />
           <Route path="/production/instructions" element={<ProductionPurchaseListPage />} />
           <Route path="/finance/:id/sales-posting" element={<FinanceOrderIssuePage />} />
           <Route path="/finance/sales-postings" element={<WorkflowCaseListPage title="売上計上・入金確認" breadcrumbParent="売上・入金管理" statusGroup="customerOrderPending" routeForCase={(caseNo) => `/finance/${encodeURIComponent(caseNo)}/sales-posting`} />} />
@@ -59,6 +58,7 @@ export function AppRoutes() {
           <Route path="/masters/customers/:customerId" element={<CustomerDetailPage />} />
           <Route path="/masters/products" element={<ProductMasterPage />} />
           <Route path="/masters/spec-templates" element={<SpecTemplateMasterPage />} />
+          <Route path="/masters/label-templates" element={<LabelTemplateMasterPage />} />
           <Route path="/masters/cost-grid-templates" element={<CostGridTemplateMasterPage />} />
           <Route path="/masters/cost-grid-templates/:templateVersionId" element={<CostGridTemplateDetailPage />} />
           <Route path="/masters/parts-materials" element={<PartMaterialMasterPage />} />

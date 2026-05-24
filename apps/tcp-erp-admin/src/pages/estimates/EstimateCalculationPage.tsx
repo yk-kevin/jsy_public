@@ -1081,7 +1081,7 @@ export function EstimateCalculationPage() {
   if (!canOpenPage) {
     return (
       <div className="page cost-workbench-page">
-        <PageHeader breadcrumb={['見積案件管理', '概算見積詳細']} title="数量別原価計算・概算見積ワークベンチ" />
+        <PageHeader breadcrumb={['案件管理', '概算見積詳細']} title="数量別原価計算・概算見積ワークベンチ" />
         <Alert showIcon type="warning" title="この情報を表示する権限がありません。" />
       </div>
     );
@@ -1090,7 +1090,7 @@ export function EstimateCalculationPage() {
   return (
     <div className="page cost-workbench-page">
       <PageHeader
-        breadcrumb={['見積案件管理', '概算見積詳細']}
+        breadcrumb={['案件管理', '概算見積詳細']}
         title="数量別原価計算・概算見積ワークベンチ"
         actions={
           <Space>

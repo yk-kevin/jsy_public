@@ -40,6 +40,7 @@ public record CaseRecord(
     String currentQuoteVersionNo,
     Integer quoteVersionCount,
     String latestQuoteNo,
+    String latestProofNo,
     Integer latestProofRoundNo,
     Integer reproofCount,
     Boolean firstProofDone,

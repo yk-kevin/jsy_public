@@ -70,7 +70,7 @@ export function SpecTemplateMasterPage() {
     <div className="page">
       <PageHeader
         title="仕様テンプレート"
-        breadcrumb={['SalesOne', 'マスタ管理', '仕様テンプレート']}
+        breadcrumb={['SL-Flow', 'マスタ管理', '仕様テンプレート']}
         actions={<Button type="primary" onClick={openCreate}>新規作成</Button>}
       />
       <Table

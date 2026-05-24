@@ -14,10 +14,13 @@ status
 product_name
 product_category
 expected_quantity
+style_count
 expected_delivery_date
 created_at
 updated_at
 ```
+
+`style_count` 是新規案件必填的 `柄数`，第一轮校正依頼创建或读取空明细时会按该值初始化 `production_proof_sample_items`，默认生成 `柄1...柄N`。
 
 ## CostCalculation 原価計算書
 
@@ -107,6 +110,8 @@ production_product_specifications.spec_template_id
 
 进入下版・生産連絡资料包时，系统只把模板值写入空白的仕様、梱包、ラベル、納品書和生产注意事项字段；已有人为填写的字段不被自动覆盖。
 
+`production_sku_items.excluded_from_production = true` 作为 `柄別内訳` 行删除标记使用。删除时不物理删除 SKU 行，以防 `source_sample_item_id` 在资料包聚合时被校正结果再次自动补齐；API 明细只返回未删除行，并同步清理该 SKU 关联的納品计划明细和 `production_sku_item` 文件记录。
+
 ## PlatformSpecTemplate 仕様テンプレート
 
 V11 新增 `platform_spec_templates`，用于按客户+商品精确匹配的规格预填。
@@ -140,6 +145,32 @@ sort_order
 ```
 
 自动匹配只接受 `customer_id + product_id` 精确命中。无精确模板时不做隐式 fallback，营业可在案件创建或编辑时手动选择。
+
+## PlatformLabelTemplate ラベルテンプレート
+
+V28 新增平台ラベルテンプレート主数据，用于下版・生産連絡的ラベル输出行定义。模板不写入生产状态，只决定前端输入、预览、印刷和 HTML 下载版式。
+
+```text
+platform_label_templates
+label_template_id
+template_code
+template_name
+label_purpose
+status
+sort_order
+remark
+
+platform_label_template_fields
+label_template_field_id
+label_template_id
+field_key
+field_label
+default_value
+sort_order
+status
+```
+
+`label_purpose` 使用 `COMMON` / `SAMPLE` / `MASS`。初始迁移种出 `STANDARD_4`、`STANDARD_5`、`STANDARD_6`，分别对应既有 4/5/6 行ラベル模板。
 
 ## ProductionSkuItem 柄別下版资料
 
@@ -204,6 +235,24 @@ V10 正式用途值：
 
 `production_delivery_document_confirmations.document_kind` 使用同一组用途值记录客サンプル納品書、版元サンプル納品書和量産納品書确认。V10 不自动拆分 `delivery_sales_posting_lines`；売上計上行拆分留给后续 delivery_finance 版本。
 
+V19 起下版・生産連絡不再把 `顧客注文書番号` 当作核心字段维护。客户注文書文件统一落在：
+
+```text
+business_files.biz_type = production_delivery_package
+business_files.biz_id = production_delivery_packages.production_delivery_package_id
+business_files.file_type = customer_order
+```
+
+V19 的工厂动作不新增案件主状态枚举；`production_delivery_packages.package_status` 与 `core_cases.status` 继续使用既有状态值：
+
+- `PRODUCTION_IN_PROGRESS`: 工場生産。
+- `SHIPPED`: 自社工厂発送済み。
+- `LOST_OR_CANCELLED`: 工厂取消或案件取消。
+
+每次状态推进必须写入 `core_case_status_history`，`related_document_type = production_delivery_package`，`related_document_id = production_delivery_packages.production_delivery_package_id`。
+
+自社工厂発送済み时，系统按 `production_delivery_addresses` 生成/推进 `production_delivery_document_confirmations`；他社/外包工厂不生成系统納品書，只能上传普通业务附件。
+
 ## Spec 仕様書
 
 ```text
@@ -262,7 +311,7 @@ reproof_comment
 
 再校正时会新建下一轮 `ProofRequest`，而不是只改当前状态。新轮次通过 `round_no` 表示第几回校正，通过 `previous_proof_id` / `parent_proof_no` 追溯上一轮；上一轮反馈原因记录在 `reproof_reason_types` 和 `reproof_comment`。
 
-校正阶段的明细对象使用 `production_proof_sample_items` 保存，但业务名称是 `パタン`，不是下版后的 `柄別`。`production_proof_sample_feedback_items.decision` 使用 `OK` / `NG` / `PARTIAL_OK`。再校正只复制非 OK パタン；`status = SAMPLE_NOT_REQUIRED` 的パタン表示本轮无需提交校正サンプル。
+校正阶段的明细对象使用 `production_proof_sample_items` 保存，业务名称统一为 `柄`。第一轮校正依頼由案件 `style_count` 自动生成 `柄1...柄N`；若首轮单头已存在但明细为空，读取详情时也会按该值补齐。营业可在校正依頼页面继续维护名称、颜色候选和数量。`production_proof_sample_item_colors` 保存每个柄的颜色候选、样品数量和最终採用色；工厂的校正サンプル送付记录 `production_proof_sample_shipments` 以 `sample_item_id + color_candidate_id` 为业务单位，并冗余保存 `color_name` 作为当时送付记录显示值；营业反馈 `production_proof_sample_feedback_items.decision` 只使用 `OK` / `NG`。再校正只复制非 OK 柄作为新轮次普通可编辑当前柄，并通过 `source_sample_item_id` 保留谱系；上一轮设计通过轮次页面查看，不再复制为锁定参考柄。`status = SAMPLE_NOT_REQUIRED` 的柄表示本轮无需提交校正サンプル。
 
 ## DeliveryPlan 納品计划
 

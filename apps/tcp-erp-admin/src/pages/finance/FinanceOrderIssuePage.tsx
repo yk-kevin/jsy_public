@@ -200,7 +200,7 @@ export function FinanceOrderIssuePage() {
     <div className="page">
       <PageHeader
         title="売上計上データ作成・入金確認"
-        breadcrumb={['TCP SalesOne', '売上・入金管理', '売上計上・入金確認', id ?? '—']}
+        breadcrumb={['SL-Flow', '売上・入金管理', '売上計上・入金確認', id ?? '—']}
       />
 
       {loadError ? <Alert style={{ marginBottom: 16 }} type="error" showIcon title="売上計上データの取得に失敗しました" description={loadError} /> : null}

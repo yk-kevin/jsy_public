@@ -94,6 +94,7 @@ export type CaseSummary = {
   currentQuoteVersionNo?: string;
   quoteVersionCount?: number;
   latestQuoteNo?: string;
+  latestProofNo?: string;
   latestProofRoundNo?: number;
   reproofCount?: number;
   firstProofDone?: boolean;

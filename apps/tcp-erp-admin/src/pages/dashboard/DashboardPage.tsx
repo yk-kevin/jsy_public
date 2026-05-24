@@ -34,10 +34,10 @@ export function DashboardPage() {
     <div className="page">
       <PageHeader
         title="販売管理システム"
-        breadcrumb={['SalesOne', 'ダッシュボード']}
+        breadcrumb={['SL-Flow', 'ダッシュボード']}
         sticky
         actionsPlacement="title"
-        actions={<Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/estimates/new')}>新規見積案件</Button>}
+        actions={<Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/estimates/new')}>新規案件</Button>}
       />
 
       <div className="kpi-grid">
@@ -48,7 +48,7 @@ export function DashboardPage() {
               title={item.title}
               value={item.value}
               suffix="件"
-              onClick={item.quoteStatus ? () => navigate(`/estimates?quoteStatus=${item.quoteStatus}`) : undefined}
+              onClick={item.caseStatus ? () => navigate(`/estimates?caseStatus=${item.caseStatus}`) : undefined}
             />
           );
         })}

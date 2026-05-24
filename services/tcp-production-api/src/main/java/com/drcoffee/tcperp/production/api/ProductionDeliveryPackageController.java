@@ -13,7 +13,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Locale;
@@ -22,6 +21,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -52,10 +52,6 @@ class ProductionDeliveryPackageController {
           "WAITING_PURCHASE_POSTING",
           "POSTED",
           "COMPLETED");
-  private static final String REPRINT_TYPE_FULL = "FULL";
-  private static final String REPRINT_TYPE_PARTIAL = "PARTIAL";
-  private static final String REPRINT_EXCLUDED_REASON = "部分再版対象外";
-  private static final String CARRIED_OVER_LOCKED = "CARRIED_OVER_LOCKED";
   private static final String OUTPUT_TARGET_IN_HOUSE_FACTORY = "IN_HOUSE_FACTORY";
   private static final String OUTPUT_TARGET_THIRD_PARTY = "THIRD_PARTY";
 
@@ -83,7 +79,6 @@ class ProductionDeliveryPackageController {
       throw business(HttpStatus.BAD_REQUEST, "REPRINT_SOURCE_NOT_READY", "完成後の案件のみ再版作成できます。");
     }
     long sourcePackageId = currentPackageId(sourceCaseId);
-    Set<Long> selectedSourceSkuIds = selectedReprintSkuIds(sourcePackageId, input);
     Long salesUserId = resolveReprintSalesUserId(input, user);
     long rootCaseId = source.reprintRootCaseId() == null ? source.caseId() : source.reprintRootCaseId();
     String rootCaseNo = rootCaseNo(rootCaseId);
@@ -117,9 +112,9 @@ class ProductionDeliveryPackageController {
         source.quoteRoundNo(),
         source.productName(),
         source.productCategory(),
-        source.expectedQuantity(),
-        source.actualQuantity(),
-        source.expectedQuantityCandidates(),
+        0,
+        0,
+        "0",
         source.styleCount(),
         source.expectedDeliveryDate(),
         source.expectedDeliveryStartDate(),
@@ -129,7 +124,7 @@ class ProductionDeliveryPackageController {
     appendCaseHistory(newCaseId, actorUserId, "再版案件作成", "case", String.valueOf(source.caseId()),
         "再版元案件: " + source.caseNo());
     copyLatestQuoteInstruction(source.caseId(), newCaseId, salesUserId);
-    long newPackageId = copyProductionPackage(sourcePackageId, newCaseId, selectedSourceSkuIds);
+    long newPackageId = copyProductionPackage(sourcePackageId, newCaseId);
     return reprintCase(newCaseId, newPackageId);
   }
 
@@ -143,10 +138,7 @@ class ProductionDeliveryPackageController {
   @PutMapping("/{packageId}")
   ProductionDeliveryPackageDto updatePackage(
       @PathVariable("packageId") long packageId, @RequestBody UpdatePackageInput input) {
-    PackageIdentity identity = packageIdentity(packageId);
-    if (input.customerOrderNo() != null) {
-      saveCustomerOrderNo(identity.caseId(), input.customerOrderNo());
-    }
+    requirePackage(packageId);
     jdbcTemplate.update(
         """
 	        update production_delivery_packages
@@ -205,9 +197,13 @@ class ProductionDeliveryPackageController {
 
   @PostMapping("/{packageId}/status")
   ProductionDeliveryPackageDto updatePackageStatus(
-      @PathVariable("packageId") long packageId, @RequestBody UpdatePackageStatusInput input) {
+      @PathVariable("packageId") long packageId, @RequestBody UpdatePackageStatusInput input, CurrentUser user) {
     PackageIdentity identity = packageIdentity(packageId);
     String nextStatus = defaultString(input.status(), "PRODUCTION_IN_PROGRESS");
+    requireStatusRole(nextStatus, user);
+    if ("SHIPPED".equals(nextStatus) && !"IN_HOUSE_FACTORY".equals(routeState(packageId).productionRouteType())) {
+      throw business(HttpStatus.BAD_REQUEST, "DELIVERY_NOTE_ROUTE_NOT_ALLOWED", "他社工場はシステム納品書の発送済み処理対象外です。");
+    }
     jdbcTemplate.update(
         "update production_delivery_packages set package_status = ? where production_delivery_package_id = ?",
         nextStatus,
@@ -216,6 +212,7 @@ class ProductionDeliveryPackageController {
         "update core_cases set status = ?, updated_at = current_timestamp where case_id = ?",
         nextStatus,
         identity.caseId());
+    appendProductionStatusHistory(identity, nextStatus, user, input.reason());
     return aggregate(packageId);
   }
 
@@ -304,54 +301,6 @@ class ProductionDeliveryPackageController {
                 rs.getString("sales_group"),
                 rs.getObject("reprint_root_case_id", Long.class)),
         caseId);
-  }
-
-  private Set<Long> selectedReprintSkuIds(long sourcePackageId, ReprintCaseInput input) {
-    List<SourceSkuSelectionRow> sourceRows =
-        jdbcTemplate.query(
-            """
-            select production_sku_item_id, excluded_from_production
-            from production_sku_items
-            where package_id = ?
-            order by sort_order, production_sku_item_id
-            """,
-            (rs, rowNum) ->
-                new SourceSkuSelectionRow(
-                    rs.getLong("production_sku_item_id"),
-                    rs.getBoolean("excluded_from_production")),
-            sourcePackageId);
-    Set<Long> activeSourceSkuIds = new LinkedHashSet<>();
-    for (SourceSkuSelectionRow row : sourceRows) {
-      if (!row.excludedFromProduction()) {
-        activeSourceSkuIds.add(row.skuItemId());
-      }
-    }
-
-    String reprintType = normalizeReprintType(input == null ? null : input.reprintType());
-    if (REPRINT_TYPE_FULL.equals(reprintType)) {
-      return activeSourceSkuIds;
-    }
-
-    List<Long> selectedSkuItemIds = input == null ? List.of() : defaultList(input.selectedSkuItemIds());
-    if (selectedSkuItemIds.isEmpty()) {
-      throw business(HttpStatus.BAD_REQUEST, "REPRINT_SKU_REQUIRED", "部分再版では対象柄を1件以上選択してください。");
-    }
-    Set<Long> selected = new LinkedHashSet<>();
-    for (Long skuItemId : selectedSkuItemIds) {
-      if (skuItemId == null || !activeSourceSkuIds.contains(skuItemId)) {
-        throw business(HttpStatus.BAD_REQUEST, "REPRINT_SKU_NOT_IN_SOURCE", "選択された柄が再版元の生産対象に含まれていません。");
-      }
-      selected.add(skuItemId);
-    }
-    return selected;
-  }
-
-  private String normalizeReprintType(String value) {
-    String normalized = defaultString(value, REPRINT_TYPE_FULL).trim().toUpperCase(Locale.ROOT);
-    if (REPRINT_TYPE_FULL.equals(normalized) || REPRINT_TYPE_PARTIAL.equals(normalized)) {
-      return normalized;
-    }
-    throw business(HttpStatus.BAD_REQUEST, "INVALID_REPRINT_TYPE", "再版区分が正しくありません。");
   }
 
   private Long resolveReprintSalesUserId(ReprintCaseInput input, CurrentUser user) {
@@ -446,11 +395,38 @@ class ProductionDeliveryPackageController {
         remark);
   }
 
+  private void appendProductionStatusHistory(
+      PackageIdentity identity, String nextStatus, CurrentUser user, String reason) {
+    jdbcTemplate.update(
+        """
+        insert into core_case_status_history
+          (case_id, actor_user_id, from_status, to_status, reason,
+           related_document_type, related_document_id, remark)
+        values (?, ?, ?, ?, ?, 'production_delivery_package', ?, ?)
+        """,
+        identity.caseId(),
+        user == null ? null : user.userId(),
+        identity.caseStatus(),
+        nextStatus,
+        defaultString(reason, productionStatusReason(nextStatus)),
+        String.valueOf(identity.packageId()),
+        "V19 下版・生産連絡");
+  }
+
+  private static String productionStatusReason(String status) {
+    return switch (defaultString(status, "")) {
+      case "PRODUCTION_IN_PROGRESS" -> "工場生産開始";
+      case "SHIPPED" -> "工場発送済み";
+      case "LOST_OR_CANCELLED" -> "工場取消";
+      default -> "下版・生産連絡ステータス更新";
+    };
+  }
+
   private void copyLatestQuoteInstruction(long sourceCaseId, long newCaseId, Long salesUserId) {
     jdbcTemplate.update(
         """
         insert into quote_instructions (case_id, requested_by, product_name, expected_quantity, remark)
-        select ?, ?, product_name, expected_quantity,
+        select ?, ?, product_name, 0,
                concat('再版元案件ID: ', ?, case when remark is null or remark = '' then '' else concat(' / ', remark) end)
         from quote_instructions
         where case_id = ?
@@ -463,14 +439,14 @@ class ProductionDeliveryPackageController {
         sourceCaseId);
   }
 
-  private long copyProductionPackage(long sourcePackageId, long newCaseId, Set<Long> selectedSourceSkuIds) {
+  private long copyProductionPackage(long sourcePackageId, long newCaseId) {
     long newPackageId = copyPackageHeader(sourcePackageId, newCaseId);
     copySpecification(sourcePackageId, newPackageId);
     copyRoute(sourcePackageId, newPackageId);
-    Map<Long, Long> skuMap = copySkuItems(sourcePackageId, newPackageId, selectedSourceSkuIds);
+    Map<Long, Long> skuMap = copySkuItems(sourcePackageId, newPackageId);
     Map<Long, Long> addressMap = copyDeliveryAddresses(sourcePackageId, newPackageId);
     Map<Long, Long> planMap = copyDeliveryPlans(sourcePackageId, newPackageId, addressMap);
-    copyDeliveryPlanItems(sourcePackageId, skuMap, planMap, selectedSourceSkuIds);
+    copyDeliveryPlanItems(sourcePackageId, skuMap, planMap);
     copyOverviewKeys(sourcePackageId, newPackageId);
     copyDetailItems(sourcePackageId, newPackageId);
     copyCustomerRequirements(sourcePackageId, newPackageId, newCaseId);
@@ -543,7 +519,7 @@ class ProductionDeliveryPackageController {
         sourcePackageId);
   }
 
-  private Map<Long, Long> copySkuItems(long sourcePackageId, long newPackageId, Set<Long> selectedSourceSkuIds) {
+  private Map<Long, Long> copySkuItems(long sourcePackageId, long newPackageId) {
     List<SkuCopyRow> rows =
         jdbcTemplate.query(
             """
@@ -589,9 +565,6 @@ class ProductionDeliveryPackageController {
             sourcePackageId);
     Map<Long, Long> idMap = new HashMap<>();
     for (SkuCopyRow row : rows) {
-      boolean selectedForProduction = selectedSourceSkuIds.contains(row.skuItemId());
-      boolean excludedFromProduction = !selectedForProduction;
-      String excludedReason = excludedFromProduction ? defaultString(row.excludedReason(), REPRINT_EXCLUDED_REASON) : row.excludedReason();
       KeyHolder keyHolder = new GeneratedKeyHolder();
       jdbcTemplate.update(
           connection -> {
@@ -621,19 +594,19 @@ class ProductionDeliveryPackageController {
 	            statement.setString(10, row.characterName());
 	            statement.setString(11, row.patternName());
 	            statement.setString(12, row.productName());
-	            statement.setObject(13, row.massProductionQuantity());
-	            statement.setObject(14, row.sampleTcpQuantity());
-	            statement.setObject(15, row.sampleMovicQuantity());
-	            statement.setObject(16, row.sampleLicensorQuantity());
-	            statement.setObject(17, row.extraQuantity());
-	            statement.setObject(18, row.manufacturingTotalQuantity());
+	            statement.setObject(13, 0);
+	            statement.setObject(14, 0);
+	            statement.setObject(15, 0);
+	            statement.setObject(16, 0);
+	            statement.setObject(17, 0);
+	            statement.setObject(18, 0);
 	            statement.setString(19, row.manufacturingTotalOverrideReason());
 	            statement.setObject(20, row.cartonPackingQuantity());
 	            statement.setString(21, row.cartonLabelName());
 	            statement.setBoolean(22, row.addedAfterProof());
 	            statement.setString(23, row.addedReason());
-	            statement.setBoolean(24, excludedFromProduction);
-	            statement.setString(25, excludedReason);
+	            statement.setBoolean(24, false);
+	            statement.setString(25, null);
 	            statement.setString(26, row.remark());
             return statement;
           },
@@ -698,7 +671,7 @@ class ProductionDeliveryPackageController {
             statement.setString(9, row.phone());
             statement.setDate(10, row.deliveryStartDate());
             statement.setDate(11, row.deliveryEndDate());
-            statement.setObject(12, row.deliveryQuantity());
+            statement.setObject(12, 0);
             statement.setObject(13, row.sourceStockMovementId());
             statement.setDate(14, row.desiredDeliveryDate());
             statement.setString(15, row.remark());
@@ -772,7 +745,7 @@ class ProductionDeliveryPackageController {
   }
 
   private void copyDeliveryPlanItems(
-      long sourcePackageId, Map<Long, Long> skuMap, Map<Long, Long> planMap, Set<Long> selectedSourceSkuIds) {
+      long sourcePackageId, Map<Long, Long> skuMap, Map<Long, Long> planMap) {
     jdbcTemplate
         .query(
             """
@@ -801,7 +774,7 @@ class ProductionDeliveryPackageController {
             row -> {
               Long newPlanId = planMap.get(row.deliveryPlanId());
               Long newSkuId = skuMap.get(row.skuItemId());
-              if (newPlanId == null || newSkuId == null || !selectedSourceSkuIds.contains(row.skuItemId())) {
+              if (newPlanId == null || newSkuId == null) {
                 return;
               }
               jdbcTemplate.update(
@@ -813,7 +786,7 @@ class ProductionDeliveryPackageController {
                   """,
                   newPlanId,
                   newSkuId,
-                  row.quantity(),
+                  0,
                   row.cartonCount(),
                   row.cartonNoFrom(),
                   row.cartonNoTo(),
@@ -842,7 +815,7 @@ class ProductionDeliveryPackageController {
         """
         insert into production_delivery_detail_items
           (package_id, goods_type, self_department, destination_address, quantity, purpose, remark, sort_order)
-        select ?, goods_type, self_department, destination_address, quantity, purpose, remark, sort_order
+        select ?, goods_type, self_department, destination_address, 0, purpose, remark, sort_order
         from production_delivery_detail_items
         where package_id = ?
         order by sort_order, delivery_detail_item_id
@@ -1206,6 +1179,56 @@ class ProductionDeliveryPackageController {
     return aggregate(packageId);
   }
 
+  @DeleteMapping("/{packageId}/sku-items/{skuItemId}")
+  @Transactional
+  ProductionDeliveryPackageDto deleteSkuItem(
+      @PathVariable("packageId") long packageId,
+      @PathVariable("skuItemId") long skuItemId,
+      CurrentUser user) {
+    requirePackage(packageId);
+    requireRole(user, "ADMIN", "SALES_MANAGER");
+    Long count =
+        jdbcTemplate.queryForObject(
+            """
+            select count(*)
+            from production_sku_items
+            where production_sku_item_id = ?
+              and package_id = ?
+            """,
+            Long.class,
+            skuItemId,
+            packageId);
+    if (count == null || count == 0) {
+      throw business(HttpStatus.NOT_FOUND, "SKU_ITEM_NOT_FOUND", "柄別内訳行が見つかりません。");
+    }
+    jdbcTemplate.update(
+        """
+        delete from production_delivery_plan_items
+        where sku_item_id = ?
+          and delivery_plan_id in (
+            select production_delivery_plan_id
+            from production_delivery_plans
+            where package_id = ?
+          )
+        """,
+        skuItemId,
+        packageId);
+    jdbcTemplate.update(
+        "delete from business_files where biz_type = 'production_sku_item' and biz_id = ?",
+        String.valueOf(skuItemId));
+    jdbcTemplate.update(
+        """
+        update production_sku_items
+        set excluded_from_production = true,
+            excluded_reason = '柄別内訳で削除'
+        where production_sku_item_id = ?
+          and package_id = ?
+        """,
+        skuItemId,
+        packageId);
+    return aggregate(packageId);
+  }
+
   @PutMapping("/{packageId}/addresses")
   ProductionDeliveryPackageDto saveAddresses(
       @PathVariable("packageId") long packageId, @RequestBody DeliveryAddressesInput input) {
@@ -1522,7 +1545,6 @@ class ProductionDeliveryPackageController {
         identity.packageId(),
         identity.caseId(),
         identity.caseNo(),
-        identity.customerOrderNo(),
         identity.customerOrderStatus(),
         identity.caseType(),
         identity.sourceCaseId(),
@@ -1749,10 +1771,7 @@ class ProductionDeliveryPackageController {
             """
             select coalesce(h.production_factory_id, h.sample_factory_id) as factory_id,
                    coalesce(f.factory_name, h.production_factory_type, h.sample_factory_type) as factory_name,
-                   case
-                     when f.factory_type in ('OVERSEAS_FACTORY', 'OUTSOURCED_FACTORY', 'IN_HOUSE_FACTORY') then f.factory_type
-                     else null
-                   end as production_route_type
+                   f.factory_type
             from production_proof_handoffs h
             left join platform_factories f
               on f.factory_id = coalesce(h.production_factory_id, h.sample_factory_id)
@@ -1761,10 +1780,10 @@ class ProductionDeliveryPackageController {
             limit 1
             """,
             (rs, rowNum) ->
-                new ProofFactoryDefault(
-                    rs.getObject("factory_id", Long.class),
-                    rs.getString("factory_name"),
-                    rs.getString("production_route_type")),
+	                new ProofFactoryDefault(
+	                    rs.getObject("factory_id", Long.class),
+	                    rs.getString("factory_name"),
+	                    normalizedProductionRouteType(null, rs.getString("factory_type"))),
             identity.sourceProofRequestId());
     if (defaults.isEmpty()) {
       return;
@@ -2031,13 +2050,13 @@ class ProductionDeliveryPackageController {
       if (hasText(candidate.feedbackComment())) {
         details.add("補足: " + candidate.feedbackComment().trim());
       }
-      String name = defaultString(candidate.itemName(), "パタン");
+      String name = defaultString(candidate.itemName(), "柄");
       lines.add(details.isEmpty() ? "- " + name : "- " + name + "\n  " + String.join("\n  ", details));
     }
     if (lines.isEmpty()) {
       return null;
     }
-    return "校正OKパタン:\n" + String.join("\n", lines);
+    return "校正OK柄:\n" + String.join("\n", lines);
   }
 
   private Map<Long, ProofSampleCandidate> finalProofSampleRepresentatives(long sourceProofRequestId) {
@@ -2055,7 +2074,6 @@ class ProductionDeliveryPackageController {
               from production_proof_requests source
               where source.proof_request_id = ?
             )
-              and coalesce(i.status, '') <> ?
             order by i.sort_order, r.round_no, i.sample_item_id
             """,
             (rs, rowNum) -> {
@@ -2075,8 +2093,7 @@ class ProductionDeliveryPackageController {
                   rs.getString("reason"),
                   rs.getString("comment"));
             },
-            sourceProofRequestId,
-            CARRIED_OVER_LOCKED);
+            sourceProofRequestId);
     Map<Long, ProofSampleCandidate> representatives = new LinkedHashMap<>();
     for (ProofSampleCandidate candidate : candidates) {
       ProofSampleCandidate current = representatives.get(candidate.rootSampleItemId());
@@ -2150,7 +2167,7 @@ class ProductionDeliveryPackageController {
     int sortOrder = current == null ? 0 : current.sortOrder();
     return new ProofSkuChainAggregate(
         sortOrder,
-        defaultString(itemName, "パタン"),
+        defaultString(itemName, "柄"),
         customerFileId,
         latestFeedbackItemId(chainItemIds),
         sampleAttemptCount(chainItemIds),
@@ -2502,6 +2519,7 @@ class ProductionDeliveryPackageController {
                coalesce(s.sample_licensor_quantity, 0) as proof_customer_send_quantity
         from production_sku_items s
         where s.package_id = ?
+          and s.excluded_from_production = false
         order by s.sort_order, s.production_sku_item_id
         """,
         this::skuItem,
@@ -2511,12 +2529,14 @@ class ProductionDeliveryPackageController {
   private ProductionRouteDto route(long packageId) {
     return jdbcTemplate.queryForObject(
         """
-        select production_route_id, package_id, production_route_type, factory_id, factory_name,
-               production_responsibility_type, shipment_destination_type, quotation_required,
-               invoice_required, import_export_fee_required, material_supply_required,
-               assembly_required, production_note
-        from production_routes
-        where package_id = ?
+        select r.production_route_id, r.package_id, r.production_route_type, f.factory_type,
+               r.factory_id, r.factory_name, r.production_responsibility_type,
+               r.shipment_destination_type, r.quotation_required, r.invoice_required,
+               r.import_export_fee_required, r.material_supply_required, r.assembly_required,
+               r.production_note
+        from production_routes r
+        left join platform_factories f on f.factory_id = r.factory_id
+        where r.package_id = ?
         """,
         this::route,
         packageId);
@@ -3024,11 +3044,6 @@ class ProductionDeliveryPackageController {
     return jdbcTemplate.queryForObject(
         """
         select p.production_delivery_package_id, p.case_id, c.case_no,
-               (select o.order_no
-                from delivery_customer_orders o
-                where o.case_id = p.case_id
-                order by o.customer_order_id desc
-                limit 1) as customer_order_no,
                (select o.received_status
                 from delivery_customer_orders o
                 where o.case_id = p.case_id
@@ -3055,7 +3070,6 @@ class ProductionDeliveryPackageController {
                 rs.getLong("production_delivery_package_id"),
                 rs.getLong("case_id"),
                 rs.getString("case_no"),
-                rs.getString("customer_order_no"),
                 defaultString(rs.getString("customer_order_status"), "未受領"),
                 defaultString(rs.getString("case_type"), "NEW"),
                 rs.getObject("source_case_id", Long.class),
@@ -3089,40 +3103,6 @@ class ProductionDeliveryPackageController {
         packageId);
   }
 
-  private void saveCustomerOrderNo(long caseId, String customerOrderNo) {
-    jdbcTemplate.update(
-        """
-        insert into delivery_customer_orders (case_id, final_estimate_id, received_status)
-        select ?, q.final_estimate_id, '未受領'
-        from quote_final_estimates q
-        where q.case_id = ?
-          and not exists (select 1 from delivery_customer_orders where case_id = ?)
-        order by q.final_estimate_id desc
-        limit 1
-        """,
-        caseId,
-        caseId,
-        caseId);
-    jdbcTemplate.update(
-        """
-        insert into delivery_customer_orders (case_id, received_status)
-        select ?, '未受領'
-        where not exists (select 1 from delivery_customer_orders where case_id = ?)
-        """,
-        caseId,
-        caseId);
-    jdbcTemplate.update(
-        """
-        update delivery_customer_orders
-        set order_no = ?
-        where case_id = ?
-        order by customer_order_id desc
-        limit 1
-        """,
-        customerOrderNo.trim(),
-        caseId);
-  }
-
   private long currentPackageId(long caseId) {
     List<Long> ids =
         jdbcTemplate.query(
@@ -3148,16 +3128,17 @@ class ProductionDeliveryPackageController {
   private RouteState routeState(long packageId) {
     return jdbcTemplate.queryForObject(
         """
-        select production_route_type, factory_id, factory_name, shipment_destination_type
-        from production_routes
-        where package_id = ?
+        select r.production_route_type, f.factory_type, r.factory_id, r.factory_name, r.shipment_destination_type
+        from production_routes r
+        left join platform_factories f on f.factory_id = r.factory_id
+        where r.package_id = ?
         """,
         (rs, rowNum) ->
-            new RouteState(
-                rs.getString("production_route_type"),
-                rs.getObject("factory_id", Long.class),
-                rs.getString("factory_name"),
-                rs.getString("shipment_destination_type")),
+	            new RouteState(
+	                normalizedProductionRouteType(rs.getString("production_route_type"), rs.getString("factory_type")),
+	                rs.getObject("factory_id", Long.class),
+	                rs.getString("factory_name"),
+	                rs.getString("shipment_destination_type")),
         packageId);
   }
 
@@ -3283,7 +3264,7 @@ class ProductionDeliveryPackageController {
     return new ProductionRouteDto(
         rs.getLong("production_route_id"),
         rs.getLong("package_id"),
-        rs.getString("production_route_type"),
+        normalizedProductionRouteType(rs.getString("production_route_type"), rs.getString("factory_type")),
         rs.getObject("factory_id", Long.class),
         rs.getString("factory_name"),
         rs.getString("production_responsibility_type"),
@@ -3431,6 +3412,24 @@ class ProductionDeliveryPackageController {
     return value == null ? 0 : value;
   }
 
+  private static String normalizedProductionRouteType(String routeType, String factoryType) {
+    String route = defaultString(routeType, "").trim();
+    if (Set.of("IN_HOUSE_FACTORY", "OUTSOURCED_FACTORY", "OVERSEAS_FACTORY").contains(route)) {
+      return route;
+    }
+    String factory = defaultString(factoryType, "").toUpperCase(Locale.ROOT);
+    if (factory.contains("IN_HOUSE") || factory.contains("自社")) {
+      return "IN_HOUSE_FACTORY";
+    }
+    if (factory.contains("OUTSOURCED") || factory.contains("外包")) {
+      return "OUTSOURCED_FACTORY";
+    }
+    if (factory.contains("OVERSEAS") || factory.contains("海外")) {
+      return "OVERSEAS_FACTORY";
+    }
+    return hasText(routeType) ? routeType : null;
+  }
+
   private static Date sqlDate(String value) {
     return hasText(value) ? Date.valueOf(LocalDate.parse(value)) : null;
   }
@@ -3509,12 +3508,20 @@ class ProductionDeliveryPackageController {
     throw new ResponseStatusException(HttpStatus.FORBIDDEN, "この操作を行う権限がありません。");
   }
 
-  record PackageIdentity(
-      long packageId,
-      long caseId,
-      String caseNo,
-      String customerOrderNo,
-      String customerOrderStatus,
+  private void requireStatusRole(String nextStatus, CurrentUser user) {
+    switch (defaultString(nextStatus, "")) {
+      case "LOST_OR_CANCELLED" -> requireRole(user, "ADMIN", "FACTORY");
+      case "SHIPPED" -> requireRole(user, "ADMIN", "FACTORY");
+      case "PRODUCTION_IN_PROGRESS" -> requireRole(user, "ADMIN", "SALES_MANAGER", "FACTORY");
+      default -> requireRole(user, "ADMIN", "SALES_MANAGER");
+    }
+  }
+
+	  record PackageIdentity(
+	      long packageId,
+	      long caseId,
+	      String caseNo,
+	      String customerOrderStatus,
       String caseType,
       Long sourceCaseId,
       String sourceCaseNo,
@@ -3569,9 +3576,7 @@ class ProductionDeliveryPackageController {
       String salesGroup,
       Long reprintRootCaseId) {}
 
-  record SourceSkuSelectionRow(long skuItemId, boolean excludedFromProduction) {}
-
-  record ReprintCaseInput(String reprintType, List<Long> selectedSkuItemIds, Long salesUserId) {}
+  record ReprintCaseInput(Long salesUserId) {}
 
   record SpecTemplateDefaults(
       long specTemplateId,
@@ -3794,12 +3799,11 @@ class ProductionDeliveryPackageController {
       String operatorName,
       String remark) {}
 
-  record ProductionDeliveryPackageDto(
-      long packageId,
-      long caseId,
-      String caseNo,
-      String customerOrderNo,
-      String customerOrderStatus,
+	  record ProductionDeliveryPackageDto(
+	      long packageId,
+	      long caseId,
+	      String caseNo,
+	      String customerOrderStatus,
       String caseType,
       Long sourceCaseId,
       String sourceCaseNo,
@@ -4093,7 +4097,6 @@ class ProductionDeliveryPackageController {
       String status) {}
 
 	  record UpdatePackageInput(
-	      String customerOrderNo,
 	      String labelTitle,
 	      String productionNote,
       String deliveryNote,
@@ -4110,7 +4113,7 @@ class ProductionDeliveryPackageController {
       String packingInstruction,
       String typeDetailText) {}
 
-  record UpdatePackageStatusInput(String status) {}
+  record UpdatePackageStatusInput(String status, String reason) {}
 
   record DeliveryDocumentConfirmationInput(
       String documentKey,

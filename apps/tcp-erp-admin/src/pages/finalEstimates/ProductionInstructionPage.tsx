@@ -1,24 +1,25 @@
-import { DownloadOutlined, InboxOutlined, PrinterOutlined } from '@ant-design/icons';
+import { DeleteOutlined, DownloadOutlined, InboxOutlined, PrinterOutlined } from '@ant-design/icons';
 import type {
   BusinessFile,
   CustomerAddress,
-  PlatformFactory,
   ProductionDeliveryAddress,
   ProductionDeliveryDetailItem,
 	  ProductionDeliveryOverviewKey,
 	  ProductionDeliveryPackage,
 	  ProductionDeliveryPlan,
 	  ProductionPackageOutput,
+	  PlatformLabelTemplate,
+	  PlatformLabelTemplateField,
 	  ProductionPlateReleasePrintItem,
 	  ProductionSuppliedMaterial,
 	  ProductionSkuItem
 	} from '@tcp/api-client';
 import { CUSTOMER_ORDER_RECEIVED_STATUSES } from '@tcp/shared';
-import { Alert, Button, Card, Collapse, Empty, Form, Input, InputNumber, Modal, Radio, Select, Space, Switch, Table, Tabs, Tag, Upload, message } from 'antd';
+import { Alert, Button, Card, Collapse, Empty, Form, Input, InputNumber, Modal, Popconfirm, Radio, Select, Space, Table, Tabs, Tag, Upload, message } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { PermissionButton } from '../../auth/permissions';
-import { FilePreviewGallery } from '../../components/FilePreviewGallery';
+import { currentUser, hasRole, PermissionButton } from '../../auth/permissions';
+import { FilePreviewGallery, downloadBusinessFile } from '../../components/FilePreviewGallery';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusTag } from '../../components/StatusTag';
 import { platformClient } from '../../services/platformClient';
@@ -77,6 +78,64 @@ const addressTypeOptions = deliveryPurposeOptions;
 const labelPurposeOptions: Array<{ value: LabelPurpose; label: string }> = [
   { value: 'SAMPLE', label: 'サンプル分ラベル' },
   { value: 'MASS', label: '量産納品分ラベル' }
+];
+
+function fallbackLabelField(fieldKey: string, fieldLabel: string, sortOrder: number, defaultValue?: string): PlatformLabelTemplateField {
+  return {
+    fieldKey,
+    fieldLabel,
+    defaultValue,
+    sortOrder,
+    status: 'ACTIVE'
+  };
+}
+
+const fallbackLabelTemplates: PlatformLabelTemplate[] = [
+  {
+    labelTemplateId: -4,
+    templateCode: 'STANDARD_4',
+    templateName: '4行テンプレート',
+    labelPurpose: 'COMMON',
+    status: 'ACTIVE',
+    sortOrder: 10,
+    fields: [
+      fallbackLabelField('title', 'タイトル', 10),
+      fallbackLabelField('productName', '柄名 / 商品名', 20),
+      fallbackLabelField('janCode', '価格タグコード', 30),
+      fallbackLabelField('cartonCount', '箱入数', 40, '個')
+    ]
+  },
+  {
+    labelTemplateId: -5,
+    templateCode: 'STANDARD_5',
+    templateName: '5行テンプレート',
+    labelPurpose: 'COMMON',
+    status: 'ACTIVE',
+    sortOrder: 20,
+    fields: [
+      fallbackLabelField('title', 'タイトル', 10),
+      fallbackLabelField('productName', '柄名 / 商品名', 20),
+      fallbackLabelField('janCode', '価格タグコード', 30),
+      fallbackLabelField('cartonCount', '箱入数', 40, '個'),
+      fallbackLabelField('managementNo', '管理番号', 50)
+    ]
+  },
+  {
+    labelTemplateId: -6,
+    templateCode: 'STANDARD_6',
+    templateName: '6行テンプレート',
+    labelPurpose: 'COMMON',
+    status: 'ACTIVE',
+    sortOrder: 30,
+    fields: [
+      fallbackLabelField('title', 'タイトル', 10),
+      fallbackLabelField('productName', '柄名 / 商品名', 20),
+      fallbackLabelField('janCode', '価格タグコード', 30),
+      fallbackLabelField('cartonCount', '箱入数', 40, '個'),
+      fallbackLabelField('managementNo', '管理番号', 50),
+      fallbackLabelField('deliveryDate', '納品希望日', 60)
+    ]
+  }
 ];
 
 const printItemTypeOptions = [
@@ -185,18 +244,23 @@ function stickerFileName(value: string) {
   return value.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, '-').slice(0, 80) || 'sticker';
 }
 
-function stickerCopiesHtml(input: {
-  title: string;
-  productName: string;
-  janCode: string;
-  cartonCount: string;
-}) {
-  const rows = [
-    ['タイトル', input.title],
-    ['柄名 / 商品名', input.productName],
-    ['価格タグコード', input.janCode],
-    ['箱入数', input.cartonCount || '個']
-  ];
+function labelTemplateFields(template: PlatformLabelTemplate) {
+  return template.fields
+    .filter((field) => field.status !== 'ARCHIVED')
+    .sort((left, right) => left.sortOrder - right.sortOrder);
+}
+
+function stickerDraftValue(input: StickerDraft, field: PlatformLabelTemplateField) {
+  const value = input[field.fieldKey];
+  return value === undefined || value === '' ? field.defaultValue ?? '' : value;
+}
+
+function stickerTemplateRows(input: StickerDraft, template: PlatformLabelTemplate) {
+  return labelTemplateFields(template).map((field) => [field.fieldLabel, stickerDraftValue(input, field)]);
+}
+
+function stickerCopiesHtml(input: StickerDraft, template: PlatformLabelTemplate) {
+  const rows = stickerTemplateRows(input, template);
   const table = `
     <table class="sticker-label">
       <tbody>
@@ -213,25 +277,23 @@ function stickerCopiesHtml(input: {
 
 function stickerDocumentHtml(
   packageData: ProductionDeliveryPackage,
-  rows: StickerDraft[]
+  rows: StickerDraft[],
+  template: PlatformLabelTemplate
 ) {
   const pages = rows.map((row) => `
     <section class="sticker-page">
       <div class="sticker-sheet">
-        ${stickerCopiesHtml({
-          title: row.title,
-          productName: row.productName,
-          janCode: row.janCode,
-          cartonCount: row.cartonCount
-        })}
+        ${stickerCopiesHtml(row, template)}
       </div>
     </section>
   `).join('');
+  const rowCount = Math.max(labelTemplateFields(template).length, 1);
+  const rowHeight = Number((112 / rowCount).toFixed(2));
   return `<!doctype html>
 <html lang="ja">
 <head>
   <meta charset="utf-8" />
-  <title>${escapeHtml(packageData.caseNo)} 貼纸</title>
+  <title>${escapeHtml(packageData.caseNo)} ラベル</title>
   <style>
     @page { size: A4 portrait; margin: 8mm; }
     * { box-sizing: border-box; }
@@ -243,10 +305,7 @@ function stickerDocumentHtml(
     .sticker-label th, .sticker-label td { border: 1.2pt solid #000; text-align: center; vertical-align: middle; line-height: 1.25; }
     .sticker-label th { width: 26%; font-size: 18pt; font-weight: 500; }
     .sticker-label td { width: 74%; font-size: 18pt; white-space: pre-line; overflow-wrap: anywhere; }
-    .sticker-label tr:nth-child(1) { height: 18mm; }
-    .sticker-label tr:nth-child(2) { height: 36mm; }
-    .sticker-label tr:nth-child(3) { height: 30mm; }
-    .sticker-label tr:nth-child(4) { height: 38mm; }
+    .sticker-label tr { height: ${rowHeight}mm; }
     @media screen {
       body { background: #e5e7eb; padding: 16px; }
       .sticker-page { background: #fff; margin: 0 auto 16px; padding: 8mm; box-shadow: 0 4px 20px rgba(15, 23, 42, 0.15); }
@@ -460,7 +519,7 @@ function productionPackageOutputHtml(output: ProductionPackageOutput) {
     <div>管理番号: ${escapeHtml(output.caseNo)}</div>
     <div>顧客名: ${escapeHtml(output.customerName)}</div>
     <div>出力先: ${escapeHtml(output.targetLabel)}</div>
-    <div>製造担当: ${escapeHtml(output.factoryName || '')}</div>
+    <div>工場名: ${escapeHtml(output.factoryName || '')}</div>
   </div>
   <table>
     <thead>
@@ -485,11 +544,14 @@ function downloadHtmlFile(fileName: string, html: string) {
 }
 
 type StickerDraft = {
+  [fieldKey: string]: string;
   title: string;
   productName: string;
   styleName: string;
   janCode: string;
   cartonCount: string;
+  managementNo: string;
+  deliveryDate: string;
 };
 
 type DefectiveStickerDraft = {
@@ -544,7 +606,9 @@ function defaultStickerDraft(packageData: ProductionDeliveryPackage, row: Produc
     productName: itemName || packageData.productName || '',
     styleName: row.patternName || row.productName || row.skuCode || '',
     janCode: purpose === 'SAMPLE' ? '' : row.priceLabelCode || '',
-    cartonCount: row.cartonPackingQuantity ? `${row.cartonPackingQuantity} 個` : ''
+    cartonCount: row.cartonPackingQuantity ? `${row.cartonPackingQuantity} 個` : '',
+    managementNo: packageData.caseNo || '',
+    deliveryDate: packageData.deliveryPlans?.[0]?.desiredDeliveryDate ?? todayText()
   };
 }
 
@@ -683,7 +747,6 @@ export function ProductionInstructionPage() {
   const navigate = useNavigate();
   const [packageData, setPackageData] = useState<ProductionDeliveryPackage>();
   const [files, setFiles] = useState<BusinessFile[]>([]);
-  const [factories, setFactories] = useState<PlatformFactory[]>([]);
 	  const [skuRows, setSkuRows] = useState<ProductionSkuItem[]>([]);
 	  const [printItemRows, setPrintItemRows] = useState<ProductionPlateReleasePrintItem[]>([]);
 	  const [addressRows, setAddressRows] = useState<ProductionDeliveryAddress[]>([]);
@@ -694,6 +757,8 @@ export function ProductionInstructionPage() {
   const [deliveryDetailRows, setDeliveryDetailRows] = useState<ProductionDeliveryDetailItem[]>([]);
   const [suppliedMaterialRows, setSuppliedMaterialRows] = useState<ProductionSuppliedMaterial[]>([]);
   const [labelPurpose, setLabelPurpose] = useState<LabelPurpose>('MASS');
+  const [labelTemplates, setLabelTemplates] = useState<PlatformLabelTemplate[]>([]);
+  const [selectedLabelTemplateCode, setSelectedLabelTemplateCode] = useState('STANDARD_4');
   const [stickerMode, setStickerMode] = useState<'standard' | 'defective'>('standard');
   const [stickerDrafts, setStickerDrafts] = useState<Record<string, StickerDraft>>({});
   const [defectiveStickerDraft, setDefectiveStickerDraft] = useState<DefectiveStickerDraft>();
@@ -705,7 +770,6 @@ export function ProductionInstructionPage() {
 	  const [designPreviewFiles, setDesignPreviewFiles] = useState<BusinessFile[]>([]);
 	  const [outputTarget, setOutputTarget] = useState<'IN_HOUSE_FACTORY' | 'THIRD_PARTY'>('THIRD_PARTY');
 	  const [outputPreview, setOutputPreview] = useState<ProductionPackageOutput>();
-  const [showExcludedSkuRows, setShowExcludedSkuRows] = useState(false);
 	  const [loading, setLoading] = useState(true);
   const [headerForm] = Form.useForm();
 
@@ -719,10 +783,10 @@ export function ProductionInstructionPage() {
     if (loaded.skuItems.length === 0) {
       loaded = normalizePackageData(await platformClient.initializeProductionSkus(loaded.packageId));
     }
-    const [loadedFiles, loadedFactories, loadedCustomerAddresses] = await Promise.all([
+    const [loadedFiles, loadedCustomerAddresses, loadedLabelTemplates] = await Promise.all([
       platformClient.listBusinessFiles('production_delivery_package', String(loaded.packageId)),
-      platformClient.listFactories(),
-      caseRecord.customerId ? platformClient.listCustomerDeliveryAddresses(caseRecord.customerId) : Promise.resolve([])
+      caseRecord.customerId ? platformClient.listCustomerDeliveryAddresses(caseRecord.customerId) : Promise.resolve([]),
+      platformClient.listLabelTemplates()
     ]);
     const loadedAddressNotes = Object.fromEntries(await Promise.all(
       loaded.addresses
@@ -737,6 +801,7 @@ export function ProductionInstructionPage() {
 	    setPrintItemRows(loaded.plateReleasePrintItems ?? []);
 	    setAddressRows(loaded.addresses);
     setCustomerAddresses(Array.isArray(loadedCustomerAddresses) ? loadedCustomerAddresses : []);
+    setLabelTemplates(Array.isArray(loadedLabelTemplates) ? loadedLabelTemplates : []);
     setAddressNoteFiles(loadedAddressNotes);
     setDeliveryOverviewRows(loaded.deliveryOverviewKeys);
     setDeliveryDetailRows(loaded.deliveryDetails);
@@ -766,7 +831,6 @@ export function ProductionInstructionPage() {
       return next;
     });
     setFiles(Array.isArray(loadedFiles) ? loadedFiles : []);
-    setFactories((Array.isArray(loadedFactories) ? loadedFactories : []).filter((item) => item.status === 'ACTIVE'));
     setLoading(false);
   }
 
@@ -780,7 +844,7 @@ export function ProductionInstructionPage() {
 	  useEffect(() => {
 	    if (!packageData) return;
 	    void loadPackageOutput(outputTarget).catch((caught) => {
-	      message.error(caught instanceof Error ? caught.message : '資料包出力の取得に失敗しました');
+	      message.error(caught instanceof Error ? caught.message : '生産資料出力の取得に失敗しました');
 	    });
 	  }, [packageData?.packageId, outputTarget]);
 
@@ -797,15 +861,52 @@ export function ProductionInstructionPage() {
   const packingDiagramFiles = files.filter((file) => file.fileType === 'packing_diagram');
   const typeDetailImages = files.filter((file) => file.fileType === 'type_detail_image');
   const deliveryAddressMaterials = files.filter((file) => file.fileType === 'delivery_address_material');
-  const manufacturingOwnerOptions = factories.map((factory) => ({ value: factory.factoryName, label: factory.factoryName }));
   const customerAddressOptions = customerAddresses.map((address) => ({
     value: address.addressId,
     label: [address.addressCode, address.addressName, address.address].filter(Boolean).join(' / ')
   }));
   const printableStickerRows = activeSkuRows;
+  const canOperateFactoryStatus = hasRole(currentUser(), ['ADMIN', 'FACTORY']);
+  const isSelfFactoryRoute = packageData?.route.productionRouteType === 'IN_HOUSE_FACTORY'
+    || (packageData?.route.productionRouteType ?? '').includes('IN_HOUSE');
+  const customerOrderFiles = files.filter((file) => file.fileType === 'customer_order');
+  const availableLabelTemplates = useMemo(() => {
+    const source = labelTemplates.length > 0 ? labelTemplates : fallbackLabelTemplates;
+    const filtered = source.filter((template) =>
+      template.status === 'ACTIVE'
+      && (template.labelPurpose === 'COMMON' || template.labelPurpose === labelPurpose)
+      && labelTemplateFields(template).length > 0
+    );
+    return (filtered.length > 0 ? filtered : fallbackLabelTemplates)
+      .slice()
+      .sort((left, right) => left.sortOrder - right.sortOrder);
+  }, [labelTemplates, labelPurpose]);
+  const selectedLabelTemplate = useMemo(
+    () => availableLabelTemplates.find((template) => template.templateCode === selectedLabelTemplateCode) ?? availableLabelTemplates[0] ?? fallbackLabelTemplates[0],
+    [availableLabelTemplates, selectedLabelTemplateCode]
+  );
+
+  useEffect(() => {
+    if (!availableLabelTemplates.some((template) => template.templateCode === selectedLabelTemplateCode)) {
+      setSelectedLabelTemplateCode(availableLabelTemplates[0]?.templateCode ?? 'STANDARD_4');
+    }
+  }, [availableLabelTemplates, selectedLabelTemplateCode]);
 
 	  function updateSkuById(skuItemId: number, patch: Partial<ProductionSkuItem>) {
 	    setSkuRows((current) => current.map((item) => item.skuItemId === skuItemId ? { ...item, ...patch } : item));
+	  }
+
+	  async function deleteSkuRow(row: ProductionSkuItem) {
+	    if (!packageData) return;
+	    if (row.skuItemId <= 0) {
+	      setSkuRows((current) => current.filter((item) => item.skuItemId !== row.skuItemId));
+	      message.success(`${row.patternName || row.productName || '柄'} を削除しました`);
+	      return;
+	    }
+	    const updated = normalizePackageData(await platformClient.deleteProductionSkuItem(packageData.packageId, row.skuItemId));
+	    setPackageData(updated);
+	    setSkuRows(updated.skuItems);
+	    message.success(`${row.patternName || row.productName || '柄'} を削除しました`);
 	  }
 
 	  function updatePrintItem(index: number, patch: Partial<ProductionPlateReleasePrintItem>) {
@@ -936,7 +1037,7 @@ export function ProductionInstructionPage() {
 
 	  async function uploadPrintItemEvidence(file: File, row: ProductionPlateReleasePrintItem) {
 	    if (!packageData || row.printItemId <= 0) {
-	      message.warning('本体以外印刷物を保存してから送信控えをアップロードしてください');
+	      message.warning('印刷物発注を保存してから送信控えをアップロードしてください');
 	      return false;
 	    }
 	    const uploaded = await platformClient.uploadBusinessFile(file, {
@@ -952,6 +1053,12 @@ export function ProductionInstructionPage() {
 	    return false;
 	  }
 
+  async function deleteProductionFile(file: BusinessFile) {
+    await platformClient.deleteBusinessFile(file.id);
+    setFiles((current) => current.filter((item) => item.id !== file.id));
+    message.success(`${file.fileName} を削除しました`);
+  }
+
 	  async function loadPackageOutput(target: 'IN_HOUSE_FACTORY' | 'THIRD_PARTY') {
 	    if (!packageData) return;
 	    setOutputPreview(await platformClient.getProductionPackageOutput(packageData.packageId, target));
@@ -959,16 +1066,13 @@ export function ProductionInstructionPage() {
 
   async function saveContact(values: Partial<ProductionDeliveryPackage>) {
     if (!packageData) return;
-    const nextCustomerOrderNo = patchOrCurrent(values, packageData, 'customerOrderNo');
 	    const updated = normalizePackageData(await platformClient.updateProductionDeliveryPackage(packageData.packageId, {
-	      customerOrderNo: patchOrCurrent(values, packageData, 'customerOrderNo'),
 	      labelTitle: patchOrCurrent(values, packageData, 'labelTitle'),
 	      productionNote: patchOrCurrent(values, packageData, 'productionNote'),
       deliveryNote: patchOrCurrent(values, packageData, 'deliveryNote'),
       deliveryAddressText: patchOrCurrent(values, packageData, 'deliveryAddressText'),
       releaseType: patchOrCurrent(values, packageData, 'releaseType'),
       contactFilledDate: patchOrCurrent(values, packageData, 'contactFilledDate'),
-      manufacturingOwner: patchOrCurrent(values, packageData, 'manufacturingOwner'),
       colorPrintInstruction: patchOrCurrent(values, packageData, 'colorPrintInstruction'),
       contactRemark: patchOrCurrent(values, packageData, 'contactRemark'),
       bundleCount: patchOrCurrent(values, packageData, 'bundleCount'),
@@ -979,24 +1083,21 @@ export function ProductionInstructionPage() {
       typeDetailText: patchOrCurrent(values, packageData, 'typeDetailText')
     }));
     const order = await platformClient.saveCustomerOrderStatus(packageData.caseId, {
-      orderNo: nextCustomerOrderNo,
       receivedStatus: values.customerOrderStatus ?? packageData.customerOrderStatus ?? '未受領'
     });
-    setPackageData({ ...updated, customerOrderNo: order.orderNo, customerOrderStatus: order.receivedStatus });
+    setPackageData({ ...updated, customerOrderStatus: order.receivedStatus });
     message.success('下版・生産連絡を保存しました');
   }
 
   async function saveTextFields(values: Pick<ProductionDeliveryPackage, 'colorPrintInstruction' | 'contactRemark'>) {
     if (!packageData) return;
 	    const updated = normalizePackageData(await platformClient.updateProductionDeliveryPackage(packageData.packageId, {
-	      customerOrderNo: packageData.customerOrderNo,
 	      labelTitle: packageData.labelTitle,
 	      productionNote: packageData.productionNote,
       deliveryNote: packageData.deliveryNote,
       deliveryAddressText: packageData.deliveryAddressText,
       releaseType: packageData.releaseType,
       contactFilledDate: packageData.contactFilledDate,
-      manufacturingOwner: packageData.manufacturingOwner,
       colorPrintInstruction: values.colorPrintInstruction ?? packageData.colorPrintInstruction,
       contactRemark: values.contactRemark ?? packageData.contactRemark,
       bundleCount: packageData.bundleCount,
@@ -1053,7 +1154,7 @@ export function ProductionInstructionPage() {
 	    const updated = normalizePackageData(await platformClient.saveProductionPlateReleasePrintItems(packageData.packageId, payload));
 	    setPackageData(updated);
 	    setPrintItemRows(updated.plateReleasePrintItems ?? []);
-	    message.success('本体以外印刷物を保存しました');
+	    message.success('印刷物発注を保存しました');
 	  }
 
   async function saveSuppliedMaterials() {
@@ -1137,7 +1238,6 @@ export function ProductionInstructionPage() {
       deliveryAddressId: values.deliveryAddressId,
       desiredDeliveryDate: values.desiredDeliveryDate,
       plannedShipDate: values.plannedShipDate,
-      plannedArrivalDate: values.plannedArrivalDate,
       status: 'PLANNED',
       items: values.skuItemId && values.quantity ? [{
         deliveryPlanItemId: firstPlanItem?.deliveryPlanItemId ?? 0,
@@ -1151,7 +1251,7 @@ export function ProductionInstructionPage() {
     };
     const updated = normalizePackageData(await platformClient.saveProductionDeliveryPlans(packageData.packageId, [plan]));
     setPackageData(updated);
-    message.success('納品日付明細を保存しました');
+    message.success('納品希望日明細を保存しました');
   }
 
   function stickerDraft(row: ProductionSkuItem) {
@@ -1162,22 +1262,29 @@ export function ProductionInstructionPage() {
         productName: '',
         styleName: row.patternName || row.productName || row.skuCode || '',
         janCode: labelPurpose === 'SAMPLE' ? '' : row.priceLabelCode || row.janCode || '',
-        cartonCount: row.cartonPackingQuantity ? `${row.cartonPackingQuantity} 個` : ''
+        cartonCount: row.cartonPackingQuantity ? `${row.cartonPackingQuantity} 個` : '',
+        managementNo: '',
+        deliveryDate: todayText()
       };
     }
     return stickerDrafts[key] ?? defaultStickerDraft(packageData, row, labelPurpose);
   }
 
-  function updateStickerDraft(row: ProductionSkuItem, patch: Partial<StickerDraft>) {
+  function updateStickerDraft(row: ProductionSkuItem, patch: Record<string, string>) {
     const key = stickerDraftKey(labelPurpose, row.skuItemId);
-    setStickerDrafts((current) => ({
-      ...current,
-      [key]: {
+    setStickerDrafts((current) => {
+      const nextDraft: StickerDraft = {
         ...stickerDraft(row),
-        ...current[key],
-        ...patch
-      }
-    }));
+        ...current[key]
+      };
+      Object.entries(patch).forEach(([fieldKey, value]) => {
+        nextDraft[fieldKey] = value;
+      });
+      return {
+        ...current,
+        [key]: nextDraft
+      };
+    });
   }
 
   function currentDefectiveStickerDraft() {
@@ -1204,7 +1311,7 @@ export function ProductionInstructionPage() {
 
   function stickerHtml(rows: ProductionSkuItem[]) {
     if (!packageData) return '';
-    return stickerDocumentHtml(packageData, rows.map((row) => stickerDraft(row)));
+    return stickerDocumentHtml(packageData, rows.map((row) => stickerDraft(row)), selectedLabelTemplate);
   }
 
   function downloadSticker(row: ProductionSkuItem) {
@@ -1260,7 +1367,7 @@ export function ProductionInstructionPage() {
 
 	  function downloadPackageOutput() {
 	    if (!outputPreview) return;
-	    downloadHtmlFile(`${outputPreview.caseNo}-${outputPreview.targetLabel}-資料包.html`, productionPackageOutputHtml(outputPreview));
+	    downloadHtmlFile(`${outputPreview.caseNo}-${outputPreview.targetLabel}-生産資料.html`, productionPackageOutputHtml(outputPreview));
 	  }
 
   function currentDeliveryNoteDraft(purpose = deliveryNotePurpose) {
@@ -1429,11 +1536,65 @@ export function ProductionInstructionPage() {
 
   async function startFactoryProduction() {
     if (!packageData) return;
-    const updated = normalizePackageData(
-      await platformClient.updateProductionDeliveryPackageStatus(packageData.packageId, 'PRODUCTION_IN_PROGRESS')
-    );
-    setPackageData(updated);
-    message.success('ステータスを工場生産中に更新しました');
+    Modal.confirm({
+      title: '工場生産を開始しますか',
+      content: '下版・生産連絡の内容を工場生産中として進めます。',
+      okText: '工場生産を開始',
+      cancelText: 'キャンセル',
+      onOk: async () => {
+        const updated = normalizePackageData(
+          await platformClient.updateProductionDeliveryPackageStatus(packageData.packageId, 'PRODUCTION_IN_PROGRESS')
+        );
+        setPackageData(updated);
+        message.success('ステータスを工場生産中に更新しました');
+      }
+    });
+  }
+
+  async function cancelFactoryProduction() {
+    if (!packageData || !canOperateFactoryStatus) return;
+    Modal.confirm({
+      title: '工場側で取消しますか',
+      content: 'この操作は案件をキャンセル状態として記録します。',
+      okText: '取消する',
+      okButtonProps: { danger: true },
+      cancelText: '戻る',
+      onOk: async () => {
+        const updated = normalizePackageData(
+          await platformClient.updateProductionDeliveryPackageStatus(packageData.packageId, 'LOST_OR_CANCELLED')
+        );
+        setPackageData(updated);
+        message.success('工場取消を記録しました');
+      }
+    });
+  }
+
+  async function markFactoryShipped() {
+    if (!packageData || !isSelfFactoryRoute) return;
+    Modal.confirm({
+      title: '発送済みにしますか',
+      content: '自社工場の発送として、納品住所ごとの納品書確認記録を生成し、案件を発送済みに進めます。',
+      okText: '発送済みにする',
+      cancelText: 'キャンセル',
+      onOk: async () => {
+        const targetAddresses = addressRows.filter((address) => address.addressId > 0);
+        const targetDrafts = deliveryNoteDraftsByPurpose.MASS_PRODUCTION && deliveryNoteDraftsByPurpose.MASS_PRODUCTION.length > 0
+          ? deliveryNoteDraftsByPurpose.MASS_PRODUCTION
+          : defaultDeliveryNoteDraftsForPurpose(packageData, printableStickerRows, addressRows, 'MASS_PRODUCTION');
+        await Promise.all(targetAddresses.map((address, index) => platformClient.confirmProductionDeliveryDocument(packageData.packageId, {
+          documentKey: `MASS_PRODUCTION:${address.addressId}:${Date.now()}:${index}`,
+          documentKind: 'MASS_PRODUCTION',
+          deliveryAddressId: address.addressId,
+          documentTitle: targetDrafts[index]?.noteLabel ?? '量産納品書',
+          deliveryDate: targetDrafts[index]?.deliveryDate ?? address.deliveryStartDate ?? todayText()
+        })));
+        const updated = normalizePackageData(
+          await platformClient.updateProductionDeliveryPackageStatus(packageData.packageId, 'SHIPPED')
+        );
+        setPackageData(updated);
+        message.success('発送済みを記録し、納品書を生成しました');
+      }
+    });
   }
 
   if (loading) {
@@ -1457,18 +1618,13 @@ export function ProductionInstructionPage() {
 	  const headerInitialValues = {
 	    releaseType: packageData.releaseType ?? 'NEW',
 	    labelTitle: packageData.labelTitle ?? packageData.productName ?? '',
-	    customerOrderNo: packageData.customerOrderNo ?? '',
     customerOrderStatus: packageData.customerOrderStatus ?? '未受領',
     contactFilledDate: packageData.contactFilledDate ?? todayText(),
-    manufacturingOwner: packageData.manufacturingOwner ?? packageData.route.factoryName,
     deliveryType: firstPlan?.deliveryType ?? 'MASS_PRODUCTION',
-    deliveryAddressId: firstPlan?.deliveryAddressId ?? firstAddress?.addressId,
     desiredDeliveryDate: firstPlan?.desiredDeliveryDate ?? todayText(),
     plannedShipDate: firstPlan?.plannedShipDate ?? todayText(),
-    plannedArrivalDate: firstPlan?.plannedArrivalDate ?? todayText(),
     skuItemId: firstPlanItem?.skuItemId ?? skuRows[0]?.skuItemId,
-    quantity: finalProductionTotal,
-    cartonCount: firstPlanItem?.cartonCount
+    quantity: finalProductionTotal
   };
 
   const addressInitialValues = {
@@ -1493,7 +1649,7 @@ export function ProductionInstructionPage() {
           <strong>{packageData.productName}</strong>
         </Card>
         <Card className="qf-card" size="small">
-          <span>図案数</span>
+          <span>柄数</span>
           <strong>{patternCount}</strong>
         </Card>
         <Card className="qf-card" size="small">
@@ -1517,7 +1673,7 @@ export function ProductionInstructionPage() {
       ) : null}
 
       <Card className="qf-card" title="主要生産連絡情報">
-	        <Form form={headerForm} key={`header-${packageData.packageId}-${finalProductionTotal}-${packageData.labelTitle ?? ''}-${packageData.customerOrderNo ?? ''}-${packageData.customerOrderStatus ?? ''}-${packageData.contactFilledDate ?? ''}-${firstPlan?.desiredDeliveryDate ?? ''}-${firstPlan?.plannedShipDate ?? ''}-${firstPlan?.plannedArrivalDate ?? ''}-${packageData.manufacturingOwner ?? packageData.route.factoryName ?? ''}`} layout="vertical" disabled={readonly} initialValues={headerInitialValues} onFinish={async (values) => {
+	        <Form form={headerForm} key={`header-${packageData.packageId}-${finalProductionTotal}-${packageData.labelTitle ?? ''}-${packageData.customerOrderStatus ?? ''}-${packageData.contactFilledDate ?? ''}-${firstPlan?.desiredDeliveryDate ?? ''}-${firstPlan?.plannedShipDate ?? ''}`} layout="vertical" disabled={readonly} initialValues={headerInitialValues} onFinish={async (values) => {
           await saveContact(values);
           await saveDeliveryPlan(values);
         }}>
@@ -1525,12 +1681,6 @@ export function ProductionInstructionPage() {
             <Form.Item label="新版 / 再版" name="releaseType">
               <Select options={[{ value: 'NEW', label: '新版' }, { value: 'REPRINT', label: '再版' }]} />
             </Form.Item>
-            <Form.Item label="ケース番号">
-              <Input value={packageData.caseNo} disabled />
-            </Form.Item>
-	            <Form.Item label="顧客注文書番号" name="customerOrderNo">
-	              <Input placeholder="顧客発注書 / 発注書番号" />
-	            </Form.Item>
 	            <Form.Item label="ラベルタイトル" name="labelTitle">
 	              <Input placeholder="ラベル出力に使用するタイトル" />
 	            </Form.Item>
@@ -1540,52 +1690,75 @@ export function ProductionInstructionPage() {
             <Form.Item label="営業">
               <Input value={salesOwner} disabled />
             </Form.Item>
-            <Form.Item label="製造担当" name="manufacturingOwner">
-              <Select allowClear options={manufacturingOwnerOptions} placeholder="工場 / 製造担当" />
-            </Form.Item>
             <Form.Item label="記入日" name="contactFilledDate">
               <Input type="date" />
             </Form.Item>
             <Form.Item label="納品種別" name="deliveryType">
               <Select options={deliveryTypeOptions} />
             </Form.Item>
-            <Form.Item label="納品住所" name="deliveryAddressId">
-              <Select
-                allowClear
-                options={addressRows.filter((address) => address.addressId > 0).map((address) => ({
-                  value: address.addressId,
-                  label: `${deliveryPurposeLabel(address.addressType)} / ${address.recipientCompany || address.recipientName || address.address || '-'}`
-                }))}
-              />
-            </Form.Item>
-            <Form.Item label="希望日" name="desiredDeliveryDate">
+            <Form.Item label="納品希望日" name="desiredDeliveryDate">
               <Input type="date" />
             </Form.Item>
             <Form.Item label="出荷日" name="plannedShipDate">
               <Input type="date" />
             </Form.Item>
-            <Form.Item label="入荷日" name="plannedArrivalDate">
-              <Input type="date" />
-            </Form.Item>
             <Form.Item label="納品数量" name="quantity">
-              <InputNumber min={0} style={{ width: '100%' }} />
-            </Form.Item>
-            <Form.Item label="箱数" name="cartonCount">
               <InputNumber min={0} style={{ width: '100%' }} />
             </Form.Item>
           </div>
         </Form>
-        <Space wrap>
-          <Button type="primary" disabled={readonly} onClick={() => headerForm.submit()}>保存ヘッダー情報</Button>
-          <Button onClick={() => void handleOpenCostCalculation()}>
-            原価計算へ
-          </Button>
-          <Button disabled={!canStartFactoryProduction(packageData)} onClick={() => void startFactoryProduction()}>
-            工場生産
-          </Button>
-          <Button onClick={() => navigate(`/production/${encodeURIComponent(packageData.caseNo)}/delivery-preparation`)}>
-            納品準備
-          </Button>
+        <div className="production-contact-actions">
+          <Space wrap>
+            <Button type="primary" disabled={readonly} onClick={() => headerForm.submit()}>保存ヘッダー情報</Button>
+            <Button onClick={() => void handleOpenCostCalculation()}>
+              原価計算へ
+            </Button>
+          </Space>
+          <Space wrap>
+            <Button type="primary" disabled={!canStartFactoryProduction(packageData)} onClick={() => void startFactoryProduction()}>
+              工場生産
+            </Button>
+            <Button disabled={!canOperateFactoryStatus || !isSelfFactoryRoute || packageData.caseStatus !== 'PRODUCTION_IN_PROGRESS'} onClick={() => void markFactoryShipped()}>
+              発送済み
+            </Button>
+            <Button danger disabled={!canOperateFactoryStatus || ['SHIPPED', 'RECEIVED', 'POSTED', 'COMPLETED', 'LOST_OR_CANCELLED'].includes(packageData.caseStatus)} onClick={() => void cancelFactoryProduction()}>
+              工場取消
+            </Button>
+          </Space>
+        </div>
+      </Card>
+      <Card className="qf-card" title="顧客注文書">
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <Alert type="info" showIcon message="顧客注文書は番号ではなく、受領したファイルを案件の証跡として保存します。" />
+          <Upload showUploadList={false} disabled={readonly} beforeUpload={(file) => uploadProductionFile(file, 'customer_order')}>
+            <Button icon={<InboxOutlined />} disabled={readonly}>顧客注文書をアップロード</Button>
+          </Upload>
+          <Table
+            size="small"
+            rowKey="id"
+            pagination={false}
+            dataSource={customerOrderFiles}
+            locale={{ emptyText: '顧客注文書ファイルはまだありません' }}
+            columns={[
+              { title: 'ファイル', dataIndex: 'fileName' },
+              { title: '備考', dataIndex: 'remark', render: (value?: string) => value || '-' },
+              { title: '日時', dataIndex: 'uploadedAt', render: (value?: string) => value || '-' },
+              {
+                title: '操作',
+                width: 220,
+                render: (_value, record) => (
+                  <Space wrap>
+                    <Button size="small" icon={<DownloadOutlined />} onClick={() => void downloadBusinessFile(record)}>
+                      ダウンロード
+                    </Button>
+                    <Button danger size="small" icon={<DeleteOutlined />} disabled={readonly} onClick={() => void deleteProductionFile(record)}>
+                      削除
+                    </Button>
+                  </Space>
+                )
+              }
+            ]}
+          />
         </Space>
       </Card>
     </Space>
@@ -1696,32 +1869,39 @@ export function ProductionInstructionPage() {
 
   const renderPatternBreakdown = () => {
     const isReprintCase = packageData.caseType === 'REPRINT';
-    const visibleSkuRows = isReprintCase && !showExcludedSkuRows
-      ? skuRows.filter((row) => !row.excludedFromProduction)
-      : skuRows;
     return (
     <Card
       className="qf-card"
       title="柄別内訳"
-      extra={isReprintCase ? (
-        <Space>
-          <span>対象外も表示</span>
-          <Switch size="small" checked={showExcludedSkuRows} onChange={setShowExcludedSkuRows} />
-        </Space>
-      ) : undefined}
     >
       <Table
         rowKey="skuItemId"
         pagination={false}
         scroll={{ x: 1300 }}
-        dataSource={visibleSkuRows}
+        dataSource={skuRows}
 	        columns={[
-            ...(isReprintCase ? [{
-              title: '対象',
-              width: 90,
-              render: (_value: unknown, record: ProductionSkuItem) => record.excludedFromProduction ? <Tag>対象外</Tag> : <Tag color="green">対象</Tag>
-            }] : []),
-	          { title: 'スタイル名 / 柄名', dataIndex: 'patternName', render: (_value, record) => <Input disabled={readonly || isReprintCase || record.excludedFromProduction} value={record.patternName} onChange={(event) => updateSkuById(record.skuItemId, { patternName: event.target.value })} /> },
+	          { title: 'スタイル名 / 柄名', dataIndex: 'patternName', render: (_value, record) => (
+	            <Space.Compact style={{ width: '100%' }}>
+	              <Input disabled={readonly || isReprintCase || record.excludedFromProduction} value={record.patternName} onChange={(event) => updateSkuById(record.skuItemId, { patternName: event.target.value })} />
+	              {!isReprintCase ? (
+	                <Popconfirm
+	                  title="この柄を削除しますか?"
+	                  okText="削除"
+	                  cancelText="キャンセル"
+	                  onConfirm={() => void deleteSkuRow(record)}
+	                  disabled={readonly || record.excludedFromProduction}
+	                >
+	                  <Button
+	                    aria-label={`${record.patternName || record.productName || '柄'}を削除`}
+	                    danger
+	                    disabled={readonly || record.excludedFromProduction}
+	                    icon={<DeleteOutlined />}
+	                    title="削除"
+	                  />
+	                </Popconfirm>
+	              ) : null}
+	            </Space.Compact>
+	          ) },
 	          { title: '価格タグコード', dataIndex: 'priceLabelCode', render: (_value, record) => <Input disabled={readonly || record.excludedFromProduction} value={record.priceLabelCode} onChange={(event) => updateSkuById(record.skuItemId, { priceLabelCode: event.target.value })} /> },
 	          { title: '校正ラウンド数', render: (_value, record) => (record.proofSampleAttemptCount ?? 0).toLocaleString() },
           { title: '自社部門配布数量合計', render: (_value, record) => proofInternalQuantity(record).toLocaleString() },
@@ -1814,7 +1994,7 @@ export function ProductionInstructionPage() {
 	  const renderPrintItems = () => (
 	    <Card
 	      className="qf-card"
-	      title="本体以外印刷物"
+	      title="印刷物発注"
 	      extra={<Button disabled={readonly} onClick={addPrintItemRow}>その他追加</Button>}
 	    >
 	      <Table
@@ -1890,7 +2070,7 @@ export function ProductionInstructionPage() {
 	                    size="small"
 	                    disabled={(record.evidenceFiles ?? []).length === 0}
 	                    onClick={() => {
-	                      setDesignPreviewTitle(`${record.itemName || '本体以外印刷物'} / 送信控え`);
+	                      setDesignPreviewTitle(`${record.itemName || '印刷物発注'} / 送信控え`);
 	                      setDesignPreviewFiles(record.evidenceFiles ?? []);
 	                      setDesignPreviewOpen(true);
 	                    }}
@@ -1904,14 +2084,14 @@ export function ProductionInstructionPage() {
 	          }
 	        ]}
 	      />
-	      <Button style={{ marginTop: 16 }} type="primary" disabled={readonly} onClick={() => void savePrintItems()}>本体以外印刷物を保存</Button>
+	      <Button style={{ marginTop: 16 }} type="primary" disabled={readonly} onClick={() => void savePrintItems()}>印刷物発注を保存</Button>
 	    </Card>
 	  );
 
 	  const renderPackageOutput = () => (
 	    <Card
 	      className="qf-card"
-	      title="資料包出力"
+	      title="生産資料出力"
 	      extra={<Button type="primary" icon={<DownloadOutlined />} disabled={!outputPreview} onClick={downloadPackageOutput}>ダウンロード</Button>}
 	    >
 	      <Space direction="vertical" size={16} style={{ width: '100%' }}>
@@ -2157,13 +2337,24 @@ export function ProductionInstructionPage() {
           ]}
         />
         {stickerMode === 'standard' ? (
-          <Radio.Group
-            optionType="button"
-            buttonStyle="solid"
-            value={labelPurpose}
-            onChange={(event) => setLabelPurpose(event.target.value)}
-            options={labelPurposeOptions}
-          />
+          <Space wrap>
+            <Radio.Group
+              optionType="button"
+              buttonStyle="solid"
+              value={labelPurpose}
+              onChange={(event) => setLabelPurpose(event.target.value)}
+              options={labelPurposeOptions}
+            />
+            <Select
+              style={{ width: 220 }}
+              value={selectedLabelTemplate.templateCode}
+              options={availableLabelTemplates.map((template) => ({
+                value: template.templateCode,
+                label: template.templateName
+              }))}
+              onChange={(value) => setSelectedLabelTemplateCode(value)}
+            />
+          </Space>
         ) : null}
 
         <div className="production-contact-form-grid">
@@ -2174,6 +2365,10 @@ export function ProductionInstructionPage() {
           <label>
             <span>ラベル用途</span>
             <Input value={labelPurposeLabel(labelPurpose)} disabled />
+          </label>
+          <label>
+            <span>テンプレート</span>
+            <Input value={selectedLabelTemplate.templateName} disabled />
           </label>
           <label>
             <span>スタイル数</span>
@@ -2252,33 +2447,24 @@ export function ProductionInstructionPage() {
                 >
                   <Space direction="vertical" size={12} style={{ width: '100%' }}>
                     <div className="production-contact-form-grid">
-                      <label>
-                        <span>タイトル</span>
-                        <Input value={draft.title} onChange={(event) => updateStickerDraft(row, { title: event.target.value })} />
-                      </label>
-	                      <label>
-	                        <span>柄名 / 商品名</span>
-	                        <Input value={draft.productName} onChange={(event) => updateStickerDraft(row, { productName: event.target.value })} />
-	                      </label>
-	                      <label>
-	                        <span>価格タグコード</span>
-	                        <Input value={draft.janCode} onChange={(event) => updateStickerDraft(row, { janCode: event.target.value })} />
-	                      </label>
-                      <label>
-                        <span>箱入数</span>
-                        <Input value={draft.cartonCount} onChange={(event) => updateStickerDraft(row, { cartonCount: event.target.value })} />
-                      </label>
+                      {labelTemplateFields(selectedLabelTemplate).map((field) => (
+                        <label key={field.fieldKey}>
+                          <span>{field.fieldLabel}</span>
+                          <Input
+                            value={stickerDraftValue(draft, field)}
+                            onChange={(event) => updateStickerDraft(row, { [field.fieldKey]: event.target.value })}
+                          />
+                        </label>
+                      ))}
                     </div>
                     <div className="sticker-preview-sheet">
                       <div className="sticker-preview-label">
-	                        <div className="sticker-preview-cell sticker-preview-head">タイトル</div>
-	                        <div className="sticker-preview-cell">{draft.title}</div>
-	                        <div className="sticker-preview-cell sticker-preview-head">柄名 / 商品名</div>
-	                        <div className="sticker-preview-cell">{draft.productName}</div>
-	                        <div className="sticker-preview-cell sticker-preview-head">価格タグコード</div>
-	                        <div className="sticker-preview-cell">{draft.janCode}</div>
-	                        <div className="sticker-preview-cell sticker-preview-head">箱入数</div>
-                        <div className="sticker-preview-cell">{draft.cartonCount || '個'}</div>
+                        {stickerTemplateRows(draft, selectedLabelTemplate).map(([label, value]) => (
+                          <div key={label} style={{ display: 'contents' }}>
+                            <div className="sticker-preview-cell sticker-preview-head">{label}</div>
+                            <div className="sticker-preview-cell">{value}</div>
+                          </div>
+                        ))}
                       </div>
                     </div>
                   </Space>
@@ -2292,6 +2478,13 @@ export function ProductionInstructionPage() {
   );
 
   const renderDeliveryNoteExport = () => {
+    if (!isSelfFactoryRoute) {
+      return (
+        <Card className="qf-card" title="発送・納品書">
+          <Alert type="info" showIcon message="他社 / 外部委託工場は SL-Flow の納品書生成対象外です。" />
+        </Card>
+      );
+    }
     const draft = currentDeliveryNoteDraft();
     const drafts = deliveryNoteDraftsByPurpose[deliveryNotePurpose] && deliveryNoteDraftsByPurpose[deliveryNotePurpose]!.length > 0
       ? deliveryNoteDraftsByPurpose[deliveryNotePurpose]!
@@ -2301,7 +2494,7 @@ export function ProductionInstructionPage() {
     return (
       <Card
         className="qf-card"
-        title="納品書出力"
+        title="発送・納品書"
         extra={(
           <Space wrap>
             <Button type="primary" icon={<DownloadOutlined />} onClick={() => downloadDeliveryNote(deliveryNotePurpose)}>一括ダウンロード</Button>
@@ -2335,7 +2528,7 @@ export function ProductionInstructionPage() {
               <Input value={draft.noteLabel} onChange={(event) => updateDeliveryNoteDraft({ noteLabel: event.target.value })} />
             </label>
             <label>
-              <span>納品日付</span>
+              <span>印刷日</span>
               <Input type="date" value={draft.deliveryDate} onChange={(event) => updateDeliveryNoteDraft({ deliveryDate: event.target.value })} />
             </label>
             <label>
@@ -2355,7 +2548,7 @@ export function ProductionInstructionPage() {
               <Input value={draft.senderPostalAddress} onChange={(event) => updateDeliveryNoteDraft({ senderPostalAddress: event.target.value })} />
             </label>
             <label>
-              <span>発送元フロア</span>
+              <span>建物名称</span>
               <Input value={draft.senderBuilding} onChange={(event) => updateDeliveryNoteDraft({ senderBuilding: event.target.value })} />
             </label>
             <label>
@@ -2431,13 +2624,13 @@ export function ProductionInstructionPage() {
           { key: 'color', label: '色味 / 印刷指定', children: renderColorInstruction() },
           { key: 'remark', label: '備考欄', children: renderRemarks() },
           { key: 'packing', label: '梱包仕様', children: renderPacking() },
-          { key: 'materials', label: '支給資材', children: renderSuppliedMaterials() },
+	          { key: 'materials', label: '支給資材', children: renderSuppliedMaterials() },
 	          { key: 'patterns', label: '柄別内訳', children: renderPatternBreakdown() },
-	          { key: 'print-items', label: '本体以外印刷物', children: renderPrintItems() },
+	          { key: 'print-items', label: '印刷物発注', children: renderPrintItems() },
 	          { key: 'types', label: '種別明細', children: renderTypeDetails() },
 	          { key: 'stickers', label: 'ラベル', children: renderStickers() },
-	          { key: 'package-output', label: '資料包出力', children: renderPackageOutput() },
-	          { key: 'delivery-note-export', label: '納品書出力', children: renderDeliveryNoteExport() },
+	          { key: 'package-output', label: '生産資料出力', children: renderPackageOutput() },
+	          ...(isSelfFactoryRoute ? [{ key: 'delivery-note-export', label: '発送・納品書', children: renderDeliveryNoteExport() }] : []),
           { key: 'addresses', label: '納品住所', children: renderDeliveryAddresses() }
         ]}
       />
